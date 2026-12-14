@@ -82,6 +82,8 @@ def main():
         fc = face_colors(me, M, mi, px, W, H)
         skin_faces = [p for p, w, c in fc if is_skin(c) and w.z > (SHOE_Z if LEG_TOP is None else LEG_TOP)]
         m = poly_mask(me, skin_faces, W, H)
+        cloth = [p for p, w, c in fc if not is_skin(c)]
+        m &= ~poly_mask(me, cloth, W, H, grow=0)   # 옷 면 자리(반바지 등)는 피부색으로 칠하지 않음
         s = px[:, :, :3] ** (1 / 2.2)
         pix_skin = m & (s[:, :, 0] - s[:, :, 2] >= 0.0) & (s.mean(2) > 0.45)
         L = s.mean(2)

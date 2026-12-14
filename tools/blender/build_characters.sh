@@ -23,5 +23,6 @@ for n in tank_shorts tee_leggings; do
   $PY "$D/share_arms.py" "$BASE" "$W/${n}_head.glb" "$W/${n}_arms.glb"
   # 5) 피부색을 공통 머리 피부색으로 통일, 레깅스는 진하게(허리 높이 1.06m 아래)
   LEG=""; [ "$n" = tee_leggings ] && LEG=1.06
-  $PY "$D/tone_skin.py" -- "$W/${n}_arms.glb" "$OUT/outfit_${n}.glb" $LEG
+  $PY "$D/tone_skin.py" -- "$W/${n}_arms.glb" "$W/${n}_tone.glb" $LEG
+  $PY "$D/fix_surface.py" -- "$W/${n}_tone.glb" "$OUT/outfit_${n}.glb"
 done
