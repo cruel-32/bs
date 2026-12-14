@@ -155,6 +155,7 @@ func _toon_from(src: BaseMaterial3D) -> Material:
 		# 텍스처 없는 단색 재질(기본 캐릭터)은 바탕색에 맞춘 진한 선, 텍스처 재질(VRoid)은 공통 선
 		if textured:
 			m.next_pass = Toon.outline(OUTLINE_COLOR, 1.1)   # 텍스처 캐릭터: 가는 갈색 선
+			m.next_pass.set_shader_parameter("depth_push", 0.02)   # 겹친 옷·이음매 안쪽 선이 겉으로 튀지 않게
 		else:
 			m.next_pass = Toon.outline(src.albedo_color, 1.6)
 	return m

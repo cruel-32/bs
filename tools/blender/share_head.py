@@ -21,11 +21,17 @@ from mathutils import Matrix, Vector
 NECK, NECK_R = (0.0, 0.0), 0.05   # 복장 목 단면 중심·반지름 (main 에서 채움)
 HEAD_SRC, OUTFIT_SRC, OUT = sys.argv[-3:]
 CUT = 1.36          # 목이 가장 가는 높이 (m)
-KEEP = 0.002        # 복장 목을 자르는 위치 = CUT + KEEP (머리 쪽 목이 이 부분을 덮음)
-OVERLAP = 0.016     # 머리 모델은 CUT - OVERLAP 아래를 지움
+KEEP = 0.03         # 복장 목을 자르는 위치 = CUT + KEEP (머리 모델 뒷목은 셔츠 깃이라 복장 목을 높게 남기고 머리 쪽 목이 감쌈)
+OUT_TOP = CUT + 0.035   # 복장 목은 적어도 이 높이까지 남김(머리 목이 좁은 방향에서 틈 방지, 밖으로 나온 곳은 안쪽으로 밀어 넣음)
+OVERLAP = 0.02      # 복장 목은 머리 쪽 목 끝보다 이만큼 위까지 남김(머리 목 안쪽에 겹침)
+CORE_R = 0.95       # 목 심 굵기(복장 목 단면 대비)
+NECK_KEEP_R = 1.6   # 겹치는 머리 쪽 목은 목 반지름의 이 배수 안쪽만 남김
 SKIN_RB = 0.03     # 빨강-파랑 차이가 이보다 작으면 피부가 아님(흰 셔츠 깃)
+SKIN_RB_HEAD = 0.012  # 머리 모델(얼굴이 아주 하얀 텍스처)의 피부 판정 기준
 MAX_TRIS = 19800   # 캐릭터 폴리곤 한도 (사용자 규칙: 2만 이하)
-BLEND = 0.04        # 목 굵기 맞춤이 원래 크기로 돌아오는 높이
+BOTTOM_PCT = 15     # 방향별 머리 목 끝 높이 = 그 방향 피부 정점 높이의 이 백분위(떨어진 낮은 점 무시)
+WRAP_NEAR = 0.03    # 복장 목을 붙일 머리 표면을 찾는 최대 거리
+BLEND = 0.035       # 복장 목을 머리 목에 붙이는 띠 높이
 
 
 def smoothstep(a, b, x):
@@ -99,27 +105,35 @@ def vertex_colors(ob):
 
 
 def islands(ob):
-    """정점마다 연결 덩어리 번호"""
-    import bmesh
-    bm = bmesh.new()
-    bm.from_mesh(ob.data)
-    lab = -np.ones(len(bm.verts), int)
-    k = 0
-    for v in bm.verts:
-        if lab[v.index] >= 0:
-            continue
-        lab[v.index] = k
-        st = [v]
-        while st:
-            x = st.pop()
-            for e in x.link_edges:
-                o = e.other_vert(x)
-                if lab[o.index] < 0:
-                    lab[o.index] = k
-                    st.append(o)
-        k += 1
-    bm.free()
-    return lab
+    """정점마다 연결 덩어리 번호. UV 이음매로 갈라진 같은 위치 정점은 이어진 것으로 본다
+    (Meshy 모델은 이음매마다 정점이 갈라져 있어서, 안 그러면 표면이 잘게 쪼개져 보임)"""
+    me = ob.data
+    n = len(me.vertices)
+    co = np.zeros(n * 3)
+    me.vertices.foreach_get("co", co)
+    _, grp = np.unique(np.round(co.reshape(-1, 3) / 1e-4).astype(np.int64), axis=0, return_inverse=True)
+    grp = grp.ravel()
+    parent = np.arange(n)
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    ev = np.zeros(len(me.edges) * 2, dtype=np.int64)
+    me.edges.foreach_get("vertices", ev)
+    first = {}
+    pairs = list(ev.reshape(-1, 2))
+    for i, g in enumerate(grp):
+        if g in first:
+            pairs.append((first[g], i))
+        else:
+            first[g] = i
+    for a_, b_ in pairs:
+        ra, rb = find(int(a_)), find(int(b_))
+        if ra != rb:
+            parent[ra] = rb
+    return np.array([find(i) for i in range(n)])
 
 
 def neck_island(ob, c):
@@ -147,23 +161,190 @@ def neck_island(ob, c):
 
 
 def drop_dark_bits(ob):
-    """복장 모델의 목 둘레에 남은 머리카락·턱 그늘 조각(어두운 색 면)을 지움 — 새 머리 아래로 검게 비쳐 보임"""
+    """복장 모델의 목 둘레에 남은 머리카락·턱 그늘 조각(어두운 색 면)을 목 피부색으로 칠함 — 새 머리 아래로 검게 비쳐 보임.
+    (지우면 목 뒤에 구멍이 나서 반대쪽 외곽선이 검게 보이므로 칠하기만 함)"""
+    from PIL import Image, ImageDraw
     img = next(n.image for n in ob.data.materials[0].node_tree.nodes if n.type == "TEX_IMAGE")
     W, H = img.size
     px = np.array(img.pixels[:], dtype=np.float32).reshape(H, W, 4)
     me = ob.data
     uv = me.uv_layers[0].data
     M = ob.matrix_world
-    dead = np.zeros(len(me.vertices), bool)
+    mask = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(mask)
+    skin = []
+    n = 0
     for p in me.polygons:
-        if (M @ p.center).z < CUT - 0.06:
+        z = (M @ p.center).z
+        if z < CUT - 0.12:
             continue
         u, v = sum((uv[l].uv for l in p.loop_indices), Vector((0, 0))) / p.loop_total
         c = px[min(H - 1, max(0, int(v * H))), min(W - 1, max(0, int(u * W))), :3]
-        if (c ** (1 / 2.2)).mean() < 0.45:
-            dead[list(p.vertices)] = True
-    print(f"[share_head] 목 둘레 어두운 조각 정점 {int(dead.sum())}개 삭제")
-    delete_verts(ob, dead)
+        cs = c ** (1 / 2.2)
+        if cs.mean() < 0.45 and z > CUT - 0.06:
+            d.polygon([(uv[l].uv.x * W, uv[l].uv.y * H) for l in p.loop_indices], fill=255, outline=255)
+            n += 1
+        elif cs.mean() > 0.78 and cs[0] - cs[2] >= SKIN_RB:
+            skin.append(c)
+    m = np.asarray(mask) > 0
+    for _ in range(3):
+        m = m | np.roll(m, 1, 0) | np.roll(m, -1, 0) | np.roll(m, 1, 1) | np.roll(m, -1, 1)
+    if n and skin:
+        px[m, :3] = np.median(np.array(skin), axis=0)
+        img.pixels[:] = px.ravel()
+        img.pack()
+    print(f"[share_head] 목 둘레 어두운 조각 {n}면을 피부색으로 칠함")
+
+
+def bridge_neck(h_body, o_body, c):
+    """머리 쪽 목 아래 가장자리를 복장 목 표면까지 끌어내려 띠를 붙임.
+    머리 모델(오피스룩) 뒷목은 셔츠 깃에 가려 피부가 짧아서, 그대로 두면 뒷목에 틈이 생기고
+    그 틈으로 반대편 외곽선(검정)이 보인다."""
+    import bmesh
+    from mathutils.bvhtree import BVHTree
+    obm = bmesh.new()
+    obm.from_mesh(o_body.data)
+    obm.transform(o_body.matrix_world)
+    tree = BVHTree.FromBMesh(obm)
+    M = h_body.matrix_world
+    Mi = M.inverted()
+    part = neck_island(h_body, c)
+    bm = bmesh.new()
+    bm.from_mesh(h_body.data)
+    bm.verts.ensure_lookup_table()
+    def near(v):
+        p = M @ v.co
+        return part[v.index] and p.z < CUT + 0.07 and np.hypot(p.x - c[0], p.y - c[1]) < NECK_R * 1.8
+    edges = [e for e in bm.edges if e.is_boundary and all(near(v) for v in e.verts)]
+    res = bmesh.ops.extrude_edge_only(bm, edges=edges)
+    newv = [x for x in res["geom"] if isinstance(x, bmesh.types.BMVert)]
+    zt = CUT + KEEP - 0.015
+    for v in newv:
+        p = M @ v.co
+        loc, nrm, _, _ = tree.find_nearest(Vector((p.x, p.y, min(p.z, zt))))
+        v.co = Mi @ (loc + nrm * 0.0015)
+        for sk in bm.verts.layers.shape.values():
+            v[sk] = v.co.copy()
+    bm.to_mesh(h_body.data)
+    bm.free()
+    obm.free()
+    print(f"[share_head] 목 이음 띠: 가장자리 {len(edges)}개를 복장 목까지 내림")
+
+
+def neck_core(h_body, o_body, c):
+    """목 안쪽에 피부색 심(기둥)을 넣음. 머리·복장 이음매에 작은 틈이 남아도 뒤쪽 외곽선(검정) 대신
+    피부색이 보이게 한다. 높이마다 실제 목 단면의 80% 크기로 만들어 겉으로는 드러나지 않는다."""
+    import bmesh
+    Ph = world_verts(h_body)
+    Po = world_verts(o_body)
+    part = neck_island(h_body, c)
+    # 복장 목은 CUT+KEEP 까지 온전한 고리 → 그 바로 아래 단면 크기의 기둥을 위로 세움
+    zr = CUT + KEEP - 0.012
+    q = Po[(np.abs(Po[:, 2] - zr) < 0.004) & (np.hypot(Po[:, 0] - c[0], Po[:, 1] - c[1]) < NECK_R * 1.4)]
+    cx, cy = (q[:, 0].min() + q[:, 0].max()) / 2, (q[:, 1].min() + q[:, 1].max()) / 2
+    rx, ry = (q[:, 0].max() - q[:, 0].min()) / 2 * CORE_R, (q[:, 1].max() - q[:, 1].min()) / 2 * CORE_R
+    seg, zs = 20, np.linspace(CUT - 0.04, CUT + 0.05, 7)
+    rings = [(z, cx, cy, rx, ry) for z in zs]
+    # 피부 UV·재질: 목 앞쪽 피부 정점 하나에서 가져옴
+    me = h_body.data
+    vcol = vertex_colors(h_body)
+    nm = part & (np.abs(Ph[:, 2] - (CUT + 0.03)) < 0.03)
+    skin = np.median(vcol[nm], axis=0)   # 목 피부 대표색에 가장 가까운 점의 UV 를 씀
+    best, uv, mat = 1e9, None, 0
+    uvl = me.uv_layers.active.data
+    for poly in me.polygons:
+        for li in poly.loop_indices:
+            vi = me.loops[li].vertex_index
+            if not part[vi]:
+                continue
+            d = abs(Ph[vi, 2] - (CUT + 0.02)) * 0.2 + float(np.abs(vcol[vi] - skin).sum())
+            if d < best:
+                best, uv, mat = d, uvl[li].uv.copy(), poly.material_index
+    gi = {g.name: g.index for g in h_body.vertex_groups}
+    for n in ("J_Bip_C_Neck", "J_Bip_C_Head", "J_Bip_C_UpperChest"):
+        if n not in gi:
+            gi[n] = h_body.vertex_groups.new(name=n).index
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    dl = bm.verts.layers.deform.verify()
+    ul = bm.loops.layers.uv.active
+    Mi = h_body.matrix_world.inverted()
+    grid = []
+    for k, (z, cx, cy, rx, ry) in enumerate(rings):
+        t = k / (len(rings) - 1)
+        row = []
+        for i in range(seg):
+            a = 2 * np.pi * i / seg
+            v = bm.verts.new(Mi @ Vector((cx + rx * np.cos(a), cy + ry * np.sin(a), z)))
+            if t < 0.5:
+                v[dl][gi["J_Bip_C_UpperChest"]] = 1 - t * 2
+                v[dl][gi["J_Bip_C_Neck"]] = t * 2
+            else:
+                v[dl][gi["J_Bip_C_Neck"]] = 2 - t * 2
+                v[dl][gi["J_Bip_C_Head"]] = t * 2 - 1
+            row.append(v)
+        grid.append(row)
+    for k in range(len(grid) - 1):
+        for i in range(seg):
+            j = (i + 1) % seg
+            f = bm.faces.new((grid[k][i], grid[k][j], grid[k + 1][j], grid[k + 1][i]))
+            f.material_index = mat
+            for l in f.loops:
+                l[ul].uv = uv
+    bm.to_mesh(me)
+    bm.free()
+    print(f"[share_head] 목 심 추가: {len(rings)}단 x {seg}")
+
+
+def drop_slivers(ob, c, rmax=2.2):
+    """목 둘레의 가장자리에 붙은 가늘고 긴 면(이음매 정리 중 늘어난 조각) 삭제.
+    외곽선이 이런 면을 따라 검은 줄로 보인다."""
+    import bmesh
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    M = ob.matrix_world
+    total = 0
+    for _ in range(4):
+        kill = []
+        for f in bm.faces:
+            p = M @ f.calc_center_median()
+            if not (CUT - 0.09 < p.z < CUT + 0.08) or np.hypot(p.x - c[0], p.y - c[1]) > NECK_R * rmax:
+                continue
+            if not any(e.is_boundary for e in f.edges):
+                continue
+            L = max(e.calc_length() for e in f.edges)
+            if L > 0.008 and f.calc_area() * 2 / L < L * 0.12:
+                kill.append(f)
+        if not kill:
+            break
+        total += len(kill)
+        bmesh.ops.delete(bm, geom=kill, context="FACES")
+    bm.to_mesh(ob.data)
+    bm.free()
+    print(f"[share_head] 목 둘레 가는 조각 면 {total}개 삭제")
+
+
+def drop_inward(ob, c, zmax):
+    """목 둘레에서 안쪽(목 중심)을 향한 면 삭제. 셔츠 깃을 지운 자리 등에서 표면 안쪽이 드러나면
+    뒷면이 외곽선 색으로 검게 보인다."""
+    import bmesh
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    M = ob.matrix_world
+    R = M.to_3x3()
+    kill = []
+    for f in bm.faces:
+        p = M @ f.calc_center_median()
+        rv = Vector((p.x - c[0], p.y - c[1], 0))
+        if p.z > zmax or p.z < CUT - 0.08 or rv.length > NECK_R * 1.6 or rv.length < NECK_R * 0.4:
+            continue
+        n = (R @ f.normal).normalized()
+        if n.dot(rv.normalized()) < -0.5:
+            kill.append(f)
+    bmesh.ops.delete(bm, geom=kill, context="FACES")
+    bm.to_mesh(ob.data)
+    bm.free()
+    print(f"[share_head] 목 둘레 안쪽을 향한 면 {len(kill)}개 삭제")
 
 
 def delete_verts(ob, mask):
@@ -185,85 +366,138 @@ def main():
     h_arm, h_body, h_lids = load(HEAD_SRC, "H")
 
     global NECK, NECK_R
-    Vo = world_verts(o_body)
+    # 복장은 unify_skeleton.py 로 머리 모델과 같은 뼈대에 맞춘 상태 → 머리는 옮기지 않고 그대로 씀
+    # (원래 캐릭터 얼굴·목 모양 유지). 이음매는 복장 목 쪽을 머리 목 안쪽에 맞춰 넣는다.
     Vh = world_verts(h_body)
-    co, so = neck_ring(Vo)
-    ch, sh = neck_ring(Vh)
-    NECK, NECK_R = co, so.max() / 2
-    scale_xy = so / sh * 1.02     # 머리 쪽 목을 아주 조금 굵게 → 겹친 부분에서 복장 목을 덮음
-    off = co - ch
-    print(f"[share_head] 목 중심 복장 {co.round(3)} 머리 {ch.round(3)}  굵기 비 {scale_xy.round(3)}")
+    vcol_h = vertex_colors(h_body)
+    skin_h = (vcol_h[:, 0] - vcol_h[:, 2] >= SKIN_RB_HEAD) & (vcol_h.mean(1) > 0.5)
+    ring = skin_h & (np.abs(Vh[:, 2] - (CUT + 0.03)) < 0.006)
+    q = Vh[ring, :2]
+    NECK = np.median(q, axis=0)
+    rr = np.hypot(q[:, 0] - NECK[0], q[:, 1] - NECK[1])
+    q = q[rr < np.median(rr) * 1.5]   # 귀·턱 같은 먼 점 빼고 다시
+    NECK = (q.min(0) + q.max(0)) / 2
+    NECK_R = float(np.median(np.hypot(q[:, 0] - NECK[0], q[:, 1] - NECK[1])))
+    co = NECK
+    print(f"[share_head] 머리 목 중심 {np.round(co, 3)} 반지름 {NECK_R:.3f}")
 
-    # 1) 복장: 목 위 삭제
-    delete_verts(o_body, Vo[:, 2] > CUT + KEEP)
+    # 1) 머리 모델: 목 높이의 셔츠 깃(피부 아닌 면)과 그 아래 전부 지움
+    rh = np.hypot(Vh[:, 0] - co[0], Vh[:, 1] - co[1])
+    delete_verts(h_body, (Vh[:, 2] < CUT - 0.07) | ((Vh[:, 2] < CUT + 0.03) & ~skin_h & (rh < NECK_R * 2.2))
+                 | ((Vh[:, 2] < CUT + 0.004) & (rh > NECK_R * NECK_KEEP_R)))
+    lab = islands(h_body)
+    Vh = world_verts(h_body)
+    vcol = vertex_colors(h_body)
+    main_k = lab[int(np.argmax(Vh[:, 2]))]
+    small = np.zeros(len(Vh), bool)
+    for k in np.unique(lab):
+        m = lab == k
+        if k != main_k and Vh[m, 2].max() < CUT + 0.05 and np.median(vcol[m, 0] - vcol[m, 2]) < SKIN_RB:
+            small |= m
+    delete_verts(h_body, small)
+    print(f"[share_head] 목 높이 작은 조각 정점 {int(small.sum())}개 삭제")
+
+    # 방향(각도)마다 머리 쪽 목 피부가 끝나는 높이 → 복장은 그보다 OVERLAP 위까지만 남김
+    Vh = world_verts(h_body)
+    vc = vertex_colors(h_body)
+    part = (vc[:, 0] - vc[:, 2] >= SKIN_RB_HEAD) & (vc.mean(1) > 0.5)
+    rh = np.hypot(Vh[:, 0] - co[0], Vh[:, 1] - co[1])
+    nb = 24
+    ang = lambda P: ((np.arctan2(P[:, 1] - co[1], P[:, 0] - co[0]) + np.pi) / (2 * np.pi) * nb).astype(int) % nb
+    ah = ang(Vh)
+    bottom = np.full(nb, np.nan)
+    for i in range(nb):
+        m = part & (ah == i) & (rh < NECK_R * 1.6) & (Vh[:, 2] < CUT + 0.1)
+        if m.sum() > 3:
+            bottom[i] = min(np.percentile(Vh[m, 2], BOTTOM_PCT), CUT + 0.02)   # 귀·턱까지 올라가지 않게
+    ok = ~np.isnan(bottom)
+    idx = np.arange(nb)
+    bottom = np.interp(idx, np.r_[idx[ok] - nb, idx[ok], idx[ok] + nb], np.tile(bottom[ok], 3))
+    bottom = np.maximum.reduce([np.roll(bottom, k) for k in (-1, 0, 1)])   # 이웃 방향 중 높은 쪽 (틈 방지)
+    print("[share_head] 방향별 머리 목 끝 높이", bottom.round(3))
+
+    Vo = world_verts(o_body)
+    ao = ang(Vo)
+    delete_verts(o_body, Vo[:, 2] > np.maximum(bottom[ao] + OVERLAP, OUT_TOP))
+    # 복장 모델의 머리카락이 목·어깨에 떨어져 남은 조각(어두운 색 덩어리) 삭제
+    lab = islands(o_body)
+    Vo = world_verts(o_body)
+    vco = vertex_colors(o_body)
+    dark = np.zeros(len(Vo), bool)
+    for k in np.unique(lab):
+        m = lab == k
+        if m.sum() < len(Vo) * 0.2 and Vo[m, 2].max() > CUT - 0.12 and np.median(vco[m].mean(1)) < 0.45:
+            dark |= m
+    delete_verts(o_body, dark)
+    print(f"[share_head] 복장 머리카락 조각 정점 {int(dark.sum())}개 삭제")
     drop_dark_bits(o_body)
     delete_verts(o_lids, np.ones(len(o_lids.data.vertices), bool))
     bpy.data.objects.remove(o_lids)
 
-    # 2) 머리: 목 아래 삭제 → 옮기고 이음매 근처만 굵기 맞춤 (월드 좌표에서 계산 후 로컬로)
-    # 목 아래로 겹치는 부분은 목 기둥만 (어깨로 퍼지는 부분까지 남기면 복장 어깨 위로 비져나옴)
-    rh = np.hypot(Vh[:, 0] - ch[0], Vh[:, 1] - ch[1])
-    delete_verts(h_body, (Vh[:, 2] < CUT - OVERLAP) | ((Vh[:, 2] < CUT + 0.004) & (rh > sh.max() / 2 * 1.2)))
-    # 목 높이에 떠 있는 작은 조각(머리 모델의 셔츠 깃 등) 삭제: 맨 위가 목 위 5cm 도 안 되는 따로 떨어진 덩어리
-    lab = islands(h_body)
-    Vh2 = world_verts(h_body)
-    vcol = vertex_colors(h_body)
-    main = lab[int(np.argmax(Vh2[:, 2]))]
-    small = np.zeros(len(Vh2), bool)
-    for k in np.unique(lab):
-        m = lab == k
-        if k != main and Vh2[m, 2].max() < CUT + 0.05:
-            print("   조각", int(m.sum()), "r-b", round(float(np.median(vcol[m, 0] - vcol[m, 2])), 3), "색", vcol[m].mean(0).round(2))
-        # 피부색(붉은 기가 있는) 조각은 목 피부라서 남김. 흰 셔츠 깃처럼 채도 낮은 조각만 지움
-        if k != main and Vh2[m, 2].max() < CUT + 0.05 and np.median(vcol[m, 0] - vcol[m, 2]) < SKIN_RB:
-            small |= m
-    print(f"[share_head] 목 높이 작은 조각 정점 {int(small.sum())}개 삭제")
-    delete_verts(h_body, small)
-
-    def fit(p):
-        w = 1.0 - smoothstep(CUT, CUT + BLEND, p[2])
-        sx = 1.0 + (scale_xy[0] - 1.0) * w
-        sy = 1.0 + (scale_xy[1] - 1.0) * w
-        return Vector((co[0] + (p[0] - ch[0]) * sx, co[1] + (p[1] - ch[1]) * sy, p[2]))
-
-    skin_part = neck_island(h_body, ch)
-    for ob in (h_body, h_lids):
-        M = ob.matrix_world
-        Mi = M.inverted()
-        keys = ob.data.shape_keys.key_blocks if ob.data.shape_keys else []
-        for v in ob.data.vertices:
-            if ob == h_body and not skin_part[v.index]:
-                p = M @ v.co   # 머리카락 조각: 굵기 맞춤 없이 위치만 옮김
-                v.co = Mi @ Vector((p.x + off[0], p.y + off[1], p.z))
-                continue
-            v.co = Mi @ fit(M @ v.co)
-        for kb in keys:
-            for d in kb.data:
-                d.co = Mi @ fit(M @ d.co)
-
-    # 이음매: 머리 쪽 목 아랫부분을 복장 목 표면에 바짝 붙임(1.5mm 바깥). 복장 목은 그 안쪽에 조금 남겨 두어
-    # 두 표면이 겹친 채로 이어지므로 틈·잘린 단면이 보이지 않는다. 위로 갈수록 원래 머리 모양으로 돌아감
-    M = h_body.matrix_world
-    neck_part = neck_island(h_body, co)
-    g = h_body.vertex_groups.new(name="_wrap")
-    for v in h_body.data.vertices:
-        if not neck_part[v.index]:
-            continue   # 잔머리 등 목과 떨어진 조각은 붙이지 않음
-        q = M @ v.co
-        r = np.hypot(q.x - co[0], q.y - co[1])
-        # 목 기둥 안쪽만 (턱 밑·잔머리는 그대로 두어 면이 접히지 않게)
-        w = (1.0 - float(smoothstep(CUT + KEEP, CUT + 0.026, q.z))) * (1.0 - float(smoothstep(NECK_R * 1.3, NECK_R * 1.8, r)))
-        if w > 0:
-            g.add([v.index], w, "REPLACE")
-    md = h_body.modifiers.new("Wrap", "SHRINKWRAP")
-    md.target = o_body
-    md.wrap_method = "NEAREST_SURFACEPOINT"
-    md.offset = 0.0015
-    md.vertex_group = "_wrap"
-    bpy.context.view_layer.objects.active = h_body
-    bpy.ops.object.modifier_move_to_index(modifier="Wrap", index=0)
-    bpy.ops.object.modifier_apply(modifier="Wrap")
-    h_body.vertex_groups.remove(h_body.vertex_groups["_wrap"])
+    # 2) 복장 목 윗부분을 머리 목 표면 바로 안쪽으로 붙임(위로 갈수록 강하게) → 겹친 채로 이어져 틈이 없음
+    # 머리 표면이 가까이(WRAP_NEAR 이내) 있을 때만 붙임 — 멀리 있는 엉뚱한 면으로 끌려가 찢어지지 않게
+    import bmesh
+    from mathutils.bvhtree import BVHTree
+    hbm = bmesh.new()
+    hbm.from_mesh(h_body.data)
+    hbm.transform(h_body.matrix_world)
+    tree = BVHTree.FromBMesh(hbm)
+    M = o_body.matrix_world
+    Mi = M.inverted()
+    Vo = world_verts(o_body)
+    ao = ang(Vo)
+    ro = np.hypot(Vo[:, 0] - co[0], Vo[:, 1] - co[1])
+    moved = 0
+    me = o_body.data
+    n_before = [p_.normal.copy() for p_ in me.polygons]
+    orig = [v.co.copy() for v in me.vertices]
+    for i, v in enumerate(o_body.data.vertices):
+        if ro[i] > NECK_R * 1.6:
+            continue
+        w = float(smoothstep(bottom[ao[i]] - BLEND, bottom[ao[i]] + 0.005, Vo[i, 2]))
+        if w <= 0:
+            continue
+        p = Vector(Vo[i])
+        loc, nrm, _, dist = tree.find_nearest(p)
+        if loc is None or dist > WRAP_NEAR:
+            continue
+        rl = Vector((loc.x - co[0], loc.y - co[1], 0))
+        if rl.length < NECK_R * 0.4 or rl.length > NECK_R * 1.7 or nrm.dot(rl.normalized()) < -0.2:
+            continue   # 목 바깥면이 아닌 곳(안쪽 면)으로는 끌지 않음
+        if (p - loc).dot(nrm) < -0.002:
+            continue   # 이미 머리 목 안쪽이면 그대로
+        w *= 1.0 - float(smoothstep(WRAP_NEAR * 0.5, WRAP_NEAR, dist))
+        v.co = Mi @ p.lerp(loc - nrm * 0.002, w)
+        moved += 1
+    hbm.free()
+    # 옮기다 뒤집힌 면(접힌 면)이 있으면 그 꼭짓점은 원래 자리로 — 뒤집힌 면은 외곽선이 검게 드러남
+    undone = 0
+    for _ in range(4):
+        me.update()
+        bad = set()
+        for p_, nb_ in zip(me.polygons, n_before):
+            if p_.normal.dot(nb_) < 0.2:
+                bad.update(p_.vertices)
+        bad = [i for i in bad if (me.vertices[i].co - orig[i]).length > 1e-7]
+        if not bad:
+            break
+        for i in bad:
+            me.vertices[i].co = orig[i]
+        undone += len(bad)
+    print(f"[share_head] 복장 목 정점 {moved}개를 머리 목 안쪽에 붙임 (접혀서 되돌린 정점 {undone}개)")
+    drop_inward(h_body, co, CUT + 0.04)
+    drop_slivers(h_body, co)
+    for ob in (o_body, h_body):
+        lab = islands(ob)
+        P = world_verts(ob)
+        crumbs = np.zeros(len(P), bool)
+        for k in np.unique(lab):
+            m = lab == k
+            if m.sum() <= 25 and np.all((P[m, 2] > CUT - 0.08) & (P[m, 2] < CUT + 0.07)) \
+                    and np.hypot(P[m, 0] - co[0], P[m, 1] - co[1]).max() < NECK_R * 2.2:
+                crumbs |= m
+        delete_verts(ob, crumbs)
+        print(f"[share_head] 목 둘레 떠 있는 부스러기 정점 {int(crumbs.sum())}개 삭제")
 
     # 폴리곤 한도(2만) 지키기: 넘치면 복장 몸 쪽만 살짝 줄임
     ntri = lambda ob: sum(len(p.vertices) - 2 for p in ob.data.polygons)

@@ -5,9 +5,14 @@ render_mode unshaded, cull_front, depth_draw_opaque, shadows_disabled, fog_disab
 
 uniform vec4 line_color : source_color = vec4(0.1, 0.1, 0.16, 1.0);
 uniform float width_px = 2.2;
+// 선 껍데기를 카메라 반대쪽으로 이만큼(m) 밀어 둠: 겹친 옷·이음매 안쪽 껍데기가 겉면을 뚫고 검게 튀지 않고
+// 실루엣(뒤가 멀리 있는 가장자리)에서만 보이게
+uniform float depth_push = 0.0;
 
 void vertex() {
-    vec4 clip = PROJECTION_MATRIX * (MODELVIEW_MATRIX * vec4(VERTEX, 1.0));
+    vec4 vp = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
+    vp.xyz += normalize(vp.xyz) * depth_push;
+    vec4 clip = PROJECTION_MATRIX * vp;
     vec3 n = normalize((MODELVIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
     vec2 dir = (PROJECTION_MATRIX * vec4(n, 0.0)).xy;
     float len = length(dir);
