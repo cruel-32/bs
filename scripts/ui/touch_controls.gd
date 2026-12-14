@@ -1,6 +1,7 @@
 extends Control
 ## 터치 조작 (모바일·태블릿·터치 웹): 화면 왼쪽 = 이동 조이스틱, 오른쪽 드래그 = 카메라, 오른쪽 아래 버튼 = 점프
-## 조이스틱을 끝까지 밀면 달리기. player.gd 가 터치 화면일 때만 붙인다.
+## 조이스틱을 끝까지 밀면 달리기. 오른쪽에 두 손가락을 대고 벌리거나 오므리면 카메라 줌.
+## player.gd 가 터치 화면일 때만 붙인다.
 
 var player: Node
 
@@ -14,6 +15,9 @@ var _stick_pos := Vector2.ZERO
 var _cam_id := -1
 var _cam_last := Vector2.ZERO
 var _jump_id := -1
+var _pinch_id := -1          # 오른쪽 두 번째 손가락 (줌)
+var _pinch_pos := Vector2.ZERO
+var _pinch_dist := 0.0
 
 
 func _ready() -> void:
@@ -41,6 +45,10 @@ func _input(event: InputEvent) -> void:
 			elif _cam_id < 0:
 				_cam_id = event.index
 				_cam_last = event.position
+			elif _pinch_id < 0:
+				_pinch_id = event.index
+				_pinch_pos = event.position
+				_pinch_dist = _pinch_pos.distance_to(_cam_last)
 		else:
 			if event.index == _stick_id:
 				_stick_id = -1
@@ -48,6 +56,12 @@ func _input(event: InputEvent) -> void:
 				player.sim_run = false
 			elif event.index == _cam_id:
 				_cam_id = -1
+				if _pinch_id >= 0:          # 남은 손가락이 카메라 회전을 이어받음
+					_cam_id = _pinch_id
+					_cam_last = _pinch_pos
+					_pinch_id = -1
+			elif event.index == _pinch_id:
+				_pinch_id = -1
 			elif event.index == _jump_id:
 				_jump_id = -1
 		queue_redraw()
@@ -60,10 +74,19 @@ func _input(event: InputEvent) -> void:
 			player.sim_move = v if v.length() > 0.12 else Vector2.ZERO
 			player.sim_run = v.length() > RUN_AT
 			queue_redraw()
-		elif event.index == _cam_id:
-			var d: Vector2 = event.position - _cam_last
-			_cam_last = event.position
-			player.rotate_camera(d * CAM_SENS)
+		elif event.index == _cam_id or event.index == _pinch_id:
+			if event.index == _cam_id:
+				var d: Vector2 = event.position - _cam_last
+				_cam_last = event.position
+				if _pinch_id < 0:
+					player.rotate_camera(d * CAM_SENS)
+			else:
+				_pinch_pos = event.position
+			if _pinch_id >= 0:
+				var dist := _pinch_pos.distance_to(_cam_last)
+				if _pinch_dist > 10.0 and dist > 10.0:
+					player.zoom_camera(_pinch_dist / dist)   # 벌리면 가까이
+				_pinch_dist = dist
 
 
 func _draw() -> void:

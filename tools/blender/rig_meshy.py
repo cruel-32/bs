@@ -11,6 +11,7 @@
 """
 import bpy  # noqa: I001  (bpy 를 먼저 불러야 bmesh·mathutils 가 생김)
 import bmesh
+from mathutils.kdtree import KDTree
 import math
 import os
 import sys
@@ -86,6 +87,16 @@ def joints(ob):
         c = center(z, mid)
         J[name] = Vector((0.0, c.y, z))
     J["head_top"] = Vector((0.0, J["head"].y, V[:, 2].max()))
+    # 바닥 근처 정점을 두 발로 나눔 (2-평균, 발목 위치에서 시작) — 두 발이 붙거나 엇갈려 있어도 구분
+    low = V[V[:, 2] < 0.04]
+    cen = {s: center(0.135, V[:, 0] * side > 0.0, 0.01) for side, s in ((1, "R"), (-1, "L"))}
+    cxy = np.array([[cen["L"].x, cen["L"].y], [cen["R"].x, cen["R"].y]])
+    for _ in range(10):
+        lab = np.argmin(((low[:, None, :2] - cxy[None]) ** 2).sum(-1), axis=1)
+        cxy = np.array([low[lab == k, :2].mean(0) for k in (0, 1)])
+    feet = {"L": low[lab == 0], "R": low[lab == 1]}
+    FEET.clear()
+    FEET.update(feet)
     for side, s in ((1, "R"), (-1, "L")):
         sd = V[:, 0] * side > 0.0
         J[s + "upleg"] = Vector((0.072 * side, center(0.80, sd & (np.abs(V[:, 0]) < 0.16)).y, 0.835))
@@ -93,8 +104,9 @@ def joints(ob):
         J[s + "knee"] = Vector((k.x, k.y + 0.008, 0.535))
         a = center(0.135, sd, 0.01)
         J[s + "ankle"] = Vector((a.x, a.y - 0.005, 0.125))
-        foot = V[sd & (V[:, 2] < 0.04)]
-        toe = foot[np.argmax(foot[:, 1])]
+        foot = feet[s]
+        # 발끝 = 발목에서 수평으로 가장 먼 바닥 점 (발이 몸 중심선을 넘어 비스듬히 놓여 있어도 맞게)
+        toe = foot[np.argmax(np.hypot(foot[:, 0] - a.x, foot[:, 1] - a.y))]
         J[s + "toe"] = Vector((toe[0], toe[1] - 0.01, 0.012))
         J[s + "ball"] = J[s + "toe"].lerp(Vector((a.x, a.y, 0.02)), 0.4)
         J[s + "ball"].z = 0.02
@@ -200,6 +212,174 @@ def skin(ob, arm, J, hair_mask):
             continue
         for gi, w in keep:
             ob.vertex_groups[gi].add([v.index], w / tot, "REPLACE")
+
+
+def fix_feet(ob, J, force=None):
+    """발목 아래 정점은 가까운 쪽 발의 뼈(종아리·발·발가락)에만 붙인다.
+    자동 가중치는 두 발이 가까우면 반대쪽 발이나 몸통 뼈를 섞어, 걸을 때 신발 조각이 늘어나 보임"""
+    def seg(p, a, b):
+        ab = b - a
+        t = max(0.0, min(1.0, (p - a).dot(ab) / ab.length_squared))
+        return (p - (a + ab * t)).length, t
+
+    for v in ob.data.vertices:
+        p = v.co
+        if p.z > 0.2:
+            continue
+        best = None
+        for s in ("L", "R"):
+            chain = [(f"J_Bip_{s}_LowerLeg", J[s + "knee"], J[s + "ankle"]),
+                     (f"J_Bip_{s}_Foot", J[s + "ankle"], J[s + "ball"]),
+                     (f"J_Bip_{s}_ToeBase", J[s + "ball"], J[s + "toe"])]
+            # 굽(뒤꿈치 아래 기둥)은 발 뼈에 속함
+            d = min(seg(p, a, b)[0] for _n, a, b in chain + [(None, J[s + "ankle"], Vector((J[s + "ankle"].x, J[s + "ankle"].y - 0.03, 0.0)))])
+            if best is None or d < best[0]:
+                best = (d, s, chain)
+        _d, s, chain = best
+        if force is not None and v.index in force and force[v.index] != s:
+            s = force[v.index]
+            chain = [(f"J_Bip_{s}_LowerLeg", J[s + "knee"], J[s + "ankle"]),
+                     (f"J_Bip_{s}_Foot", J[s + "ankle"], J[s + "ball"]),
+                     (f"J_Bip_{s}_ToeBase", J[s + "ball"], J[s + "toe"])]
+        ws = {}
+        for name, a, b in chain:
+            d, _t = seg(p, a, b)
+            ws[name] = math.exp(-d / 0.02)
+        if p.z < J[s + "ankle"].z - 0.02:
+            ws[f"J_Bip_{s}_LowerLeg"] = 0.0
+        tot = sum(ws.values()) or 1.0
+        for g in list(v.groups):
+            ob.vertex_groups[g.group].remove([v.index])
+        for name, w in ws.items():
+            if w / tot > 0.01:
+                ob.vertex_groups[name].add([v.index], w / tot, "REPLACE")
+
+
+FEET = {}   # joints() 가 채움: 바닥(밑창) 정점을 왼발/오른발로 나눈 것
+
+
+def split_legs(ob, J, z_top=0.72):
+    """Meshy 모델은 두 다리·신발이 붙어 한 덩어리 → 가까운 다리 뼈 기준으로 면을 왼/오른쪽에 나눠
+    가장자리를 떼어 내고(구멍은 다시 막음), 반대쪽 다리 가중치는 같은 쪽 뼈로 옮긴다.
+    (면을 지우면 신발에 구멍이 나 안쪽이 검게 보이고, 그대로 두면 걸을 때 늘어난 조각이 생김)"""
+    def seg(p, a, b):
+        ab = b - a
+        t = max(0.0, min(1.0, (p - a).dot(ab) / ab.length_squared))
+        return (p - (a + ab * t)).length
+
+    def closest(p, a, b):
+        ab = b - a
+        t = max(0.0, min(1.0, (p - a).dot(ab) / ab.length_squared))
+        return a + ab * t
+
+    def side_of(p, n):
+        res = {}
+        for s in ("L", "R"):
+            heel = Vector((J[s + "ankle"].x, J[s + "ankle"].y - 0.03, 0.0))
+            pts = [J[s + "upleg"], J[s + "knee"], J[s + "ankle"], J[s + "ball"], J[s + "toe"]]
+            segs = [(pts[i], pts[i + 1]) for i in range(4)] + [(J[s + "ankle"], heel)]
+            cs = [closest(p, a, b) for a, b in segs]
+            c = min(cs, key=lambda q: (p - q).length)
+            res[s] = ((p - c).length, c)
+        (dl, cl), (dr, cr) = res["L"], res["R"]
+        if abs(dl - dr) < 0.025 and p.z < 0.25:
+            # 두 발이 맞닿은 곳: 겉면은 자기 발 뼈에서 바깥쪽을 향하므로 법선 방향으로 판정
+            sl = n.dot((p - cl).normalized())
+            sr = n.dot((p - cr).normalized())
+            return "L" if sl >= sr else "R"
+        return "L" if dl <= dr else "R"
+
+    me = ob.data
+    vside = {v.index: side_of(v.co, v.normal) for v in me.vertices if v.co.z < z_top}
+    adj = [[] for _ in me.vertices]
+    for e in me.edges:
+        a_, b_ = e.vertices
+        adj[a_].append(b_)
+        adj[b_].append(a_)
+    comps = []
+    seen = [False] * len(me.vertices)
+    for st0 in range(len(me.vertices)):
+        if seen[st0]:
+            continue
+        comp, st = [], [st0]
+        seen[st0] = True
+        while st:
+            x = st.pop()
+            comp.append(x)
+            for o in adj[x]:
+                if not seen[o]:
+                    seen[o] = True
+                    st.append(o)
+        comps.append(comp)
+    # 작은 조각(굽 덮개·안창 등)은 가장 가까운 큰 덩어리(다리·신발 몸체)와 같은 쪽으로
+    big = [i for c in comps if len(c) > 150 for i in c if i in vside]
+    kd = KDTree(len(big))
+    for i in big:
+        kd.insert(me.vertices[i].co, i)
+    kd.balance()
+    for comp in comps:
+        if len(comp) > 150 or max(me.vertices[i].co.z for i in comp) > 0.25:
+            continue
+        ss = [vside[kd.find(me.vertices[i].co)[1]] for i in comp]
+        win = "L" if ss.count("L") >= ss.count("R") else "R"
+        for i in comp:
+            vside[i] = win
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bm.faces.ensure_lookup_table()
+    fside = {}
+    for f in bm.faces:
+        ss = [vside.get(v.index) for v in f.verts]
+        if None in ss:
+            continue
+        fside[f.index] = "L" if ss.count("L") >= ss.count("R") else "R"
+    cut = [e for e in bm.edges if len(e.link_faces) == 2
+           and len({fside.get(f.index, "-") for f in e.link_faces}) == 2
+           and all(f.index in fside for f in e.link_faces)]
+    for f in bm.faces:            # 나눈 뒤에도 쪽 정보를 알도록 면 정수 레이어에 기록
+        pass
+    lay = bm.faces.layers.int.new("leg_side")
+    for f in bm.faces:
+        f[lay] = {"L": 1, "R": 2}.get(fside.get(f.index), 0)
+    res = bmesh.ops.split_edges(bm, edges=cut)
+    # 새로 생긴 가장자리 고리를 막아 신발·다리 안쪽이 보이지 않게
+    touched = {v for e in res["edges"] for v in e.verts}
+    bnd = [e for e in bm.edges if e.is_boundary and all(v in touched for v in e.verts)]
+    filled = bmesh.ops.holes_fill(bm, edges=bnd, sides=0)["faces"]
+    uv = bm.loops.layers.uv.active
+    for f in filled:
+        for l in f.loops:
+            other = [ol for ol in l.vert.link_loops if ol.face is not f]
+            if other:
+                l[uv].uv = other[0][uv].uv
+        f.material_index = other[0].face.material_index if other else 0
+        nb = [lf for e in f.edges for lf in e.link_faces if lf is not f]
+        f[lay] = nb[0][lay] if nb else 0
+    bm.normal_update()
+    vfinal = {}
+    for v in bm.verts:
+        ss = [f[lay] for f in v.link_faces if f[lay]]
+        if ss:
+            vfinal[v.index] = "L" if ss.count(1) >= ss.count(2) else "R"
+    bm.faces.layers.int.remove(lay)
+    bm.to_mesh(me)
+    bm.free()
+    names = {g.index: g.name for g in ob.vertex_groups}
+    moved = 0
+    for v in me.vertices:
+        s = vfinal.get(v.index)
+        if s is None:
+            continue
+        o = "R" if s == "L" else "L"
+        for g in list(v.groups):
+            n = names[g.group]
+            if f"_{o}_" in n and ("Leg" in n or "Foot" in n or "Toe" in n):
+                w = g.weight
+                ob.vertex_groups[g.group].remove([v.index])
+                ob.vertex_groups[n.replace(f"_{o}_", f"_{s}_")].add([v.index], w, "ADD")
+                moved += 1
+    print(f"  다리 나누기: 떼어 낸 모서리 {len(cut)}, 막은 구멍 {len(filled)}, 옮긴 가중치 {moved}")
+    return vfinal
 
 
 # ------------------------------------------------------------------ 텍스처 손질
@@ -411,6 +591,8 @@ def main():
     hair = hair_mask_from_texture(ob, tex)
     arm = make_armature(J)
     skin(ob, arm, J, hair)
+    sides = split_legs(ob, J)
+    fix_feet(ob, J, sides)
     lids = eyelids(ob, tex)
     lids.parent = arm
     g = lids.vertex_groups.new(name="J_Bip_C_Head")

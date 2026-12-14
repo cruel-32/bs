@@ -16,6 +16,8 @@ var shots := [
 	["face", Vector3(0.0, 1.45, -0.55), Vector3(0, 1.44, 0)],
 	["head_back", Vector3(-0.55, 1.6, 0.55), Vector3(0, 1.48, 0)],
 	["low", Vector3(0.7, 0.3, -1.1), Vector3(0, 0.2, 0)],
+	["feet_back", Vector3(0.25, 0.25, 0.6), Vector3(0, 0.08, 0)],
+	["feet_side", Vector3(0.8, 0.15, 0.0), Vector3(0, 0.08, 0)],
 ]
 
 

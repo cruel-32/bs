@@ -1,6 +1,7 @@
 extends CharacterBody3D
 ## 플레이어: 3인칭 카메라 + 걷기/달리기/점프
 ## 조작: WASD 이동, Shift 달리기, Space 점프, 마우스 회전 (클릭하면 마우스 잠금, Esc 로 풀기)
+##       마우스 휠·트랙패드 핀치·터치 두 손가락 = 카메라 줌 (가까울수록 얼굴 높이를 봄)
 ## 겉모습: res://characters/ 에 VRoid 모델(.vrm/.glb)이 있으면 그것을, 없으면 기본 캐릭터(assets/characters/office_girl.glb:
 ##         Meshy 로 만든 모델에 tools/blender/rig_meshy.py 로 뼈·깜빡임을 입힘)를, 그것도 없으면 임시 도형 캐릭터를 쓴다.
 ##         (이전 기본 캐릭터 bs_girl.glb 는 tools/blender/make_girl.py 로 코드 생성)
@@ -20,6 +21,9 @@ const DEFAULT_CHARACTER := "res://assets/characters/office_girl.glb"
 @export var mouse_sensitivity := 0.0025
 @export var cam_distance := 4.2
 @export var cam_height := 1.25
+@export var cam_min_distance := 1.0
+@export var cam_max_distance := 9.0
+@export var cam_close_height := 1.45   ## 가장 가까이 당겼을 때 보는 높이 (얼굴)
 
 const COYOTE := 0.1
 const JUMP_BUFFER := 0.12
@@ -34,6 +38,7 @@ var camera: Camera3D
 var sim_move := Vector2.ZERO
 var sim_run := false
 var sim_jump := false
+var _zoom_target := 0.0              ## 줌 목표 거리 (0 이면 cam_distance 로 시작)
 var _coyote := 0.0
 var _jump_buf := 0.0
 
@@ -115,13 +120,24 @@ func _find_character_file() -> String:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED \
+	if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		zoom_camera(0.88 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 0.88)
+	elif event is InputEventMagnifyGesture:
+		zoom_camera(1.0 / maxf(event.factor, 0.01))
+	elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED \
 			and not DisplayServer.is_touchscreen_available():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	elif event.is_action_pressed(&"ui_cancel"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		rotate_camera(event.relative * mouse_sensitivity)
+
+
+## 카메라 줌: 거리에 ratio 를 곱함 (1 보다 작으면 가까이)
+func zoom_camera(ratio: float) -> void:
+	if _zoom_target <= 0.0:
+		_zoom_target = cam_distance
+	_zoom_target = clampf(_zoom_target * ratio, cam_min_distance, cam_max_distance)
 
 
 ## 카메라 돌리기 (x = 좌우, y = 위아래, 라디안)
@@ -172,5 +188,11 @@ func _physics_process(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	# 카메라는 부드럽게 따라옴 (물리 틱 사이 떨림 방지)
-	var want := global_position + Vector3.UP * cam_height
+	if _zoom_target > 0.0:
+		cam_distance = lerpf(cam_distance, _zoom_target, 1.0 - exp(-12.0 * delta))
+		spring.spring_length = cam_distance
+		camera.position.z = cam_distance
+	# 가까이 당길수록 얼굴 쪽을 봄
+	var close := clampf((3.0 - cam_distance) / (3.0 - cam_min_distance), 0.0, 1.0)
+	var want := global_position + Vector3.UP * lerpf(cam_height, cam_close_height, close)
 	cam_yaw.global_position = cam_yaw.global_position.lerp(want, 1.0 - exp(-18.0 * delta))
