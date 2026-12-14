@@ -11,6 +11,11 @@ config/features=PackedStringArray("4.7", "Forward Plus")
 config/icon="res://icons/icon.png"
 config/windows_native_icon="res://icons/icon.ico"
 
+[autoload]
+
+UpdateBoot="*res://scripts/update/boot.gd"
+Updater="*res://scripts/update/updater.gd"
+
 [display]
 
 window/size/viewport_width=1280

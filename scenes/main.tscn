@@ -1,6 +1,19 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://scripts/world/field.gd" id="1"]
+[ext_resource type="PackedScene" path="res://scenes/ui/update_button.tscn" id="2"]
 
 [node name="Field" type="Node3D"]
 script = ExtResource("1")
+
+[node name="UpdateLayer" type="CanvasLayer" parent="."]
+layer = 5
+
+[node name="UpdateButton" parent="UpdateLayer" instance=ExtResource("2")]
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -206.0
+offset_top = 14.0
+offset_right = -16.0
+grow_horizontal = 0

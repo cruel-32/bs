@@ -27,6 +27,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: 빌드 번호 기록 (게임의 업데이트 확인용)
+        run: |
+          sed -i "s/^const BUILD := .*/const BUILD := ${{ github.run_number }}/; s/^const COMMIT := .*/const COMMIT := \"${GITHUB_SHA::7}\"/" scripts/update/build_info.gd
+          cat scripts/update/build_info.gd
+
       - name: 다운로드 페이지 + 웹 체험판 + Windows zip 빌드·배포
         run: |
           docker compose build web-build
@@ -36,6 +41,7 @@ jobs:
         run: |
           test -f /srv/bs/web/index.html
           test -f /srv/bs/web/play/index.wasm
+          test -f /srv/bs/web/update/web/manifest.json
           ls -la /srv/bs/web /srv/bs/web/download
 
   android:
@@ -46,6 +52,11 @@ jobs:
       HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: 빌드 번호 기록 (게임의 업데이트 확인용)
+        run: |
+          sed -i "s/^const BUILD := .*/const BUILD := ${{ github.run_number }}/; s/^const COMMIT := .*/const COMMIT := \"${GITHUB_SHA::7}\"/" scripts/update/build_info.gd
+          cat scripts/update/build_info.gd
 
       - uses: actions/setup-java@v4
         with:
@@ -111,10 +122,21 @@ jobs:
           test -f build/android/BS-android.apk
           ls -la build/android
 
+      # 업데이트 버튼용: APK 에 든 것과 같은 게임 데이터를 .pck 로 내보내 파일 목록·파일을 만든다
+      - name: Android 업데이트 정보 (바뀐 파일만 받기)
+        run: |
+          godot --headless --path . --export-pack "Android" build/android-update/BS.pck 2>&1 | tail -3
+          godot --headless --path . -s tools/make_update.gd -- --pck build/android-update/BS.pck \
+            --out build/update/android --build ${{ github.run_number }} --full /download/BS-android.apk
+          rm build/android-update/BS.pck
+          test -f build/update/android/manifest.json
+
       - uses: actions/upload-artifact@v4
         with:
           name: android-apk
-          path: build/android/BS-android.apk
+          path: |
+            build/android/BS-android.apk
+            build/update/android
           retention-days: 14
 
   # 폰 테스트용 APK 를 웹 다운로드 폴더에 올린다 (웹 배포가 끝난 뒤. 웹 배포는 폴더를 통째로 바꾸므로)
@@ -128,11 +150,13 @@ jobs:
         with:
           name: android-apk
           path: apk
-      - name: /download/BS-android.apk 로 복사
+      - name: /download/BS-android.apk·/update/android 로 복사
         run: |
-          ls -la apk
+          ls -la apk apk/*
           # 웹 폴더는 컨테이너(root)가 만든 것이라 같은 빌더 이미지로 복사한다
           docker run --rm --entrypoint sh \
             -v "$PWD/apk:/in:ro" -v /srv/bs/web:/out \
             bs-web-builder:4.7.1 \
-            -c 'mkdir -p /out/download && cp /in/BS-android.apk /out/download/ && chmod 644 /out/download/BS-android.apk && ls -la /out/download'
+            -c 'mkdir -p /out/download /out/update && cp /in/android/BS-android.apk /out/download/ && chmod 644 /out/download/BS-android.apk \
+                && rm -rf /out/update/android && cp -r /in/update/android /out/update/ && chmod -R a+rX /out/update/android \
+                && ls -la /out/download /out/update/android'
