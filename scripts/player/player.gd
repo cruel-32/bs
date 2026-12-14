@@ -1,12 +1,14 @@
 extends CharacterBody3D
 ## 플레이어: 3인칭 카메라 + 걷기/달리기/점프
 ## 조작: WASD 이동, Shift 달리기, Space 점프, 마우스 회전 (클릭하면 마우스 잠금, Esc 로 풀기)
-## 겉모습: res://characters/ 에 VRoid 모델(.vrm/.glb)이 있으면 그것을, 없으면 임시 툰 캐릭터를 쓴다.
+## 겉모습: res://characters/ 에 VRoid 모델(.vrm/.glb)이 있으면 그것을, 없으면 기본 캐릭터(assets/characters/bs_girl.glb,
+##         tools/blender/make_girl.py 로 생성)를, 그것도 없으면 임시 도형 캐릭터를 쓴다.
 
 const TouchControls := preload("res://scripts/ui/touch_controls.gd")
 const PlaceholderGirl := preload("res://scripts/character/placeholder_girl.gd")
 const VrmGirl := preload("res://scripts/character/vrm_girl.gd")
 const CHARACTER_DIR := "res://characters/"
+const DEFAULT_CHARACTER := "res://assets/characters/bs_girl.glb"
 
 @export var walk_speed := 2.6
 @export var run_speed := 6.0
@@ -84,6 +86,8 @@ func _ready() -> void:
 
 func _make_model() -> Node3D:
 	var path := _find_character_file()
+	if path == "" and ResourceLoader.exists(DEFAULT_CHARACTER):
+		path = DEFAULT_CHARACTER
 	if path != "":
 		var packed = load(path)
 		if packed is PackedScene:
