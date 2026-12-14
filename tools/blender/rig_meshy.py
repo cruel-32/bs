@@ -1,0 +1,395 @@
+"""Meshy 로 만든 캐릭터(.glb, 뼈 없음)에 뼈·가중치·눈 깜빡임을 입히고 텍스처를 툰 배경에 맞게 손질해 내보낸다.
+
+- 크기를 키 1.62m 로 맞추고 앞을 Blender +Y(= Godot -Z)로 돌린다.
+- 관절 위치는 메시 단면(높이별 중심)에서 자동으로 찾고, 비율이 다른 모델은 아래 상수로 고친다.
+- 뼈 이름은 VRoid 와 같은 J_Bip_* → scripts/character/vrm_girl.gd 가 그대로 걷기·달리기를 움직인다.
+- 가중치: Blender 자동 가중치(뼈 열 확산). 머리카락·안경처럼 머리에 붙은 부분은 머리 뼈 100%.
+- 텍스처: 채도·대비를 툰 배경에 맞게 살짝 올리고 2048 로 줄여 저장.
+- 눈 깜빡임: 눈 위치에 피부색 눈꺼풀 조각을 붙이고 셰이프키 Fcl_EYE_Close 로 내린다.
+
+사용:  python tools/blender/rig_meshy.py <meshy.glb> <출력.glb> [미리보기 폴더]
+"""
+import bpy  # noqa: I001  (bpy 를 먼저 불러야 bmesh·mathutils 가 생김)
+import bmesh
+import math
+import os
+import sys
+import tempfile
+
+import numpy as np
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+from PIL import Image, ImageEnhance, ImageFilter
+
+SRC = sys.argv[1]
+OUT = sys.argv[2]
+HEIGHT = 1.62
+TEX_SIZE = 2048
+
+# 눈 (앞에서 본 x, z: 가운데 기준, 키 1.62 기준 미터) — 모델마다 다르면 고칠 것
+EYE_L = (-0.033, 1.451)
+EYE_R = (0.034, 1.452)
+EYE_W, EYE_H = 0.036, 0.026
+
+
+def smoothstep(a, b, x):
+    t = min(max((x - a) / (b - a), 0.0), 1.0)
+    return t * t * (3 - 2 * t)
+
+
+# ------------------------------------------------------------------ 불러오기·정리
+def load():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=SRC)
+    meshes = [o for o in bpy.data.objects if o.type == "MESH"]
+    ob = meshes[0]
+    # 변환을 메시에 굽고, 크기·방향·바닥 맞추기
+    me = ob.data
+    me.transform(ob.matrix_world)
+    ob.matrix_world.identity()
+    ob.parent = None
+    for o in list(bpy.data.objects):
+        if o != ob:
+            bpy.data.objects.remove(o)
+    zs = [v.co.z for v in me.vertices]
+    z0, z1 = min(zs), max(zs)
+    s = HEIGHT / (z1 - z0)
+    for v in me.vertices:
+        c = v.co
+        v.co = Vector((-c.x * s, -c.y * s, (c.z - z0) * s))   # Z축 180° 회전: 앞 -Y → +Y
+    # UV 경계에서 갈라진 정점을 다시 이어 붙임 (가중치가 이음새에서 찢어지지 않게)
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+    bm.to_mesh(me)
+    bm.free()
+    me.shade_smooth()
+    ob.name = me.name = "Body"
+    return ob
+
+
+# ------------------------------------------------------------------ 관절 찾기
+def joints(ob):
+    V = np.array([tuple(v.co) for v in ob.data.vertices])
+
+    def center(zc, cond, dz=0.012):
+        m = (np.abs(V[:, 2] - zc) < dz) & cond
+        if m.sum() < 3:
+            return None
+        P = V[m]
+        return Vector(((P[:, 0].min() + P[:, 0].max()) / 2, (P[:, 1].min() + P[:, 1].max()) / 2, zc))
+
+    mid = np.abs(V[:, 0]) < 0.09
+    J = {}
+    for name, z in (("hips", 0.875), ("spine", 0.98), ("chest", 1.10), ("uchest", 1.21), ("neck", 1.34), ("head", 1.405)):
+        c = center(z, mid)
+        J[name] = Vector((0.0, c.y, z))
+    J["head_top"] = Vector((0.0, J["head"].y, V[:, 2].max()))
+    for side, s in ((1, "R"), (-1, "L")):
+        sd = V[:, 0] * side > 0.0
+        J[s + "upleg"] = Vector((0.072 * side, center(0.80, sd & (np.abs(V[:, 0]) < 0.16)).y, 0.835))
+        k = center(0.535, sd)
+        J[s + "knee"] = Vector((k.x, k.y + 0.008, 0.535))
+        a = center(0.135, sd, 0.01)
+        J[s + "ankle"] = Vector((a.x, a.y - 0.005, 0.125))
+        foot = V[sd & (V[:, 2] < 0.04)]
+        toe = foot[np.argmax(foot[:, 1])]
+        J[s + "toe"] = Vector((toe[0], toe[1] - 0.01, 0.012))
+        J[s + "ball"] = J[s + "toe"].lerp(Vector((a.x, a.y, 0.02)), 0.4)
+        J[s + "ball"].z = 0.02
+        # 팔: 몸통보다 바깥(|x| 큼) 정점의 높이별 중심
+        arm = sd & (np.abs(V[:, 0]) > 0.15)
+        e = center(1.06, arm, 0.015)
+        w = center(0.875, arm, 0.012)
+        J[s + "uparm"] = Vector((0.135 * side, e.y, 1.292))
+        J[s + "elbow"] = Vector((e.x, e.y, 1.06))
+        J[s + "wrist"] = Vector((w.x, w.y, 0.875))
+        J[s + "hand"] = J[s + "wrist"] + (J[s + "wrist"] - J[s + "elbow"]).normalized() * 0.12
+        J[s + "shoulder"] = Vector((0.035 * side, J[s + "uparm"].y, 1.30))
+    return J
+
+
+# ------------------------------------------------------------------ 뼈대
+def make_armature(J):
+    arm_data = bpy.data.armatures.new("Armature")
+    arm = bpy.data.objects.new("Armature", arm_data)
+    bpy.context.scene.collection.objects.link(arm)
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode="EDIT")
+    eb = arm_data.edit_bones
+    B = {}
+
+    def add(name, h, t, parent=None, connect=False):
+        b = eb.new(name)
+        b.head, b.tail = h, t
+        if parent:
+            b.parent = B[parent]
+            b.use_connect = connect
+        B[name] = b
+
+    add("Root", Vector((0, 0, 0)), Vector((0, 0, 0.1)))
+    add("J_Bip_C_Hips", J["hips"], J["spine"], "Root")
+    add("J_Bip_C_Spine", J["spine"], J["chest"], "J_Bip_C_Hips", True)
+    add("J_Bip_C_Chest", J["chest"], J["uchest"], "J_Bip_C_Spine", True)
+    add("J_Bip_C_UpperChest", J["uchest"], J["neck"], "J_Bip_C_Chest", True)
+    add("J_Bip_C_Neck", J["neck"], J["head"], "J_Bip_C_UpperChest", True)
+    add("J_Bip_C_Head", J["head"], J["head_top"], "J_Bip_C_Neck", True)
+    for s in ("R", "L"):
+        add(f"J_Bip_{s}_Shoulder", J[s + "shoulder"], J[s + "uparm"], "J_Bip_C_UpperChest")
+        add(f"J_Bip_{s}_UpperArm", J[s + "uparm"], J[s + "elbow"], f"J_Bip_{s}_Shoulder", True)
+        add(f"J_Bip_{s}_LowerArm", J[s + "elbow"], J[s + "wrist"], f"J_Bip_{s}_UpperArm", True)
+        add(f"J_Bip_{s}_Hand", J[s + "wrist"], J[s + "hand"], f"J_Bip_{s}_LowerArm", True)
+        add(f"J_Bip_{s}_UpperLeg", J[s + "upleg"], J[s + "knee"], "J_Bip_C_Hips")
+        add(f"J_Bip_{s}_LowerLeg", J[s + "knee"], J[s + "ankle"], f"J_Bip_{s}_UpperLeg", True)
+        add(f"J_Bip_{s}_Foot", J[s + "ankle"], J[s + "ball"], f"J_Bip_{s}_LowerLeg", True)
+        add(f"J_Bip_{s}_ToeBase", J[s + "ball"], J[s + "toe"], f"J_Bip_{s}_Foot", True)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    for b in arm_data.bones:
+        b.use_deform = b.name != "Root"
+    return arm
+
+
+# ------------------------------------------------------------------ 가중치
+def skin(ob, arm, J, hair_mask):
+    # 1) Blender 자동 가중치 (뼈 열 확산)
+    bpy.ops.object.select_all(action="DESELECT")
+    ob.select_set(True)
+    arm.select_set(True)
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.parent_set(type="ARMATURE_AUTO")
+    vg = {g.name: g for g in ob.vertex_groups}
+    for n in [b.name for b in arm.data.bones if b.use_deform]:
+        if n not in vg:
+            vg[n] = ob.vertex_groups.new(name=n)
+    head = vg["J_Bip_C_Head"]
+    neck = vg["J_Bip_C_Neck"]
+    others = [g for g in ob.vertex_groups if g.name not in ("J_Bip_C_Head",)]
+    # 2) 머리카락·안경·얼굴: 머리 뼈 100% (자동 가중치는 목·어깨로 새기 쉬움)
+    hz = J["head"].z
+    for v in ob.data.vertices:
+        z = v.co.z
+        w = None
+        if z > hz + 0.012 or hair_mask[v.index]:
+            w = 1.0
+        elif z > hz - 0.02:
+            w = smoothstep(hz - 0.02, hz + 0.012, z)
+        if w is None:
+            continue
+        for g in others:
+            try:
+                old = g.weight(v.index)
+            except RuntimeError:
+                continue
+            g.add([v.index], old * (1 - w), "REPLACE")
+        head.add([v.index], w, "REPLACE")
+    # 3) 정점마다 합 1, 최대 4개
+    for v in ob.data.vertices:
+        ws = sorted(((g.group, g.weight) for g in v.groups if g.weight > 0.001), key=lambda t: -t[1])
+        keep = ws[:4]
+        tot = sum(w for _, w in keep)
+        for gi, _w in ws[4:]:
+            ob.vertex_groups[gi].remove([v.index])
+        if tot <= 0:
+            # 가중치 없는 정점: 가장 가까운 몸통 뼈
+            neck.add([v.index], 0.0, "REPLACE")
+            vg["J_Bip_C_Hips" if v.co.z < 1.0 else "J_Bip_C_UpperChest"].add([v.index], 1.0, "REPLACE")
+            continue
+        for gi, w in keep:
+            ob.vertex_groups[gi].add([v.index], w / tot, "REPLACE")
+
+
+# ------------------------------------------------------------------ 텍스처 손질
+def tone_texture(ob):
+    """채도·대비를 조금 올려 배경 툰 그림과 어울리게 (Meshy 가 굽힌 조명은 이미 덜어 낸 상태)"""
+    mat = ob.data.materials[0]
+    img_node = next(n for n in mat.node_tree.nodes if n.type == "TEX_IMAGE")
+    img = img_node.image
+    W, H = img.size
+    px = np.array(img.pixels[:], dtype=np.float32).reshape(H, W, 4)
+    rgb = np.clip(px[:, :, :3], 0, 1) ** (1 / 2.2)   # 선형 → sRGB
+    pil = Image.fromarray((rgb[::-1] * 255).astype(np.uint8))
+    pil = ImageEnhance.Color(pil).enhance(1.15)
+    pil = ImageEnhance.Contrast(pil).enhance(1.08)
+    pil = pil.resize((TEX_SIZE, TEX_SIZE), Image.LANCZOS)
+    path = os.path.join(tempfile.mkdtemp(prefix="bs_meshy_"), "office_girl_albedo.png")
+    pil.save(path)
+    new = bpy.data.images.load(path)
+    img_node.image = new
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    for name in ("Metallic", "Specular IOR Level"):
+        if name in bsdf.inputs:
+            bsdf.inputs[name].default_value = 0.0
+    bsdf.inputs["Roughness"].default_value = 1.0
+    # 노멀·메탈 맵 등은 툰 셰이더에서 안 쓰므로 뺌
+    for n in list(mat.node_tree.nodes):
+        if n.type == "TEX_IMAGE" and n != img_node:
+            mat.node_tree.nodes.remove(n)
+    mat.name = "Body"
+    return np.asarray(pil)
+
+
+def hair_mask_from_texture(ob, tex):
+    """머리카락 정점 찾기: 높이 1.36m 이상에서 어두운 색"""
+    me = ob.data
+    uv = me.uv_layers[0].data
+    H, W = tex.shape[:2]
+    mask = np.zeros(len(me.vertices), bool)
+    for p in me.polygons:
+        for li in p.loop_indices:
+            vi = me.loops[li].vertex_index
+            if me.vertices[vi].co.z < 1.36:
+                continue
+            u, v = uv[li].uv
+            c = tex[min(H - 1, int((1 - v) * H)), min(W - 1, int(u * W))] / 255.0
+            if c.mean() < 0.42:
+                mask[vi] = True
+    return mask
+
+
+# ------------------------------------------------------------------ 눈꺼풀 (깜빡임)
+def head_island(me):
+    """눈꺼풀을 붙일 표면: 얼굴이 속한 연결 덩어리 + 안경(Meshy 는 눈을 안경알에 그려 넣기도 함).
+    앞머리·잔머리 조각은 빼서 눈꺼풀이 머리카락 위에 뜨지 않게 한다"""
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bm.verts.ensure_lookup_table()
+    lab = -np.ones(len(bm.verts), int)
+    k = 0
+    for v in bm.verts:
+        if lab[v.index] >= 0:
+            continue
+        lab[v.index] = k
+        st = [v]
+        while st:
+            x = st.pop()
+            for e in x.link_edges:
+                o = e.other_vert(x)
+                if lab[o.index] < 0:
+                    lab[o.index] = k
+                    st.append(o)
+        k += 1
+    V = np.array([tuple(v.co) for v in bm.verts])
+    bm.free()
+    ez = (EYE_L[1] + EYE_R[1]) / 2
+    target = np.array([0.0, 0.2, ez - 0.03])
+    near = np.where((np.abs(V[:, 0]) < 0.02) & (V[:, 2] < ez - 0.02))[0]
+    seed = near[np.argmin(np.linalg.norm(V[near] - target, axis=1))]
+    keep = {lab[seed]}
+    for i in range(k):
+        P = V[lab == i]
+        if P[:, 2].min() > ez - 0.04 and P[:, 2].max() < ez + 0.04 and np.ptp(P[:, 0]) > 0.1:
+            keep.add(i)   # 안경
+    return np.isin(lab, list(keep))
+
+
+def eyelids(ob, tex):
+    """눈 위에 피부색 눈꺼풀 조각: 기본은 눈 위쪽에 접혀 숨고, Fcl_EYE_Close 에서 아래로 덮음"""
+    me = ob.data
+    # 얼굴 표면만으로 광선 검사 (앞머리·안경은 따로 떨어진 조각이라 빼야 눈꺼풀이 얼굴에 붙음)
+    face_isl = head_island(me)
+    face_polys = [p for p in me.polygons if face_isl[p.vertices[0]]]
+    bvh = BVHTree.FromPolygons([v.co for v in me.vertices], [tuple(p.vertices) for p in face_polys])
+    # 피부색: 코·볼 높이 얼굴 면들의 텍스처 색 중앙값 (안경·눈썹 피해서)
+    uv = me.uv_layers[0].data
+    H, W = tex.shape[:2]
+    ez = (EYE_L[1] + EYE_R[1]) / 2
+    cols = []
+    for p in me.polygons:
+        c = p.center
+        if abs(c.x) < 0.045 and ez - 0.05 < c.z < ez - 0.025 and c.y > 0.04:
+            for li in p.loop_indices:
+                u, v = uv[li].uv
+                cols.append(tex[min(H - 1, int((1 - v) * H)), min(W - 1, int(u * W))] / 255.0)
+    cols = np.array(cols) if cols else np.array([[0.98, 0.86, 0.80]])
+    bright = cols[cols.mean(1) > np.median(cols.mean(1))]   # 그늘 빼고 밝은 쪽
+    skin = tuple(np.median(bright, axis=0))
+    print("  눈꺼풀 피부색", tuple(round(c, 3) for c in skin))
+    lid_mat = bpy.data.materials.new("Eyelid")
+    lid_mat.use_nodes = True
+    bs = lid_mat.node_tree.nodes.get("Principled BSDF")
+    bs.inputs["Base Color"].default_value = (*[c ** 2.2 for c in skin], 1.0)
+    bs.inputs["Roughness"].default_value = 1.0
+    lash_mat = bpy.data.materials.new("Lash")
+    lash_mat.use_nodes = True
+    lash_mat.node_tree.nodes.get("Principled BSDF").inputs["Base Color"].default_value = (0.02, 0.015, 0.02, 1.0)
+
+    verts, faces, mats = [], [], []
+    open_pos, close_pos = [], []
+    nx, nz = 8, 4
+
+    def proj(x, z, off):
+        h, n, _i, _d = bvh.ray_cast(Vector((x, 0.5, z)), Vector((0, -1, 0)))
+        if h is None:
+            return Vector((x, 0.1, z))
+        return h + n * off
+
+    for (cx, cz) in (EYE_L, EYE_R):
+        for part, (mat_i, h_open, h_close, off) in (("lid", (0, 0.0, 1.0, 0.0022)), ("lash", (1, 0.0, 0.0, 0.0026))):
+            base = len(verts)
+            for j in range(nz + 1):
+                for i in range(nx + 1):
+                    u = i / nx
+                    v = j / nz
+                    x = cx + (u - 0.5) * EYE_W * 1.15
+                    arc = 1 - (2 * u - 1) ** 2                 # 눈꺼풀 곡선
+                    top = cz + EYE_H * 0.55 + 0.004 * arc
+                    if part == "lid":
+                        # 열림: 위 가장자리에 얇게 접힘 / 감김: 위에서 눈 아래 선까지 덮음
+                        z_open = top - 0.0008 * v
+                        z_close = top - (EYE_H * 1.05 + 0.002 * arc) * v
+                    else:
+                        # 속눈썹 선: 감긴 눈꺼풀 아래 가장자리를 따라감
+                        thick = 0.0028
+                        z_open = top + 0.0004             # 뜬 눈에선 납작하게 접혀 안 보임
+                        bottom = top - (EYE_H * 1.05 + 0.002 * arc)
+                        z_close = bottom + thick * (1 - v) - 0.0005
+                    open_pos.append(proj(x, z_open, off))
+                    close_pos.append(proj(x, z_close, off))
+                    verts.append(open_pos[-1])
+            for j in range(nz):
+                for i in range(nx):
+                    a = base + j * (nx + 1) + i
+                    faces.append((a, a + 1, a + nx + 2, a + nx + 1))   # v 가 아래로 커지므로 이 순서가 앞면
+                    mats.append(mat_i)
+    lm = bpy.data.meshes.new("Eyelids")
+    lm.from_pydata([tuple(v) for v in verts], [], faces)
+    lm.materials.append(lid_mat)
+    lm.materials.append(lash_mat)
+    for p, m in zip(lm.polygons, mats):
+        p.material_index = m
+    lm.shade_smooth()
+    lo = bpy.data.objects.new("Eyelids", lm)
+    bpy.context.scene.collection.objects.link(lo)
+    lo.shape_key_add(name="Basis")
+    sk = lo.shape_key_add(name="Fcl_EYE_Close")
+    for i, p in enumerate(close_pos):
+        sk.data[i].co = p
+    return lo
+
+
+# ------------------------------------------------------------------ 실행
+def main():
+    ob = load()
+    J = joints(ob)
+    for k in sorted(J):
+        print(f"  {k:10s} {tuple(round(c, 3) for c in J[k])}")
+    tex = tone_texture(ob)
+    hair = hair_mask_from_texture(ob, tex)
+    arm = make_armature(J)
+    skin(ob, arm, J, hair)
+    lids = eyelids(ob, tex)
+    lids.parent = arm
+    g = lids.vertex_groups.new(name="J_Bip_C_Head")
+    g.add(list(range(len(lids.data.vertices))), 1.0, "REPLACE")
+    md = lids.modifiers.new("Armature", "ARMATURE")
+    md.object = arm
+    tris = sum(len(p.vertices) - 2 for p in ob.data.polygons) + sum(len(p.vertices) - 2 for p in lids.data.polygons)
+    bpy.ops.object.select_all(action="DESELECT")
+    bpy.ops.export_scene.gltf(filepath=OUT, export_format="GLB", export_yup=True, export_apply=False,
+                              export_skins=True, export_morph=True, export_animations=False,
+                              export_materials="EXPORT", export_image_format="AUTO")
+    print("[rig_meshy] 저장:", OUT, "삼각형:", tris)
+
+
+if __name__ == "__main__":
+    main()

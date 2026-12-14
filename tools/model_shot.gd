@@ -13,7 +13,7 @@ var shots := [
 	["front", Vector3(0.3, 0.9, -3.4), Vector3(0, 0.8, 0)],
 	["side", Vector3(-2.6, 0.95, 0), Vector3(0, 0.85, 0)],
 	["back", Vector3(0.9, 1.1, 2.4), Vector3(0, 0.85, 0)],
-	["face", Vector3(0.12, 1.47, -0.62), Vector3(0, 1.43, 0)],
+	["face", Vector3(0.0, 1.45, -0.55), Vector3(0, 1.44, 0)],
 	["head_back", Vector3(-0.55, 1.6, 0.55), Vector3(0, 1.48, 0)],
 	["low", Vector3(0.7, 0.3, -1.1), Vector3(0, 0.2, 0)],
 ]
@@ -71,6 +71,9 @@ func _initialize() -> void:
 func _process(delta: float) -> bool:
 	frame += 1
 	girl.animate(move, 0.0, true, 0.0, 1.0 / 60.0)
+	if OS.has_environment("BLINK"):   # 눈 감은 얼굴 확인용
+		for e in girl._blink_shapes:
+			e[0].set_blend_shape_value(e[1], float(OS.get_environment("BLINK")))
 	var i := frame / 20
 	if i >= shots.size():
 		return true

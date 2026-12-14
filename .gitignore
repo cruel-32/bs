@@ -5,3 +5,4 @@ build/
 characters/*
 !characters/.gitkeep
 !characters/README.md
+__pycache__/
