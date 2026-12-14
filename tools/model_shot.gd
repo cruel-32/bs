@@ -69,11 +69,6 @@ func _initialize() -> void:
 	girl = VrmGirl.new()
 	root.add_child(girl)
 	girl.setup(scene)
-	if OS.has_environment("OUTFIT"):
-		girl.set_outfit(OS.get_environment("OUTFIT"))
-	if OS.has_environment("VIEW"):   # 0 전체, 1 몸만, 2 옷만
-		girl.set_view(int(OS.get_environment("VIEW")))
-	print("[model_shot] 옷: ", girl.outfits, " 입음: ", girl.outfit, " 조각 ", girl.worn.keys())
 
 	cam = Camera3D.new()
 	cam.fov = 30

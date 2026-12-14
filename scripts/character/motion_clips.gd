@@ -120,17 +120,13 @@ const CLIPS := {
 		[0.22, {"spine_x": 0.45, "lul_x": 0.75, "lll_x": 0.9, "rul_x": -0.5, "rll_x": 0.4}],
 		[0.5, {"spine_x": 0.1, "lul_x": 0.1, "lll_x": 0.2, "rul_x": 0.0, "rll_x": 0.15, "lua_x": 0.0, "rua_x": 0.0}],
 	]},
-	# 뒤로 회피 = 백스텝: 살짝 웅크려 차고 나가 한 발을 뒤로 뻗어 몸 전체가 뒤로 물러남.
-	# 상체는 거의 곧게(골반째 살짝만 뒤로) 두고, 팔은 균형 잡느라 앞으로 조금 나옴. 착지 때 무릎으로 받음
-	"dodge_back": {"len": 0.55, "fade": 0.07, "cancel_on_move": false, "keys": [
-		[0.0, {"hips_x": 0.0, "spine_x": 0.1, "chest_x": 0.03, "head_x": 0.06, "lul_x": 0.3, "lll_x": 0.45, "rul_x": 0.25, "rll_x": 0.45,
-			"lua_x": 0.3, "rua_x": 0.3, "lua_z": 0.2, "rua_z": 0.2, "lla_x": 0.45, "rla_x": 0.45}],
-		[0.13, {"hips_x": -0.09, "spine_x": 0.06, "chest_x": 0.02, "head_x": 0.05, "lul_x": 0.18, "lll_x": 0.35, "rul_x": -0.32, "rll_x": 0.28,
-			"lua_x": 0.45, "rua_x": 0.4, "lua_z": 0.28, "rua_z": 0.28, "lla_x": 0.55, "rla_x": 0.55}],
-		[0.3, {"hips_x": -0.04, "spine_x": 0.12, "chest_x": 0.04, "head_x": 0.04, "lul_x": 0.32, "lll_x": 0.55, "rul_x": -0.12, "rll_x": 0.45,
-			"lua_x": 0.3, "rua_x": 0.28, "lua_z": 0.2, "rua_z": 0.2, "lla_x": 0.45, "rla_x": 0.45}],
-		[0.55, {"hips_x": 0.0, "spine_x": 0.0, "chest_x": 0.0, "head_x": 0.0, "lul_x": 0.0, "lll_x": 0.0, "rul_x": 0.0, "rll_x": 0.0,
-			"lua_x": 0.0, "rua_x": 0.0, "lua_z": 0.0, "rua_z": 0.0, "lla_x": 0.0, "rla_x": 0.0}],
+	"dodge_back": {"len": 0.5, "fade": 0.06, "cancel_on_move": false, "keys": [
+		[0.0, {"spine_x": -0.28, "chest_x": -0.1, "head_x": -0.12, "hips_x": -0.08, "rul_x": -0.4, "rll_x": 0.35, "lul_x": 0.3, "lll_x": 0.45,
+			"lua_x": 0.6, "rua_x": 0.6, "lua_z": 0.4, "rua_z": 0.4, "lla_x": 0.7, "rla_x": 0.7}],
+		[0.2, {"spine_x": -0.36, "chest_x": -0.14, "head_x": -0.15, "rul_x": -0.5, "lul_x": 0.38, "lll_x": 0.6, "rll_x": 0.45,
+			"lua_x": 0.75, "rua_x": 0.75}],
+		[0.5, {"spine_x": -0.05, "chest_x": 0.0, "head_x": 0.0, "hips_x": 0.0, "rul_x": 0.0, "lul_x": 0.1, "lll_x": 0.2, "rll_x": 0.1,
+			"lua_x": 0.1, "rua_x": 0.1}],
 	]},
 	"dodge_left": {"len": 0.5, "fade": 0.06, "cancel_on_move": false, "keys": [
 		[0.0, {"hips_z": -0.08, "spine_z": 0.26, "chest_z": 0.1, "head_z": 0.08, "lul_z": 0.35, "lll_x": 0.25, "rul_z": -0.05, "rll_x": 0.45,

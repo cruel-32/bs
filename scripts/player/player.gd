@@ -1,24 +1,24 @@
 extends CharacterBody3D
 ## 플레이어: 3인칭 카메라 + 걷기/달리기/점프
 ## 조작: 방향키·WASD 걷기, 같은 방향을 빠르게 두 번 누르면 달리기, Shift 회피(시선 고정, 누른 방향으로 짧은 대시),
-##       Space 점프, 1~8 감정표현(말풍선 표정), T 대화 손동작 켜고 끄기, O 복장 바꾸기·V 몸만/옷만 보기(왼쪽 위 버튼으로도), 마우스 회전 (클릭하면 마우스 잠금, Esc 로 풀기)
+##       Space 점프, 1~8 감정표현(말풍선 표정), T 대화 손동작 켜고 끄기, O 복장 바꾸기(왼쪽 위 복장 버튼으로도), 마우스 회전 (클릭하면 마우스 잠금, Esc 로 풀기)
 ##       마우스 휠·트랙패드 핀치·터치 두 손가락 = 카메라 줌 (가까울수록 얼굴 높이를 봄)
-## 겉모습: res://characters/ 에 VRoid 모델(.vrm/.glb)이 있으면 그것을, 없으면 기본 캐릭터(assets/characters/girl.glb:
-##         공통 몸 하나 + 갈아입는 옷 여러 벌. tools/blender/rig_meshy.py 로 몸에 뼈를 입히고 tools/blender/dress.py 로 옷을 입힘)를,
-##         그것도 없으면 임시 도형 캐릭터를 쓴다. (이전 기본 캐릭터 bs_girl.glb 는 tools/blender/make_girl.py 로 코드 생성)
+## 겉모습: res://characters/ 에 VRoid 모델(.vrm/.glb)이 있으면 그것을, 없으면 기본 캐릭터(assets/characters/office_girl.glb:
+##         Meshy 로 만든 모델에 tools/blender/rig_meshy.py 로 뼈·깜빡임을 입힘)를, 그것도 없으면 임시 도형 캐릭터를 쓴다.
+##         (이전 기본 캐릭터 bs_girl.glb 는 tools/blender/make_girl.py 로 코드 생성)
 
 const TouchControls := preload("res://scripts/ui/touch_controls.gd")
 const PlaceholderGirl := preload("res://scripts/character/placeholder_girl.gd")
 const VrmGirl := preload("res://scripts/character/vrm_girl.gd")
 const CHARACTER_DIR := "res://characters/"
-const DEFAULT_CHARACTER := "res://assets/characters/girl.glb"
-## 복장 (O 키 / 왼쪽 위 버튼으로 바꿈). 0번 = 옷 없음(공통 몸만). 이름은 girl.glb 안의 옷 메시 Outfit_<이름>
-const OUTFIT_NAMES := ["없음", "오피스룩", "나시+반바지", "흰티+레깅스"]
-const OUTFITS := ["", "office", "tank_shorts", "tee_leggings"]
-## 확인용 보기 (V 키 / 버튼): 전체, 몸만, 옷만
-const VIEW_NAMES := ["전체", "몸만", "옷만"]
-## 옷 조각 이름 (셋째 줄 버튼: 고른 옷의 조각을 하나씩 입고 벗기)
-const PIECE_NAMES := {"top": "상의", "bottom": "하의", "legwear": "스타킹", "shoes": "신발"}
+const DEFAULT_CHARACTER := "res://assets/characters/office_girl.glb"
+## 복장 (O 키 / 모바일 '옷' 버튼으로 바꿈). 0번 = 기본 오피스룩. 모두 tools/blender/rig_meshy.py 로 뼈를 입힌 모델
+const OUTFIT_NAMES := ["오피스룩", "나시+반바지", "흰티+레깅스"]
+const OUTFITS := [
+	"res://assets/characters/office_girl.glb",
+	"res://assets/characters/outfit_tank_shorts.glb",
+	"res://assets/characters/outfit_tee_leggings.glb",
+]
 
 @export var walk_speed := 2.6
 @export var run_speed := 6.0
@@ -68,10 +68,6 @@ var _last_vy := 0.0
 var outfit := 0
 var sim_outfit := false
 var _bubble: Sprite3D
-var _anim_move := 0.0
-var _anim_run := 0.0
-var _anim_floor := true
-var _anim_vy := 0.0
 var _bubble_t := -1.0
 var _zoom_target := 0.0              ## 줌 목표 거리 (0 이면 cam_distance 로 시작)
 var _coyote := 0.0
@@ -96,7 +92,6 @@ func _ready() -> void:
 	cam_yaw = Node3D.new()
 	cam_yaw.name = "CamYaw"
 	cam_yaw.top_level = true
-	cam_yaw.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF   # 화면 프레임마다 직접 옮김
 	add_child(cam_yaw)
 	cam_pitch = Node3D.new()
 	cam_pitch.rotation.x = deg_to_rad(-14.0)
@@ -270,42 +265,30 @@ func _physics_process(delta: float) -> void:
 	if Input.is_action_just_pressed(&"outfit") or sim_outfit:
 		sim_outfit = false
 		set_outfit((outfit + 1) % OUTFITS.size())
-	if Input.is_action_just_pressed(&"view"):
-		set_view((view + 1) % VIEW_NAMES.size())
 	if Input.is_action_just_pressed(&"talk") and "talking" in model:
 		model.talking = not model.talking
 
-	# 동작 값만 정해 두고 실제 포즈는 _process 에서 화면 프레임마다 갱신 (물리 틱보다 촘촘해서 부드러움)
 	var speed := hv.length() if _dodge_t <= 0.0 else 0.0
-	_anim_move = clampf(speed / walk_speed, 0.0, 1.0)
-	_anim_run = clampf((speed - walk_speed) / (run_speed - walk_speed), 0.0, 1.0)
-	_anim_floor = is_on_floor()
-	_anim_vy = velocity.y
+	model.animate(clampf(speed / walk_speed, 0.0, 1.0), clampf((speed - walk_speed) / (run_speed - walk_speed), 0.0, 1.0),
+			is_on_floor(), velocity.y, delta)
 	RenderingServer.global_shader_parameter_set(&"player_position", global_position)
 
 
 ## 임시 UI: 왼쪽 위 복장 버튼 (마우스·터치 모두). 마우스가 잠겨 있으면 Esc 로 풀고 누름
 var outfit_panel: Control
 var _outfit_buttons: Array[Button] = []
-var _view_buttons: Array[Button] = []
-var _piece_row: HBoxContainer
-var view := 0
 
 
 func _make_outfit_panel() -> void:
 	var layer := CanvasLayer.new()
 	layer.layer = 5
 	add_child(layer)
-	var rows := VBoxContainer.new()
-	rows.position = Vector2(16, 14)
-	rows.add_theme_constant_override("separation", 8)
-	layer.add_child(rows)
 	var box := HBoxContainer.new()
+	box.position = Vector2(16, 14)
 	box.add_theme_constant_override("separation", 8)
-	rows.add_child(box)
+	layer.add_child(box)
 	var title := Label.new()
 	title.text = "복장 (O)"
-	title.custom_minimum_size.x = 82
 	title.add_theme_font_size_override("font_size", 20)
 	title.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
 	title.add_theme_constant_override("outline_size", 6)
@@ -321,88 +304,35 @@ func _make_outfit_panel() -> void:
 		b.pressed.connect(set_outfit.bind(i))
 		box.add_child(b)
 		_outfit_buttons.append(b)
-	# 둘째 줄: 확인용 보기 (몸만 / 옷만 따로 보기)
-	var vbox := HBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 8)
-	rows.add_child(vbox)
-	var vt := Label.new()
-	vt.text = "보기 (V)"
-	vt.custom_minimum_size.x = 82
-	vt.add_theme_font_size_override("font_size", 20)
-	vt.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
-	vt.add_theme_constant_override("outline_size", 6)
-	vbox.add_child(vt)
-	for i in VIEW_NAMES.size():
-		var b := Button.new()
-		b.text = VIEW_NAMES[i]
-		b.toggle_mode = true
-		b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size = Vector2(118, 44)
-		b.add_theme_font_size_override("font_size", 19)
-		b.add_theme_color_override("font_pressed_color", Color(1.0, 0.82, 0.3))
-		b.pressed.connect(set_view.bind(i))
-		vbox.add_child(b)
-		_view_buttons.append(b)
-	# 셋째 줄: 고른 옷의 조각 (상의·하의·스타킹·신발) 따로 입고 벗기
-	_piece_row = HBoxContainer.new()
-	_piece_row.add_theme_constant_override("separation", 8)
-	rows.add_child(_piece_row)
-	outfit_panel = rows
+	outfit_panel = box
 	_sync_outfit_buttons()
 
 
 func _sync_outfit_buttons() -> void:
 	for i in _outfit_buttons.size():
 		_outfit_buttons[i].set_pressed_no_signal(i == outfit)
-	for i in _view_buttons.size():
-		_view_buttons[i].set_pressed_no_signal(i == view)
-	_rebuild_piece_row()
 
 
-func _rebuild_piece_row() -> void:
-	if _piece_row == null:
-		return
-	for c in _piece_row.get_children():
-		c.queue_free()
-	var g := model as VrmGirl
-	if g == null or g.outfit == "":
-		return
-	var t := Label.new()
-	t.text = "조각"
-	t.custom_minimum_size.x = 82
-	t.add_theme_font_size_override("font_size", 20)
-	t.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
-	t.add_theme_constant_override("outline_size", 6)
-	_piece_row.add_child(t)
-	for pc in g.pieces[g.outfit]:
-		var full := "%s__%s" % [g.outfit, pc]
-		var b := Button.new()
-		b.text = PIECE_NAMES.get(pc, pc)
-		b.toggle_mode = true
-		b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size = Vector2(118, 44)
-		b.add_theme_font_size_override("font_size", 19)
-		b.add_theme_color_override("font_pressed_color", Color(1.0, 0.82, 0.3))
-		b.set_pressed_no_signal(g.worn.has(full))
-		b.toggled.connect(func(on: bool) -> void: g.set_piece(full, on))
-		_piece_row.add_child(b)
-
-
-## 확인용 보기 바꾸기: 0 전체, 1 몸만, 2 옷만
-func set_view(i: int) -> void:
-	view = i
-	if model is VrmGirl:
-		(model as VrmGirl).set_view(i)
-	_sync_outfit_buttons()
-
-
-## 복장 바꾸기: 공통 몸은 그대로 두고 옷 메시만 바꿈 (VRoid 모델처럼 옷이 없는 모델이면 아무것도 안 함)
+## 복장 바꾸기: 겉모습 모델만 새로 만들고 방향은 그대로 (characters/ 폴더에 VRoid 모델이 있으면 그걸 우선)
 func set_outfit(i: int) -> void:
-	if model is VrmGirl and (OUTFITS[i] == "" or (model as VrmGirl).outfits.has(OUTFITS[i])):
-		(model as VrmGirl).set_outfit(OUTFITS[i])   # 몸은 그대로 두고 옷만 갈아입음
-		outfit = i
-		print("[player] 복장: ", OUTFITS[i])
+	if i == outfit and model is VrmGirl:
+		_sync_outfit_buttons()
+		return
+	if _find_character_file() != "" or not ResourceLoader.exists(OUTFITS[i]):
+		_sync_outfit_buttons()
+		return
+	var packed = load(OUTFITS[i])
+	if not packed is PackedScene:
+		return
+	var m: Node3D = VrmGirl.new()
+	m.setup(packed.instantiate())
+	m.rotation.y = model.rotation.y
+	model.queue_free()
+	model = m
+	add_child(model)
+	outfit = i
 	_sync_outfit_buttons()
+	print("[player] 복장: ", OUTFITS[i])
 
 
 ## 감정표현 i (0~7): 머리 위 말풍선에 표정 + 몸동작
@@ -453,7 +383,6 @@ func _update_bubble(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	_update_bubble(delta)
-	model.animate(_anim_move, _anim_run, _anim_floor, _anim_vy, delta)
 	# 카메라는 부드럽게 따라옴 (물리 틱 사이 떨림 방지)
 	if _zoom_target > 0.0:
 		cam_distance = lerpf(cam_distance, _zoom_target, 1.0 - exp(-12.0 * delta))
@@ -461,6 +390,5 @@ func _process(delta: float) -> void:
 		camera.position.z = cam_distance
 	# 가까이 당길수록 얼굴 쪽을 봄
 	var close := clampf((3.0 - cam_distance) / (3.0 - cam_min_distance), 0.0, 1.0)
-	# 물리 보간된 위치(화면에 그려지는 위치)를 따라감
-	var want := get_global_transform_interpolated().origin + Vector3.UP * lerpf(cam_height, cam_close_height, close)
+	var want := global_position + Vector3.UP * lerpf(cam_height, cam_close_height, close)
 	cam_yaw.global_position = cam_yaw.global_position.lerp(want, 1.0 - exp(-18.0 * delta))

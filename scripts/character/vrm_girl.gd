@@ -26,7 +26,6 @@ const BONES := {
 	"leftFoot": "J_Bip_L_Foot", "rightFoot": "J_Bip_R_Foot",
 	"neck": "J_Bip_C_Neck", "upperChest": "J_Bip_C_UpperChest",
 	"leftHand": "J_Bip_L_Hand", "rightHand": "J_Bip_R_Hand",
-	"leftToes": "J_Bip_L_ToeBase", "rightToes": "J_Bip_R_ToeBase",
 }
 ## 손가락 (VRoid 이름 J_Bip_L_Index1 …). 없는 모델이면 그냥 건너뜀
 const FINGERS := ["Thumb", "Index", "Middle", "Ring", "Little"]
@@ -39,20 +38,6 @@ var grip_override := -1.0
 
 var root_scene: Node3D
 var skel: Skeleton3D
-
-## 갈아입는 옷 (tools/blender/dress.py 로 만든 모델): 옷 조각 메시 Outfit_<옷>__<조각>(top·bottom·legwear·shoes), 몸 메시 Body.
-## 조각마다 숨김 비트(extras hide_bit)가 있고, 몸 정점의 두 번째 UV(u)에 "이 조각을 입으면 숨길" 비트들이 들어 있다
-var outfits: Array[String] = []        ## 이 모델이 가진 옷 이름 (파일 순서)
-var outfit := ""                       ## 지금 고른 옷 ("" = 옷 없음)
-var pieces := {}                       ## 옷 이름 → 조각 이름 배열
-var worn := {}                         ## 지금 입은 조각 "옷__조각" → true
-var _piece_nodes := {}                 ## "옷__조각" → MeshInstance3D
-var _body: MeshInstance3D
-var _body_full: Mesh
-var _body_variants := {}               ## 숨김 비트 → 숨길 곳을 뺀 몸 메시
-var _heel_pitch := 0.0                 ## 굽 높은 신발: 발목을 세우는 각도
-var _heel_toe := 0.0                   ##   발가락은 반대로 눕힘
-var _heel_lift := 0.0                  ##   그만큼 몸을 띄움
 var _idx := {}          # 휴머노이드 이름 → 뼈 번호
 var _rest_global := {}  # 뼈 번호 → 휴식 자세 전역 Basis
 var _hips_rest_pos := Vector3.ZERO
@@ -112,120 +97,8 @@ func setup(scene_root: Node) -> void:
 	if _fwd > 0.0:
 		root_scene.rotation.y = PI
 	_apply_toon(scene_root)
-	_find_outfits(scene_root)
 	_find_blink(scene_root)
 	_setup_springs()
-
-
-func _find_outfits(n: Node) -> void:
-	if n is MeshInstance3D:
-		var nm := String(n.name)
-		if nm.begins_with("Outfit_") and "__" in nm:
-			var full := nm.substr(7)
-			var o := full.get_slice("__", 0)
-			if not outfits.has(o):
-				outfits.append(o)
-				pieces[o] = []
-			(pieces[o] as Array).append(full.get_slice("__", 1))
-			_piece_nodes[full] = n
-		elif nm.begins_with("Body") and _body == null:
-			_body = n
-			_body_full = n.mesh
-	for c in n.get_children():
-		_find_outfits(c)
-	if n == root_scene and not outfits.is_empty():
-		set_outfit("")   # 기본은 옷 없이 공통 몸(속옷)만
-
-
-## 옷 한 벌 입기 (조각 전부). "" 이면 옷 없이 몸만. 없는 이름이면 무시
-func set_outfit(key: String) -> void:
-	if key != "" and not pieces.has(key):
-		return
-	outfit = key
-	worn.clear()
-	if key != "":
-		for pc in pieces[key]:
-			worn["%s__%s" % [key, pc]] = true
-	_apply_view()
-
-
-## 조각 하나 입기/벗기 (확인용, 섞어 입기)
-func set_piece(full: String, on: bool) -> void:
-	if not _piece_nodes.has(full):
-		return
-	if on:
-		worn[full] = true
-	else:
-		worn.erase(full)
-	_apply_view()
-
-
-## 확인용 보기: 0 전체(몸+옷), 1 몸만(옷이 덮는 곳도 다 보임), 2 옷만
-var view_mode := 0
-
-
-func set_view(mode: int) -> void:
-	view_mode = mode
-	_apply_view()
-
-
-func _apply_view() -> void:
-	var mask := 0
-	_heel_pitch = 0.0
-	_heel_toe = 0.0
-	_heel_lift = 0.0
-	for k in _piece_nodes:
-		var node: MeshInstance3D = _piece_nodes[k]
-		var on := worn.has(k)
-		node.visible = on and view_mode != 1
-		if on:
-			var ex: Dictionary = node.get_meta("extras", {})
-			mask |= 1 << int(ex.get("hide_bit", 0))
-			_heel_pitch = maxf(_heel_pitch, float(ex.get("heel_pitch", 0.0)))
-			_heel_toe = minf(_heel_toe, float(ex.get("heel_toe", 0.0)))
-			_heel_lift = maxf(_heel_lift, float(ex.get("heel_lift", 0.0)))
-	if root_scene:
-		root_scene.position.y = _heel_lift
-	if _body == null:
-		return
-	_body.visible = view_mode != 2
-	for c in _body.get_parent().get_children():
-		if c is MeshInstance3D and String(c.name).begins_with("Eyelids"):
-			c.visible = view_mode != 2
-	if mask == 0 or view_mode == 1:
-		_body.mesh = _body_full
-	else:
-		if not _body_variants.has(mask):
-			_body_variants[mask] = _body_without(mask)
-		_body.mesh = _body_variants[mask]
-
-
-## 몸 메시에서 입은 조각들이 덮는 삼각형(세 정점 모두 숨김 비트가 겹침)을 뺀 사본
-func _body_without(mask: int) -> Mesh:
-	var src := _body_full as ArrayMesh
-	if src == null:
-		return _body_full
-	var out := ArrayMesh.new()
-	for s in src.get_surface_count():
-		var arrays := src.surface_get_arrays(s)
-		var bits = arrays[Mesh.ARRAY_TEX_UV2]
-		var idx = arrays[Mesh.ARRAY_INDEX]
-		if bits != null and idx != null and not (bits as PackedVector2Array).is_empty():
-			var keep := PackedInt32Array()
-			for t in range(0, idx.size(), 3):
-				var a: int = idx[t]
-				var b: int = idx[t + 1]
-				var c: int = idx[t + 2]
-				if (int(bits[a].x) & mask) != 0 and (int(bits[b].x) & mask) != 0 and (int(bits[c].x) & mask) != 0:
-					continue
-				keep.append(a)
-				keep.append(b)
-				keep.append(c)
-			arrays[Mesh.ARRAY_INDEX] = keep
-		out.add_surface_from_arrays(src.surface_get_primitive_type(s), arrays)
-		out.surface_set_material(s, src.surface_get_material(s))
-		out.surface_set_name(s, src.surface_get_name(s))
-	return out
 
 
 func _find_skeleton(n: Node) -> Skeleton3D:
@@ -537,10 +410,10 @@ func animate(move01: float, run01: float, on_floor: bool, vy: float, delta: floa
 	_turn_lean = lerpf(_turn_lean, clampf(yaw_rate * 0.05 * speed, -0.22, 0.22), 1.0 - exp(-8.0 * delta))
 
 	# --- 걸음 주기: 실제 속도에 맞춰 진행 (발 미끄러짐 줄이기)
-	var freq := lerpf(1.7, 2.4, run01) * clampf(0.55 + move01 * 0.45, 0.0, 1.0)
+	var freq := lerpf(1.7, 2.75, run01) * clampf(0.55 + move01 * 0.45, 0.0, 1.0)
 	if moving:
 		_phase = fmod(_phase + delta * TAU * freq, TAU)
-	var amp := move01 * (0.38 + run01 * 0.5)
+	var amp := move01 * (0.38 + run01 * 0.62)
 	var s := sin(_phase)
 	var c := cos(_phase)
 	var s2 := sin(_phase * 2.0)
@@ -553,8 +426,8 @@ func animate(move01: float, run01: float, on_floor: bool, vy: float, delta: floa
 	var swing_r := maxf(0.0, sin(_phase + PI + 1.75))
 	P["lul_x"] = s * amp + run01 * 0.12 * swing_l
 	P["rul_x"] = -s * amp + run01 * 0.12 * swing_r
-	P["lll_x"] = amp * (1.25 - run01 * 0.05) * swing_l + 0.08 * move01 + 0.12 * run01
-	P["rll_x"] = amp * (1.25 - run01 * 0.05) * swing_r + 0.08 * move01 + 0.12 * run01
+	P["lll_x"] = amp * (1.25 + run01 * 0.9) * swing_l + 0.08 * move01 + 0.12 * run01
+	P["rll_x"] = amp * (1.25 + run01 * 0.9) * swing_r + 0.08 * move01 + 0.12 * run01
 	# 걸을 땐 모델처럼 다리를 몸 중심선 쪽으로 (힐 걸음), 달릴 땐 덜
 	P["lul_z"] = -0.035 * move01 * (1.0 - run01)
 	P["rul_z"] = -0.035 * move01 * (1.0 - run01)
@@ -562,13 +435,13 @@ func animate(move01: float, run01: float, on_floor: bool, vy: float, delta: floa
 	P["lft_x"] = amp * (0.35 * maxf(0.0, s) - 0.55 * maxf(0.0, -sin(_phase + 0.5))) * (1.0 - run01 * 0.3)
 	P["rft_x"] = amp * (0.35 * maxf(0.0, -s) - 0.55 * maxf(0.0, sin(_phase + 0.5))) * (1.0 - run01 * 0.3)
 	# 팔: 반대 다리와 함께, 달리면 팔꿈치 굽혀 힘차게
-	var arm_amp := amp * (0.6 + run01 * 0.1)
+	var arm_amp := amp * (0.6 + run01 * 0.3)
 	P["lua_x"] = -s * arm_amp + 0.05 * idle + run01 * 0.1
 	P["rua_x"] = s * arm_amp + 0.05 * idle + run01 * 0.1
 	P["lua_z"] = 0.06 * run01 - 0.04 * idle
 	P["rua_z"] = 0.06 * run01 - 0.04 * idle
-	P["lla_x"] = 0.15 + 0.15 * move01 + run01 * (1.0 + 0.12 * maxf(0.0, -s)) + 0.15 * maxf(0.0, -s) * move01
-	P["rla_x"] = 0.15 + 0.15 * move01 + run01 * (1.0 + 0.12 * maxf(0.0, s)) + 0.15 * maxf(0.0, s) * move01
+	P["lla_x"] = 0.15 + 0.15 * move01 + run01 * (1.05 + 0.3 * maxf(0.0, -s)) + 0.15 * maxf(0.0, -s) * move01
+	P["rla_x"] = 0.15 + 0.15 * move01 + run01 * (1.05 + 0.3 * maxf(0.0, s)) + 0.15 * maxf(0.0, s) * move01
 	P["lua_y"] = 0.35 * run01 + 0.15 * move01
 	P["rua_y"] = 0.35 * run01 + 0.15 * move01
 	P["lla_y"] = 0.25 * idle
@@ -577,20 +450,20 @@ func animate(move01: float, run01: float, on_floor: bool, vy: float, delta: floa
 	P["rgrip"] = lerpf(0.2, 0.9, run01)
 	# 몸통: 앞으로 기울기 + 가속 관성 + 좌우 골반 흔들림·비틀림
 	var sway := s * 0.06 * move01 * (1.0 - run01 * 0.6)
-	var twist := s * (0.1 + run01 * 0.04) * amp
+	var twist := s * (0.1 + run01 * 0.1) * amp
 	P["hips_z"] = -sway + _turn_lean * 0.4
 	P["hips_y"] = -twist * 0.6
 	P["hips_x"] = 0.04 * run01
-	P["spine_x"] = 0.04 * move01 + 0.14 * run01 + _accel_lean
+	P["spine_x"] = 0.04 * move01 + 0.2 * run01 + _accel_lean
 	P["spine_y"] = twist
 	P["spine_z"] = sway * 0.6 + _turn_lean
 	P["chest_x"] = 0.02 * run01 + breath * 0.012 * idle
 	P["chest_y"] = twist * 0.4
-	P["head_x"] = -(0.04 * move01 + 0.13 * run01 + _accel_lean) * 0.75 + 0.03 * idle
-	P["head_y"] = -twist * 0.85
+	P["head_x"] = -(0.04 * move01 + 0.18 * run01 + _accel_lean) * 0.7 + 0.03 * idle
+	P["head_y"] = -twist * 0.7
 	P["head_z"] = -_turn_lean * 0.6
 	# 위아래 출렁임: 한 걸음에 두 번, 달리면 크게(공중에 뜨는 순간)
-	P["hips_h"] = (0.5 - 0.5 * cos(_phase * 2.0)) * 0.016 * run01 + breath * 0.002 * idle
+	P["hips_h"] = (0.5 - 0.5 * cos(_phase * 2.0)) * 0.035 * run01 + breath * 0.002 * idle
 	P["lsh"] = 0.0
 	P["rsh"] = 0.0
 
@@ -703,9 +576,7 @@ func _apply_pose(P: Dictionary) -> void:
 		_rot(full + "Hand", Basis(Vector3.BACK, g.call(side + "hd_x") * m * f) * Basis(Vector3.RIGHT, g.call(side + "hd_z") * f))
 		_rot(full + "UpperLeg", Basis(Vector3.RIGHT, g.call(side + "ul_x") * f) * Basis(Vector3.BACK, -g.call(side + "ul_z") * m * f))
 		_rot(full + "LowerLeg", Basis(Vector3.RIGHT, -g.call(side + "ll_x") * f))
-		_rot(full + "Foot", Basis(Vector3.RIGHT, (g.call(side + "ft_x") - _heel_pitch) * f))
-		if _heel_toe != 0.0:
-			_rot(full + "Toes", Basis(Vector3.RIGHT, -_heel_toe * f))
+		_rot(full + "Foot", Basis(Vector3.RIGHT, g.call(side + "ft_x") * f))
 		_curl_side(side.to_upper(), clampf(g.call(side + "grip"), 0.0, 1.0), f)
 
 

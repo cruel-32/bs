@@ -23,10 +23,6 @@ window/handheld/orientation=4
 
 pointing/emulate_touch_from_mouse=false
 
-[physics]
-
-common/physics_interpolation=true
-
 [rendering]
 
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3
