@@ -18,9 +18,10 @@ for n in tank_shorts tee_leggings; do
   # 리깅 → 뼈대를 오피스룩과 똑같이(모션 공유)
   STOCKINGS=0 AUTO_EYES=1 $PY "$D/rig_meshy.py" "$SRC/${n}_raw.glb" "$W/${n}_rigged.glb"
   $PY "$D/unify_skeleton.py" -- "$W/office_rigged.glb" "$W/${n}_rigged.glb" "$W/${n}_uni.glb"
+  # 두 다리가 붙어 있던 자리 손보기(굽 파편·안쪽 얼룩), 흰티는 레깅스 진하게
   if [ "$n" = tee_leggings ]; then
-    $PY "$D/tone_skin.py" -- "$W/${n}_uni.glb" "$OUT/outfit_${n}.glb" 1.06   # 레깅스 더 진하게
+    $PY "$D/fix_legs.py" -- "$W/${n}_uni.glb" "$OUT/outfit_${n}.glb" leggings 1.06
   else
-    $PY -c "import bpy,sys; bpy.ops.wm.read_factory_settings(use_empty=True); bpy.ops.import_scene.gltf(filepath=sys.argv[1]); bpy.ops.export_scene.gltf(filepath=sys.argv[2], export_format=\"GLB\", export_skins=True, export_morph=True, export_animations=False, export_image_format=\"JPEG\", export_jpeg_quality=92)" "$W/${n}_uni.glb" "$OUT/outfit_${n}.glb"   # 텍스처 JPEG 로
+    $PY "$D/fix_legs.py" -- "$W/${n}_uni.glb" "$OUT/outfit_${n}.glb" skin
   fi
 done
