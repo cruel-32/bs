@@ -414,6 +414,67 @@ def finger_weights(ob, J):
     print("  손가락 가중치:", n_set)
 
 
+SLIT_Z = 0.15      # 이 높이 위(신발 위)의 다리 틈은 가운데로 모아 닫음
+
+
+def _loops(edges):
+    """가장자리 모서리들을 이어진 고리(꼭짓점 순서 목록)로"""
+    adj = {}
+    for e in edges:
+        a, b = e.verts
+        adj.setdefault(a, []).append(b)
+        adj.setdefault(b, []).append(a)
+    seen, loops = set(), []
+    for st in adj:
+        if st in seen:
+            continue
+        loop, prev, cur = [], None, st
+        while cur is not None and cur not in seen:
+            seen.add(cur)
+            loop.append(cur)
+            nxt = [n for n in adj[cur] if n is not prev and n not in seen]
+            prev, cur = cur, (nxt[0] if nxt else None)
+        loops.append(loop)
+    return loops
+
+
+def close_leg_slits(bm, bnd):
+    """틈 고리를 가장 높은 점·낮은 점에서 두 줄로 나누고, 각 점을 같은 높이의 맞은편 줄과의 가운데로 옮김"""
+    def at_z(chain, z):
+        for a, b in zip(chain, chain[1:]):
+            lo, hi = sorted((a.co.z, b.co.z))
+            if lo <= z <= hi:
+                t = 0.0 if hi - lo < 1e-9 else (z - a.co.z) / (b.co.z - a.co.z)
+                return a.co.lerp(b.co, t)
+        return min(chain, key=lambda v: abs(v.co.z - z)).co.copy()
+
+    moved, weld = 0, {}
+    for loop in _loops(bnd):
+        if len(loop) < 4 or min(v.co.z for v in loop) < SLIT_Z:
+            continue
+        n = len(loop)
+        top = max(range(n), key=lambda i: loop[i].co.z)
+        bot = min(range(n), key=lambda i: loop[i].co.z)
+        ring = loop[top:] + loop[:top]
+        k = (bot - top) % n
+        a, b = ring[:k + 1], ring[k:] + ring[:1]
+        if len(a) < 2 or len(b) < 2:
+            continue
+        tgt = {}
+        for chain, other in ((a, b), (b, a)):
+            for v in chain:
+                tgt[v] = (v.co + at_z(other, v.co.z)) * 0.5
+        for v, c in tgt.items():
+            v.co = c
+        # 가운데로 모은 두 줄을 실제로 꿰맴 (떨어져 있으면 움직일 때 가중치 차이로 가는 틈·가시가 보임)
+        keep = set(a)
+        tmap = {v: min(a, key=lambda u: (u.co - v.co).length) for v in b if v not in keep}
+        weld.update(tmap)
+        moved += len(tgt)
+    if weld:
+        bmesh.ops.weld_verts(bm, targetmap=weld)
+        bmesh.ops.dissolve_degenerate(bm, edges=bm.edges[:], dist=1e-5)
+    print(f"  다리 틈 닫기: 옮긴 꼭짓점 {moved}, 꿰맨 꼭짓점 {len(weld)}")
 FEET = {}   # joints() 가 채움: 바닥(밑창) 정점을 왼발/오른발로 나눈 것
 
 
@@ -504,6 +565,10 @@ def split_legs(ob, J, z_top=0.72):
     # 새로 생긴 가장자리 고리를 막아 신발·다리 안쪽이 보이지 않게
     touched = {v for e in res["edges"] for v in e.verts}
     bnd = [e for e in bm.edges if e.is_boundary and all(v in touched for v in e.verts)]
+    # 다리(신발 위) 틈: 무릎·종아리 안쪽이 맞붙어 있던 자리라 길쭉함. 그대로 막으면 넓은 마개가 무릎을
+    # 굽힐 때 지느러미처럼 튀어나옴 → 틈의 두 가장자리를 가운데 선으로 모아 마개를 납작한 띠로 만든다
+    close_leg_slits(bm, bnd)
+    bnd = [e for e in bm.edges if e.is_valid and e.is_boundary and all(v in touched for v in e.verts)]
     filled = bmesh.ops.holes_fill(bm, edges=bnd, sides=0)["faces"]
     # 큰 n각형 마개는 삼각형 분할이 꼬여 가시·지느러미처럼 보임 → 가운데 점에서 부채꼴로 나눔
     if filled:
@@ -528,8 +593,11 @@ def split_legs(ob, J, z_top=0.72):
             if other:
                 break
         if other:
+            # 꼭짓점 UV 는 UV 섬 가장자리(흰 여백)에 걸릴 수 있어 이웃 면의 가운데 UV 를 씀
+            nf = other[0].face
+            cuv = sum((ll[uv].uv for ll in nf.loops), Vector((0.0, 0.0))) / len(nf.loops)
             for l in f.loops:
-                l[uv].uv = other[0][uv].uv
+                l[uv].uv = cuv
         f.material_index = other[0].face.material_index if other else 0
         nb = [lf for e in f.edges for lf in e.link_faces if lf is not f]
         f[lay] = nb[0][lay] if nb else 0
