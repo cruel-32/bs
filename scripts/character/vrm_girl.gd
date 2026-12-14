@@ -26,6 +26,7 @@ const BONES := {
 	"leftFoot": "J_Bip_L_Foot", "rightFoot": "J_Bip_R_Foot",
 	"neck": "J_Bip_C_Neck", "upperChest": "J_Bip_C_UpperChest",
 	"leftHand": "J_Bip_L_Hand", "rightHand": "J_Bip_R_Hand",
+	"leftToes": "J_Bip_L_ToeBase", "rightToes": "J_Bip_R_ToeBase",
 }
 ## 손가락 (VRoid 이름 J_Bip_L_Index1 …). 없는 모델이면 그냥 건너뜀
 const FINGERS := ["Thumb", "Index", "Middle", "Ring", "Little"]
@@ -38,6 +39,18 @@ var grip_override := -1.0
 
 var root_scene: Node3D
 var skel: Skeleton3D
+
+## 갈아입는 옷 (tools/blender/dress.py 로 만든 모델): 옷 메시 Outfit_<이름>, 몸 메시 Body.
+## 몸 정점 색 채널 k 가 1 이면 k 번째 옷을 입었을 때 그 부분을 숨김(옷 속으로 몸이 뚫고 나오지 않게)
+var outfits: Array[String] = []        ## 이 모델이 가진 옷 이름 (파일 순서)
+var outfit := ""                       ## 지금 입은 옷
+var _outfit_nodes := {}                ## 이름 → MeshInstance3D
+var _body: MeshInstance3D
+var _body_full: Mesh
+var _body_variants := {}               ## 옷 이름 → 숨길 곳을 뺀 몸 메시
+var _heel_pitch := 0.0                 ## 굽 높은 신발: 발목을 세우는 각도
+var _heel_toe := 0.0                   ##   발가락은 반대로 눕힘
+var _heel_lift := 0.0                  ##   그만큼 몸을 띄움
 var _idx := {}          # 휴머노이드 이름 → 뼈 번호
 var _rest_global := {}  # 뼈 번호 → 휴식 자세 전역 Basis
 var _hips_rest_pos := Vector3.ZERO
@@ -97,8 +110,76 @@ func setup(scene_root: Node) -> void:
 	if _fwd > 0.0:
 		root_scene.rotation.y = PI
 	_apply_toon(scene_root)
+	_find_outfits(scene_root)
 	_find_blink(scene_root)
 	_setup_springs()
+
+
+func _find_outfits(n: Node) -> void:
+	if n is MeshInstance3D:
+		var nm := String(n.name)
+		if nm.begins_with("Outfit_"):
+			var key := nm.substr(7)
+			outfits.append(key)
+			_outfit_nodes[key] = n
+		elif nm == "Body" or nm.begins_with("Body"):
+			if _body == null:
+				_body = n
+				_body_full = n.mesh
+	for c in n.get_children():
+		_find_outfits(c)
+	if n == root_scene and not outfits.is_empty():
+		set_outfit(outfits[0])
+
+
+## 옷 갈아입기 (몸은 그대로). 없는 이름이면 무시
+func set_outfit(key: String) -> void:
+	if not _outfit_nodes.has(key):
+		return
+	outfit = key
+	for k in _outfit_nodes:
+		(_outfit_nodes[k] as MeshInstance3D).visible = k == key
+	var node: MeshInstance3D = _outfit_nodes[key]
+	var ex: Dictionary = node.get_meta("extras", {})
+	_heel_pitch = float(ex.get("heel_pitch", 0.0))
+	_heel_toe = float(ex.get("heel_toe", 0.0))
+	_heel_lift = float(ex.get("heel_lift", 0.0))
+	if root_scene:
+		root_scene.position.y = _heel_lift
+	if _body:
+		if not _body_variants.has(key):
+			_body_variants[key] = _body_without(outfits.find(key))
+		_body.mesh = _body_variants[key]
+
+
+## 몸 메시에서 옷이 덮는 삼각형(세 정점 모두 숨김 표시)을 뺀 사본
+func _body_without(channel: int) -> Mesh:
+	var src := _body_full as ArrayMesh
+	if src == null or channel < 0 or channel > 3:
+		return _body_full
+	var out := ArrayMesh.new()
+	for s in src.get_surface_count():
+		var arrays := src.surface_get_arrays(s)
+		var cols = arrays[Mesh.ARRAY_COLOR]
+		var idx = arrays[Mesh.ARRAY_INDEX]
+		if cols == null or idx == null or (cols as PackedColorArray).is_empty():
+			out.add_surface_from_arrays(src.surface_get_primitive_type(s), arrays)
+		else:
+			var keep := PackedInt32Array()
+			for t in range(0, idx.size(), 3):
+				var a: int = idx[t]
+				var b: int = idx[t + 1]
+				var c: int = idx[t + 2]
+				if cols[a][channel] > 0.5 and cols[b][channel] > 0.5 and cols[c][channel] > 0.5:
+					continue
+				keep.append(a)
+				keep.append(b)
+				keep.append(c)
+			arrays[Mesh.ARRAY_INDEX] = keep
+			out.add_surface_from_arrays(src.surface_get_primitive_type(s), arrays)
+		out.surface_set_material(s, src.surface_get_material(s))
+		out.surface_set_name(s, src.surface_get_name(s))
+	return out
 
 
 func _find_skeleton(n: Node) -> Skeleton3D:
@@ -576,7 +657,9 @@ func _apply_pose(P: Dictionary) -> void:
 		_rot(full + "Hand", Basis(Vector3.BACK, g.call(side + "hd_x") * m * f) * Basis(Vector3.RIGHT, g.call(side + "hd_z") * f))
 		_rot(full + "UpperLeg", Basis(Vector3.RIGHT, g.call(side + "ul_x") * f) * Basis(Vector3.BACK, -g.call(side + "ul_z") * m * f))
 		_rot(full + "LowerLeg", Basis(Vector3.RIGHT, -g.call(side + "ll_x") * f))
-		_rot(full + "Foot", Basis(Vector3.RIGHT, g.call(side + "ft_x") * f))
+		_rot(full + "Foot", Basis(Vector3.RIGHT, (g.call(side + "ft_x") - _heel_pitch) * f))
+		if _heel_toe != 0.0:
+			_rot(full + "Toes", Basis(Vector3.RIGHT, -_heel_toe * f))
 		_curl_side(side.to_upper(), clampf(g.call(side + "grip"), 0.0, 1.0), f)
 
 

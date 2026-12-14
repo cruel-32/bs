@@ -3,22 +3,18 @@ extends CharacterBody3D
 ## 조작: 방향키·WASD 걷기, 같은 방향을 빠르게 두 번 누르면 달리기, Shift 회피(시선 고정, 누른 방향으로 짧은 대시),
 ##       Space 점프, 1~8 감정표현(말풍선 표정), T 대화 손동작 켜고 끄기, O 복장 바꾸기(왼쪽 위 복장 버튼으로도), 마우스 회전 (클릭하면 마우스 잠금, Esc 로 풀기)
 ##       마우스 휠·트랙패드 핀치·터치 두 손가락 = 카메라 줌 (가까울수록 얼굴 높이를 봄)
-## 겉모습: res://characters/ 에 VRoid 모델(.vrm/.glb)이 있으면 그것을, 없으면 기본 캐릭터(assets/characters/office_girl.glb:
-##         Meshy 로 만든 모델에 tools/blender/rig_meshy.py 로 뼈·깜빡임을 입힘)를, 그것도 없으면 임시 도형 캐릭터를 쓴다.
-##         (이전 기본 캐릭터 bs_girl.glb 는 tools/blender/make_girl.py 로 코드 생성)
+## 겉모습: res://characters/ 에 VRoid 모델(.vrm/.glb)이 있으면 그것을, 없으면 기본 캐릭터(assets/characters/girl.glb:
+##         공통 몸 하나 + 갈아입는 옷 여러 벌. tools/blender/rig_meshy.py 로 몸에 뼈를 입히고 tools/blender/dress.py 로 옷을 입힘)를,
+##         그것도 없으면 임시 도형 캐릭터를 쓴다. (이전 기본 캐릭터 bs_girl.glb 는 tools/blender/make_girl.py 로 코드 생성)
 
 const TouchControls := preload("res://scripts/ui/touch_controls.gd")
 const PlaceholderGirl := preload("res://scripts/character/placeholder_girl.gd")
 const VrmGirl := preload("res://scripts/character/vrm_girl.gd")
 const CHARACTER_DIR := "res://characters/"
-const DEFAULT_CHARACTER := "res://assets/characters/office_girl.glb"
-## 복장 (O 키 / 모바일 '옷' 버튼으로 바꿈). 0번 = 기본 오피스룩. 모두 tools/blender/rig_meshy.py 로 뼈를 입힌 모델
+const DEFAULT_CHARACTER := "res://assets/characters/girl.glb"
+## 복장 (O 키 / 왼쪽 위 버튼으로 바꿈). 0번 = 기본 오피스룩. 이름은 girl.glb 안의 옷 메시 Outfit_<이름>
 const OUTFIT_NAMES := ["오피스룩", "나시+반바지", "흰티+레깅스"]
-const OUTFITS := [
-	"res://assets/characters/office_girl.glb",
-	"res://assets/characters/outfit_tank_shorts.glb",
-	"res://assets/characters/outfit_tee_leggings.glb",
-]
+const OUTFITS := ["office", "tank_shorts", "tee_leggings"]
 
 @export var walk_speed := 2.6
 @export var run_speed := 6.0
@@ -321,26 +317,13 @@ func _sync_outfit_buttons() -> void:
 		_outfit_buttons[i].set_pressed_no_signal(i == outfit)
 
 
-## 복장 바꾸기: 겉모습 모델만 새로 만들고 방향은 그대로 (characters/ 폴더에 VRoid 모델이 있으면 그걸 우선)
+## 복장 바꾸기: 공통 몸은 그대로 두고 옷 메시만 바꿈 (VRoid 모델처럼 옷이 없는 모델이면 아무것도 안 함)
 func set_outfit(i: int) -> void:
-	if i == outfit and model is VrmGirl:
-		_sync_outfit_buttons()
-		return
-	if _find_character_file() != "" or not ResourceLoader.exists(OUTFITS[i]):
-		_sync_outfit_buttons()
-		return
-	var packed = load(OUTFITS[i])
-	if not packed is PackedScene:
-		return
-	var m: Node3D = VrmGirl.new()
-	m.setup(packed.instantiate())
-	m.rotation.y = model.rotation.y
-	model.queue_free()
-	model = m
-	add_child(model)
-	outfit = i
+	if model is VrmGirl and (model as VrmGirl).outfits.has(OUTFITS[i]):
+		(model as VrmGirl).set_outfit(OUTFITS[i])   # 몸은 그대로 두고 옷만 갈아입음
+		outfit = i
+		print("[player] 복장: ", OUTFITS[i])
 	_sync_outfit_buttons()
-	print("[player] 복장: ", OUTFITS[i])
 
 
 ## 감정표현 i (0~7): 머리 위 말풍선에 표정 + 몸동작

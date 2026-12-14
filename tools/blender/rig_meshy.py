@@ -115,7 +115,7 @@ def joints(ob):
         J[s + "ball"] = J[s + "toe"].lerp(Vector((a.x, a.y, 0.02)), 0.4)
         J[s + "ball"].z = 0.02
         # 팔: 몸통보다 바깥(|x| 큼) 정점의 높이별 중심
-        arm = sd & (np.abs(V[:, 0]) > 0.15) & (V[:, 2] > 0.6)
+        arm = sd & (np.abs(V[:, 0]) > ARM_X) & (V[:, 2] > 0.6)
         tip_z = V[arm, 2].min()                       # 손끝
         wz = tip_z + 0.085
         ez = (1.29 + wz) / 2 + 0.01
@@ -133,12 +133,16 @@ def joints(ob):
 FINGERS = ("Thumb", "Index", "Middle", "Ring", "Little")
 
 
+ARM_X = float(os.environ.get("ARM_X", "0.15"))   # 팔로 볼 최소 |x| (허벅지가 넓으면 키움)
+FINGER_DX = float(os.environ.get("FINGER_DX", "0.008"))   # 손 영역: 손목보다 이만큼 바깥 (손이 허벅지에 붙어 내려오면 음수)
+
+
 def find_fingers(V, J, s, side):
     """손가락 5개의 관절 위치를 찾는다. 손바닥 아래로 갈라진 정점을 손가락별로 묶고(k-평균),
     각 묶음의 중심선을 따라 3마디로 나눈다. 엄지는 손 앞쪽(+Y)·안쪽에 있음."""
     w = J[s + "wrist"]
     ax = abs(w.x)
-    near = (V[:, 0] * side > ax + 0.008) & (V[:, 2] < w.z) & (np.linalg.norm(V - np.array(w), axis=1) < 0.13)
+    near = (V[:, 0] * side > ax + FINGER_DX) & (V[:, 2] < w.z) & (np.linalg.norm(V - np.array(w), axis=1) < 0.13)
     tip_z = V[near, 2].min()
     K = w.z - 0.025                                  # 손가락이 갈라지기 시작하는 높이(손 관절)
     P = V[near & (V[:, 2] < K)]
@@ -146,11 +150,27 @@ def find_fingers(V, J, s, side):
     init = np.array([[w.y + 0.046, ax + 0.028], [w.y + 0.030, ax + 0.067], [w.y + 0.010, ax + 0.055],
                      [w.y - 0.008, ax + 0.049], [w.y - 0.024, ax + 0.038]])
     Q = np.stack([P[:, 1], np.abs(P[:, 0])], 1)
+    if False: print("    hand pts", s, len(P), "y", P[:,1].min().round(3), P[:,1].max().round(3), "ax", np.abs(P[:,0]).min().round(3), np.abs(P[:,0]).max().round(3), "w", tuple(round(c,3) for c in w), "tipz", round(float(tip_z),3))
     for _ in range(15):
         lab = np.argmin(((Q[:, None] - init[None]) ** 2).sum(-1), 1)
         init = np.array([Q[lab == k].mean(0) if (lab == k).any() else init[k] for k in range(5)])
+    if min((lab == k).sum() for k in range(5)) < 6:
+        # 손 방향이 달라 기본 시작점이 안 맞으면: 서로 먼 점에서 시작해 다시 묶고, 앞(+Y)부터 엄지·검지…새끼 순으로 이름 붙임
+        seeds = [Q[np.argmax(Q[:, 0])]]
+        for _ in range(4):
+            d = np.min([((Q - c) ** 2).sum(1) for c in seeds], axis=0)
+            seeds.append(Q[np.argmax(d)])
+        init = np.array(seeds)
+        for _ in range(30):
+            lab = np.argmin(((Q[:, None] - init[None]) ** 2).sum(-1), 1)
+            init = np.array([Q[lab == k].mean(0) if (lab == k).any() else init[k] for k in range(5)])
+        order = np.argsort(-init[:, 0])
+        remap = np.empty(5, int)
+        remap[order] = np.arange(5)
+        lab = remap[lab]
     for k, name in enumerate(FINGERS):
         C = P[lab == k]
+        if False: print("    cluster", s, name, len(C), C.mean(0).round(3) if len(C) else None)
         if len(C) < 6:
             print(f"  손가락을 못 찾아 이 손은 손가락 뼈 없이 둠: {s} {name}")
             J[s + "nofingers"] = Vector()
@@ -522,6 +542,9 @@ def tone_texture(ob):
     return np.asarray(pil)
 
 
+MOUTH_Z = tuple(float(x) for x in os.environ.get("MOUTH_Z", "1.388,1.414").split(","))   # 입을 찾을 높이 범위
+
+
 def paint_lips(ob, pil, color=(205, 45, 60), strength=0.55):
     """입술에 옅은 빨간색. 얼굴 앞면 가운데 세로줄에서 텍스처가 가장 어두운 높이를 입 선으로 보고,
     그 둘레 타원(가로 1.2cm·세로 0.5cm)에 가운데가 진하고 가장자리로 갈수록 옅게 칠한다"""
@@ -534,7 +557,7 @@ def paint_lips(ob, pil, color=(205, 45, 60), strength=0.55):
     cands = []
     for t in me.loop_triangles:
         c = t.center
-        if abs(c.x) < 0.008 and 1.388 < c.z < 1.414 and c.y > 0.0:   # 코끝(1.42) 그늘은 빼고
+        if abs(c.x) < 0.008 and MOUTH_Z[0] < c.z < MOUTH_Z[1] and c.y > 0.0:   # 코끝(1.42) 그늘은 빼고
             cands.append(t)
     ymax = max(t.center.y for t in cands)
     rows = []

@@ -69,6 +69,14 @@ func _initialize() -> void:
 	girl = VrmGirl.new()
 	root.add_child(girl)
 	girl.setup(scene)
+	if OS.has_environment("OUTFIT"):
+		girl.set_outfit(OS.get_environment("OUTFIT"))
+	if OS.has_environment("NOHIDE") and girl._body:   # 몸 숨김 끄고 비교
+		girl._body.mesh = girl._body_full
+	if OS.has_environment("NOOUTFIT"):
+		for k in girl._outfit_nodes:
+			girl._outfit_nodes[k].visible = false
+	print("[model_shot] 옷: ", girl.outfits, " 입음: ", girl.outfit, " 굽 ", girl._heel_pitch, " / ", girl._heel_lift)
 
 	cam = Camera3D.new()
 	cam.fov = 30
