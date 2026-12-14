@@ -1,0 +1,7 @@
+.godot/
+*.import
+build/
+# 캐릭터 모델 폴더: 직접 만든 VRoid 모델과 가져오기 때 풀려 나온 텍스처는 기본으로 올리지 않음
+characters/*
+!characters/.gitkeep
+!characters/README.md

@@ -1,0 +1,157 @@
+extends CharacterBody3D
+## 플레이어: 3인칭 카메라 + 걷기/달리기/점프
+## 조작: WASD 이동, Shift 달리기, Space 점프, 마우스 회전 (클릭하면 마우스 잠금, Esc 로 풀기)
+## 겉모습: res://characters/ 에 VRoid 모델(.vrm/.glb)이 있으면 그것을, 없으면 임시 툰 캐릭터를 쓴다.
+
+const PlaceholderGirl := preload("res://scripts/character/placeholder_girl.gd")
+const VrmGirl := preload("res://scripts/character/vrm_girl.gd")
+const CHARACTER_DIR := "res://characters/"
+
+@export var walk_speed := 2.6
+@export var run_speed := 6.0
+@export var accel := 14.0
+@export var air_accel := 4.0
+@export var jump_velocity := 5.2
+@export var turn_speed := 12.0
+@export var mouse_sensitivity := 0.0025
+@export var cam_distance := 4.2
+@export var cam_height := 1.25
+
+const COYOTE := 0.1
+const JUMP_BUFFER := 0.12
+
+var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity", 9.8)
+var model: Node3D                 ## 겉모습 (animate(속도 비율, 달리기 비율, 바닥 여부, 세로 속도, delta) 를 가짐)
+var cam_yaw: Node3D
+var cam_pitch: Node3D
+var spring: SpringArm3D
+var camera: Camera3D
+## 자동 조작 (스크린샷·테스트 도구용): sim_move 가 0 이 아니면 키 입력 대신 씀
+var sim_move := Vector2.ZERO
+var sim_run := false
+var sim_jump := false
+var _coyote := 0.0
+var _jump_buf := 0.0
+
+
+func _ready() -> void:
+	var shape := CapsuleShape3D.new()
+	shape.radius = 0.28
+	shape.height = 1.55
+	var col := CollisionShape3D.new()
+	col.shape = shape
+	col.position.y = 0.775
+	add_child(col)
+	floor_snap_length = 0.4
+	floor_max_angle = deg_to_rad(50.0)
+
+	model = _make_model()
+	add_child(model)
+
+	# 카메라: yaw(좌우) → pitch(위아래) → 스프링 암(벽·지형에 막히면 당겨짐) → 카메라
+	cam_yaw = Node3D.new()
+	cam_yaw.name = "CamYaw"
+	cam_yaw.top_level = true
+	add_child(cam_yaw)
+	cam_pitch = Node3D.new()
+	cam_pitch.rotation.x = deg_to_rad(-14.0)
+	cam_yaw.add_child(cam_pitch)
+	spring = SpringArm3D.new()
+	spring.spring_length = cam_distance
+	spring.margin = 0.2
+	spring.add_excluded_object(get_rid())
+	var probe := SphereShape3D.new()
+	probe.radius = 0.2
+	spring.shape = probe
+	cam_pitch.add_child(spring)
+	camera = Camera3D.new()
+	camera.fov = 60.0
+	camera.far = 600.0
+	spring.add_child(camera)
+	camera.position.z = cam_distance
+	camera.current = true
+	cam_yaw.global_position = global_position + Vector3.UP * cam_height
+
+
+func _make_model() -> Node3D:
+	var path := _find_character_file()
+	if path != "":
+		var packed = load(path)
+		if packed is PackedScene:
+			var m: Node3D = VrmGirl.new()
+			m.setup(packed.instantiate())
+			print("[player] 캐릭터 모델: ", path)
+			return m
+		push_warning("캐릭터 파일을 불러오지 못해 임시 캐릭터를 씁니다: " + path)
+	return PlaceholderGirl.new()
+
+
+## characters/ 폴더의 첫 .vrm / .glb / .gltf (내보낸 빌드에선 .import/.remap 이 붙어 있으므로 떼고 본다)
+func _find_character_file() -> String:
+	var dir := DirAccess.open(CHARACTER_DIR)
+	if dir == null:
+		return ""
+	var files := dir.get_files()
+	files.sort()
+	for f in files:
+		var name := f.trim_suffix(".import").trim_suffix(".remap")
+		if name.get_extension().to_lower() in ["vrm", "glb", "gltf"] and ResourceLoader.exists(CHARACTER_DIR + name):
+			return CHARACTER_DIR + name
+	return ""
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	elif event.is_action_pressed(&"ui_cancel"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		cam_yaw.rotation.y -= event.relative.x * mouse_sensitivity
+		cam_pitch.rotation.x = clampf(cam_pitch.rotation.x - event.relative.y * mouse_sensitivity,
+				deg_to_rad(-70.0), deg_to_rad(35.0))
+
+
+func _physics_process(delta: float) -> void:
+	var on_floor := is_on_floor()
+	if on_floor:
+		_coyote = COYOTE
+	else:
+		_coyote -= delta
+		velocity.y -= gravity * delta
+
+	_jump_buf = JUMP_BUFFER if (Input.is_action_just_pressed(&"jump") or sim_jump) else _jump_buf - delta
+	sim_jump = false
+	if _jump_buf > 0.0 and _coyote > 0.0:
+		velocity.y = jump_velocity
+		_jump_buf = 0.0
+		_coyote = 0.0
+
+	# 카메라가 보는 방향 기준 이동
+	var input := Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back")
+	if sim_move != Vector2.ZERO:
+		input = sim_move
+	var basis_y := Basis(Vector3.UP, cam_yaw.rotation.y)
+	var dir := basis_y * Vector3(input.x, 0.0, input.y)
+	var running := Input.is_action_pressed(&"run") or sim_run
+	var target := dir * (run_speed if running else walk_speed)
+	var a := accel if on_floor else air_accel
+	var hv := Vector2(velocity.x, velocity.z).move_toward(Vector2(target.x, target.z), a * delta * maxf(run_speed, 1.0))
+	velocity.x = hv.x
+	velocity.z = hv.y
+	move_and_slide()
+
+	# 이동 방향으로 몸 돌리기 (모델 앞 = -Z)
+	if hv.length() > 0.2:
+		var want := atan2(-hv.x, -hv.y)
+		model.rotation.y = lerp_angle(model.rotation.y, want, 1.0 - exp(-turn_speed * delta))
+
+	var speed := hv.length()
+	model.animate(clampf(speed / walk_speed, 0.0, 1.0), clampf((speed - walk_speed) / (run_speed - walk_speed), 0.0, 1.0),
+			is_on_floor(), velocity.y, delta)
+	RenderingServer.global_shader_parameter_set(&"player_position", global_position)
+
+
+func _process(delta: float) -> void:
+	# 카메라는 부드럽게 따라옴 (물리 틱 사이 떨림 방지)
+	var want := global_position + Vector3.UP * cam_height
+	cam_yaw.global_position = cam_yaw.global_position.lerp(want, 1.0 - exp(-18.0 * delta))

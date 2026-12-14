@@ -1,0 +1,44 @@
+# Anime Action (프로토타입)
+
+툰 그래픽 필드를 미소녀 캐릭터가 걸어 다니는 3D 액션 게임 프로토타입. Godot 4.7.1, Forward+.
+
+배경 그래픽은 [Small Party World](https://github.com/cruel-32/spw) 의 방식을 그대로 가져왔습니다.
+
+## 실행
+Godot 4.7.1 로 프로젝트를 열고 F5.
+
+| 입력 | 동작 |
+|---|---|
+| WASD / 방향키 | 이동 (카메라 기준) |
+| Shift | 달리기 |
+| Space | 점프 |
+| 마우스 | 카메라 회전 (화면 클릭하면 마우스 잠금, Esc 로 풀기) |
+
+## 구조
+| 경로 | 내용 |
+|---|---|
+| `scenes/main.tscn` | 시작 장면 (`scripts/world/field.gd`) |
+| `scripts/world/field.gd` | 하늘·조명·지형·풀·나무·바위·유적 만들고 플레이어 배치 (spw `world.gd` 에서 게임·온라인 연결을 걷어낸 것) |
+| `scripts/world/terrain.gd` `grass.gd` `toon.gd` `procedural.gd` `water.gd` `shapes.gd` | spw 에서 그대로 복사 |
+| `shaders/` | spw 셰이더 그대로 (toon, toon_light, outline, terrain, sky, grass, water) + VRM 용 `toon_tex` |
+| `scripts/player/player.gd` | 3인칭 카메라(스프링 암), 걷기 2.6m/s·달리기 6m/s, 점프(코요테 0.1초·버퍼 0.12초) |
+| `scripts/character/placeholder_girl.gd` | 임시 미소녀 툰 캐릭터 (기본 도형 조립, 걷기·달리기·점프·트윈테일 흔들림·눈 깜빡임) |
+| `scripts/character/vrm_girl.gd` | VRoid(VRM) 모델 겉모습 + 뼈 애니메이션 |
+| `addons/vrm_import/` | `.vrm` 을 glTF 로 가져오는 작은 에디터 플러그인 (휴머노이드 뼈 표를 meta 로 남김) |
+| `characters/` | VRoid 모델 넣는 곳 → [characters/README.md](characters/README.md) |
+| `tools/shot.gd` | 개발용 스크린샷 |
+
+## 그래픽 (spw 와 같음)
+- 툰 조명: 부드러운 2단 명암, 그림자에 푸른 틴트, 림 라이트 (`toon_light.gdshaderinc`)
+- 외곽선: 뒤집은 껍질, 화면 기준 2.2px (720p 기준)
+- 지형: 256m 높이맵, 중앙 평지 → 언덕 → 눈 덮인 산맥. 노이즈 풀색 → 경사면 바위 → 고지대 눈
+- 하늘: 그라데이션 + 태양 글로우 + 흐르는 노이즈 구름
+- 풀: 16m 청크 MultiMesh, 바람에 흔들리고 플레이어 주변은 눕혀짐
+- 화면: 필믹 톤맵, 주변광 0.34, 안개·대기 원근, 블룸, 채도 1.14·대비 1.09, SSAO·볼류메트릭 안개(Forward+)
+- 그래픽 품질: 환경 변수 `AA_QUALITY` (1 낮음·2 보통·3 높음, 기본 PC 3 / 웹·모바일 2)
+
+## 스크린샷 다시 찍기
+```
+godot --path . --resolution 1280x720 -s tools/shot.gd -- /tmp/shots
+```
+리눅스 서버에선 `xvfb-run -a` 를 앞에 붙임 (`--headless` 로는 화면이 그려지지 않음).
