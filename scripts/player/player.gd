@@ -68,6 +68,10 @@ var _last_vy := 0.0
 var outfit := 0
 var sim_outfit := false
 var _bubble: Sprite3D
+var _anim_move := 0.0
+var _anim_run := 0.0
+var _anim_floor := true
+var _anim_vy := 0.0
 var _bubble_t := -1.0
 var _zoom_target := 0.0              ## 줌 목표 거리 (0 이면 cam_distance 로 시작)
 var _coyote := 0.0
@@ -92,6 +96,7 @@ func _ready() -> void:
 	cam_yaw = Node3D.new()
 	cam_yaw.name = "CamYaw"
 	cam_yaw.top_level = true
+	cam_yaw.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF   # 화면 프레임마다 직접 옮김
 	add_child(cam_yaw)
 	cam_pitch = Node3D.new()
 	cam_pitch.rotation.x = deg_to_rad(-14.0)
@@ -268,9 +273,12 @@ func _physics_process(delta: float) -> void:
 	if Input.is_action_just_pressed(&"talk") and "talking" in model:
 		model.talking = not model.talking
 
+	# 동작 값만 정해 두고 실제 포즈는 _process 에서 화면 프레임마다 갱신 (물리 틱보다 촘촘해서 부드러움)
 	var speed := hv.length() if _dodge_t <= 0.0 else 0.0
-	model.animate(clampf(speed / walk_speed, 0.0, 1.0), clampf((speed - walk_speed) / (run_speed - walk_speed), 0.0, 1.0),
-			is_on_floor(), velocity.y, delta)
+	_anim_move = clampf(speed / walk_speed, 0.0, 1.0)
+	_anim_run = clampf((speed - walk_speed) / (run_speed - walk_speed), 0.0, 1.0)
+	_anim_floor = is_on_floor()
+	_anim_vy = velocity.y
 	RenderingServer.global_shader_parameter_set(&"player_position", global_position)
 
 
@@ -383,6 +391,7 @@ func _update_bubble(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	_update_bubble(delta)
+	model.animate(_anim_move, _anim_run, _anim_floor, _anim_vy, delta)
 	# 카메라는 부드럽게 따라옴 (물리 틱 사이 떨림 방지)
 	if _zoom_target > 0.0:
 		cam_distance = lerpf(cam_distance, _zoom_target, 1.0 - exp(-12.0 * delta))
@@ -390,5 +399,6 @@ func _process(delta: float) -> void:
 		camera.position.z = cam_distance
 	# 가까이 당길수록 얼굴 쪽을 봄
 	var close := clampf((3.0 - cam_distance) / (3.0 - cam_min_distance), 0.0, 1.0)
-	var want := global_position + Vector3.UP * lerpf(cam_height, cam_close_height, close)
+	# 물리 보간된 위치(화면에 그려지는 위치)를 따라감
+	var want := get_global_transform_interpolated().origin + Vector3.UP * lerpf(cam_height, cam_close_height, close)
 	cam_yaw.global_position = cam_yaw.global_position.lerp(want, 1.0 - exp(-18.0 * delta))
