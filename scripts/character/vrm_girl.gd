@@ -40,14 +40,16 @@ var grip_override := -1.0
 var root_scene: Node3D
 var skel: Skeleton3D
 
-## 갈아입는 옷 (tools/blender/dress.py 로 만든 모델): 옷 메시 Outfit_<이름>, 몸 메시 Body.
-## 몸 정점 색 채널 k 가 1 이면 k 번째 옷을 입었을 때 그 부분을 숨김(옷 속으로 몸이 뚫고 나오지 않게)
+## 갈아입는 옷 (tools/blender/dress.py 로 만든 모델): 옷 조각 메시 Outfit_<옷>__<조각>(top·bottom·legwear·shoes), 몸 메시 Body.
+## 조각마다 숨김 비트(extras hide_bit)가 있고, 몸 정점의 두 번째 UV(u)에 "이 조각을 입으면 숨길" 비트들이 들어 있다
 var outfits: Array[String] = []        ## 이 모델이 가진 옷 이름 (파일 순서)
-var outfit := ""                       ## 지금 입은 옷
-var _outfit_nodes := {}                ## 이름 → MeshInstance3D
+var outfit := ""                       ## 지금 고른 옷 ("" = 옷 없음)
+var pieces := {}                       ## 옷 이름 → 조각 이름 배열
+var worn := {}                         ## 지금 입은 조각 "옷__조각" → true
+var _piece_nodes := {}                 ## "옷__조각" → MeshInstance3D
 var _body: MeshInstance3D
 var _body_full: Mesh
-var _body_variants := {}               ## 옷 이름 → 숨길 곳을 뺀 몸 메시
+var _body_variants := {}               ## 숨김 비트 → 숨길 곳을 뺀 몸 메시
 var _heel_pitch := 0.0                 ## 굽 높은 신발: 발목을 세우는 각도
 var _heel_toe := 0.0                   ##   발가락은 반대로 눕힘
 var _heel_lift := 0.0                  ##   그만큼 몸을 띄움
@@ -118,33 +120,43 @@ func setup(scene_root: Node) -> void:
 func _find_outfits(n: Node) -> void:
 	if n is MeshInstance3D:
 		var nm := String(n.name)
-		if nm.begins_with("Outfit_"):
-			var key := nm.substr(7)
-			outfits.append(key)
-			_outfit_nodes[key] = n
-		elif nm == "Body" or nm.begins_with("Body"):
-			if _body == null:
-				_body = n
-				_body_full = n.mesh
+		if nm.begins_with("Outfit_") and "__" in nm:
+			var full := nm.substr(7)
+			var o := full.get_slice("__", 0)
+			if not outfits.has(o):
+				outfits.append(o)
+				pieces[o] = []
+			(pieces[o] as Array).append(full.get_slice("__", 1))
+			_piece_nodes[full] = n
+		elif nm.begins_with("Body") and _body == null:
+			_body = n
+			_body_full = n.mesh
 	for c in n.get_children():
 		_find_outfits(c)
 	if n == root_scene and not outfits.is_empty():
-		set_outfit("")   # 기본은 옷 없이 공통 몸(운동복)만
+		set_outfit("")   # 기본은 옷 없이 공통 몸(속옷)만
 
 
-## 옷 갈아입기 (몸은 그대로). "" 이면 옷 없이 몸만. 없는 이름이면 무시
+## 옷 한 벌 입기 (조각 전부). "" 이면 옷 없이 몸만. 없는 이름이면 무시
 func set_outfit(key: String) -> void:
-	if key != "" and not _outfit_nodes.has(key):
+	if key != "" and not pieces.has(key):
 		return
 	outfit = key
-	var ex: Dictionary = {}
+	worn.clear()
 	if key != "":
-		ex = (_outfit_nodes[key] as MeshInstance3D).get_meta("extras", {})
-	_heel_pitch = float(ex.get("heel_pitch", 0.0))
-	_heel_toe = float(ex.get("heel_toe", 0.0))
-	_heel_lift = float(ex.get("heel_lift", 0.0))
-	if root_scene:
-		root_scene.position.y = _heel_lift
+		for pc in pieces[key]:
+			worn["%s__%s" % [key, pc]] = true
+	_apply_view()
+
+
+## 조각 하나 입기/벗기 (확인용, 섞어 입기)
+func set_piece(full: String, on: bool) -> void:
+	if not _piece_nodes.has(full):
+		return
+	if on:
+		worn[full] = true
+	else:
+		worn.erase(full)
 	_apply_view()
 
 
@@ -158,47 +170,59 @@ func set_view(mode: int) -> void:
 
 
 func _apply_view() -> void:
-	for k in _outfit_nodes:
-		(_outfit_nodes[k] as MeshInstance3D).visible = k == outfit and view_mode != 1
+	var mask := 0
+	_heel_pitch = 0.0
+	_heel_toe = 0.0
+	_heel_lift = 0.0
+	for k in _piece_nodes:
+		var node: MeshInstance3D = _piece_nodes[k]
+		var on := worn.has(k)
+		node.visible = on and view_mode != 1
+		if on:
+			var ex: Dictionary = node.get_meta("extras", {})
+			mask |= 1 << int(ex.get("hide_bit", 0))
+			_heel_pitch = maxf(_heel_pitch, float(ex.get("heel_pitch", 0.0)))
+			_heel_toe = minf(_heel_toe, float(ex.get("heel_toe", 0.0)))
+			_heel_lift = maxf(_heel_lift, float(ex.get("heel_lift", 0.0)))
+	if root_scene:
+		root_scene.position.y = _heel_lift
 	if _body == null:
 		return
 	_body.visible = view_mode != 2
 	for c in _body.get_parent().get_children():
 		if c is MeshInstance3D and String(c.name).begins_with("Eyelids"):
 			c.visible = view_mode != 2
-	if outfit == "" or view_mode == 1:
+	if mask == 0 or view_mode == 1:
 		_body.mesh = _body_full
 	else:
-		if not _body_variants.has(outfit):
-			_body_variants[outfit] = _body_without(outfits.find(outfit))
-		_body.mesh = _body_variants[outfit]
+		if not _body_variants.has(mask):
+			_body_variants[mask] = _body_without(mask)
+		_body.mesh = _body_variants[mask]
 
 
-## 몸 메시에서 옷이 덮는 삼각형(세 정점 모두 숨김 표시)을 뺀 사본
-func _body_without(channel: int) -> Mesh:
+## 몸 메시에서 입은 조각들이 덮는 삼각형(세 정점 모두 숨김 비트가 겹침)을 뺀 사본
+func _body_without(mask: int) -> Mesh:
 	var src := _body_full as ArrayMesh
-	if src == null or channel < 0 or channel > 3:
+	if src == null:
 		return _body_full
 	var out := ArrayMesh.new()
 	for s in src.get_surface_count():
 		var arrays := src.surface_get_arrays(s)
-		var cols = arrays[Mesh.ARRAY_COLOR]
+		var bits = arrays[Mesh.ARRAY_TEX_UV2]
 		var idx = arrays[Mesh.ARRAY_INDEX]
-		if cols == null or idx == null or (cols as PackedColorArray).is_empty():
-			out.add_surface_from_arrays(src.surface_get_primitive_type(s), arrays)
-		else:
+		if bits != null and idx != null and not (bits as PackedVector2Array).is_empty():
 			var keep := PackedInt32Array()
 			for t in range(0, idx.size(), 3):
 				var a: int = idx[t]
 				var b: int = idx[t + 1]
 				var c: int = idx[t + 2]
-				if cols[a][channel] > 0.5 and cols[b][channel] > 0.5 and cols[c][channel] > 0.5:
+				if (int(bits[a].x) & mask) != 0 and (int(bits[b].x) & mask) != 0 and (int(bits[c].x) & mask) != 0:
 					continue
 				keep.append(a)
 				keep.append(b)
 				keep.append(c)
 			arrays[Mesh.ARRAY_INDEX] = keep
-			out.add_surface_from_arrays(src.surface_get_primitive_type(s), arrays)
+		out.add_surface_from_arrays(src.surface_get_primitive_type(s), arrays)
 		out.surface_set_material(s, src.surface_get_material(s))
 		out.surface_set_name(s, src.surface_get_name(s))
 	return out

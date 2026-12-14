@@ -17,6 +17,8 @@ const OUTFIT_NAMES := ["없음", "오피스룩", "나시+반바지", "흰티+레
 const OUTFITS := ["", "office", "tank_shorts", "tee_leggings"]
 ## 확인용 보기 (V 키 / 버튼): 전체, 몸만, 옷만
 const VIEW_NAMES := ["전체", "몸만", "옷만"]
+## 옷 조각 이름 (셋째 줄 버튼: 고른 옷의 조각을 하나씩 입고 벗기)
+const PIECE_NAMES := {"top": "상의", "bottom": "하의", "legwear": "스타킹", "shoes": "신발"}
 
 @export var walk_speed := 2.6
 @export var run_speed := 6.0
@@ -286,6 +288,7 @@ func _physics_process(delta: float) -> void:
 var outfit_panel: Control
 var _outfit_buttons: Array[Button] = []
 var _view_buttons: Array[Button] = []
+var _piece_row: HBoxContainer
 var view := 0
 
 
@@ -302,6 +305,7 @@ func _make_outfit_panel() -> void:
 	rows.add_child(box)
 	var title := Label.new()
 	title.text = "복장 (O)"
+	title.custom_minimum_size.x = 82
 	title.add_theme_font_size_override("font_size", 20)
 	title.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
 	title.add_theme_constant_override("outline_size", 6)
@@ -323,7 +327,7 @@ func _make_outfit_panel() -> void:
 	rows.add_child(vbox)
 	var vt := Label.new()
 	vt.text = "보기 (V)"
-	vt.custom_minimum_size.x = title.get_minimum_size().x
+	vt.custom_minimum_size.x = 82
 	vt.add_theme_font_size_override("font_size", 20)
 	vt.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
 	vt.add_theme_constant_override("outline_size", 6)
@@ -339,6 +343,10 @@ func _make_outfit_panel() -> void:
 		b.pressed.connect(set_view.bind(i))
 		vbox.add_child(b)
 		_view_buttons.append(b)
+	# 셋째 줄: 고른 옷의 조각 (상의·하의·스타킹·신발) 따로 입고 벗기
+	_piece_row = HBoxContainer.new()
+	_piece_row.add_theme_constant_override("separation", 8)
+	rows.add_child(_piece_row)
 	outfit_panel = rows
 	_sync_outfit_buttons()
 
@@ -348,6 +356,36 @@ func _sync_outfit_buttons() -> void:
 		_outfit_buttons[i].set_pressed_no_signal(i == outfit)
 	for i in _view_buttons.size():
 		_view_buttons[i].set_pressed_no_signal(i == view)
+	_rebuild_piece_row()
+
+
+func _rebuild_piece_row() -> void:
+	if _piece_row == null:
+		return
+	for c in _piece_row.get_children():
+		c.queue_free()
+	var g := model as VrmGirl
+	if g == null or g.outfit == "":
+		return
+	var t := Label.new()
+	t.text = "조각"
+	t.custom_minimum_size.x = 82
+	t.add_theme_font_size_override("font_size", 20)
+	t.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
+	t.add_theme_constant_override("outline_size", 6)
+	_piece_row.add_child(t)
+	for pc in g.pieces[g.outfit]:
+		var full := "%s__%s" % [g.outfit, pc]
+		var b := Button.new()
+		b.text = PIECE_NAMES.get(pc, pc)
+		b.toggle_mode = true
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(118, 44)
+		b.add_theme_font_size_override("font_size", 19)
+		b.add_theme_color_override("font_pressed_color", Color(1.0, 0.82, 0.3))
+		b.set_pressed_no_signal(g.worn.has(full))
+		b.toggled.connect(func(on: bool) -> void: g.set_piece(full, on))
+		_piece_row.add_child(b)
 
 
 ## 확인용 보기 바꾸기: 0 전체, 1 몸만, 2 옷만

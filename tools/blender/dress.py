@@ -10,9 +10,11 @@
 3) 맞추기: 몸 속으로 들어간 곳은 몸 표면 밖 OFFSET 으로 밀어내고, 몸에서 조금 뜬 곳은 몸 쪽으로 반쯤 당긴다
    (몸은 그대로 두고 옷만 변형). 변형량은 이웃끼리 고르게 퍼뜨려 울퉁불퉁하지 않게 한다.
 4) 가중치: 가장 가까운 몸 표면의 가중치를 그대로 받음 → 몸과 똑같이 움직임.
-5) 숨김: 몸 정점에서 바깥(법선)으로 쏜 광선이 옷에 바로 닿으면 그 옷을 입을 때 숨김.
-   몸의 정점 색(COLOR_0) 채널 k(R,G,B,A)에 k번째 옷의 숨김 여부를 넣는다 (옷은 4벌까지).
-6) 굽 높은 신발이 필요하면 옷 메시 사용자 속성(glTF extras) heel_pitch·heel_toe·heel_lift 를 넣으면
+5) 조각: 옷마다 상의·하의·스타킹·신발을 따로 물체로 만든다 (Outfit_<옷>__<조각>, 피부는 하나도 안 들어감).
+6) 숨김: 몸 정점에서 바깥(법선)으로 쏜 광선이 조각에 바로 닿으면 그 조각을 입을 때 숨김.
+   조각마다 비트 하나(extras hide_bit), 몸 정점의 두 번째 UV(u)에 비트들을 정수로 넣음 (조각 24개까지).
+7) 공통 몸의 회색 운동복은 가슴 앞·사타구니의 작은 속옷만 남기고 피부색으로 칠함.
+8) 굽 높은 신발이 필요하면 옷 메시 사용자 속성(glTF extras) heel_pitch·heel_toe·heel_lift 를 넣으면
    게임이 발목을 세우고 몸을 띄운다 (지금 복장들은 0).
 """
 import os
@@ -31,7 +33,9 @@ PULL_MAX = 0.02         # 이보다 가까이 뜬 옷은 몸 쪽으로 당김
 PULL = 0.5              # 당기는 비율
 MAX_TRIS = 19800        # 몸 + 옷 한 벌 삼각형 한도 (사용자 규칙: 2만 이하)
 ERODE = 4               # 텍스처 조각 가장자리에서 버릴 픽셀 수 (2048 기준)
-UNDERWEAR_Z = 0.87      # 이 높이 아래의 속옷은 피부색으로 칠함 (짧은 반바지용)
+SKIN_BR = 0.82          # 피부: 이보다 밝고
+SKIN_RB = 0.03          #       R-B 가 이 이상
+SHOE_Z = 0.15           # 이 높이 아래 무채색 = 신발
 HIDE_REACH = 0.015      # 몸 → 옷 광선 길이 (이 안에 같은 쪽을 향한 옷 면이 있으면 숨김)
 
 
@@ -116,55 +120,75 @@ def bone_head_z(arm, name):
     return (arm.matrix_world @ arm.data.bones[name].head_local).z
 
 
-def classify(arm, body):
-    """정점마다 옷이면 True"""
+PIECES = ["top", "bottom", "legwear", "shoes"]   # 상의, 하의(치마·반바지·레깅스), 스타킹, 신발
+
+
+def segment(arm, body):
+    """정점마다 옷 조각 번호(PIECES 순서, 옷이 아니면 -1). 피부는 절대 옷에 넣지 않는다.
+    - 피부: 밝고(평균 > SKIN_BR) 붉은 기(R-B > SKIN_RB)가 있는 색
+    - 신발: 발 높이(SHOE_Z 아래)의 무채색
+    - 스타킹: 다리의 어둡고 붉은 기 있는 색 (비치는 검정 스타킹)
+    - 하의: 허리 아래 어두운 무채색 / 상의: 밝은 무채색"""
     me = body.data
     V = world_verts(body)
     col = vertex_colors(body)
     neck_z = bone_head_z(arm, "J_Bip_C_Neck")
-    head_z = bone_head_z(arm, "J_Bip_C_Head")
-    # 피부 기준색: 볼·이마 (머리 뼈 높이 위쪽 얼굴 앞면 가운데)
-    face = (np.abs(V[:, 0]) < 0.035) & (V[:, 2] > head_z + 0.0) & (V[:, 2] < head_z + 0.06)
-    front = V[face, 1] > np.percentile(V[face, 1], 70) if face.sum() > 10 else None
-    ref_cols = col[face][front] if front is not None else np.array([[0.97, 0.93, 0.9]])
-    ref = np.median(ref_cols, axis=0)
-    rb_ref = ref[0] - ref[2]
     br = col.mean(1)
     rb = col[:, 0] - col[:, 2]
-    skin = (br > ref.mean() - 0.28) & (rb > rb_ref * 0.45) & (np.abs(col - ref).max(1) < 0.3)
-    garment = ~skin
-    garment &= V[:, 2] < neck_z + 0.04                         # 머리는 공통 몸 것을 씀
-    # 목 근처 어둡고 붉은 갈색 = 늘어진 머리카락 (옷깃은 흰색이라 해당 없음)
-    garment &= ~((V[:, 2] > neck_z - 0.1) & (br < 0.5))
-    garment &= ~((V[:, 2] > neck_z - 0.15) & (br < 0.62) & (rb > 0.08))   # 갈색 머리카락
-    # 가슴 위 아주 어두운 것도 머리카락으로 봄 (지금 복장 상의는 모두 밝은 색. 어두운 상의를 추가하면 DARK_TOP=1)
-    if os.environ.get("DARK_TOP", "0") != "1":
-        garment &= ~((V[:, 2] > neck_z - 0.25) & (br < 0.35))
-        garment &= ~((V[:, 2] > neck_z - 0.2) & (br < 0.45))
-    # 이웃 다수결로 얼룩 정리
+    z = V[:, 2]
+    skin = (br > SKIN_BR) & (rb >= SKIN_RB)
+    lab = -np.ones(len(V), int)
+    cloth = ~skin & (z < neck_z + 0.04)
+    cloth &= ~((z > neck_z - 0.1) & (br < 0.5))                    # 목 근처 어두운 것 = 머리카락
+    cloth &= ~((z > neck_z - 0.15) & (br < 0.62) & (rb > 0.08))     # 갈색 머리카락
+    neutral = rb < 0.035
+    lab[cloth & (z < SHOE_Z)] = 3
+    lab[cloth & (lab < 0) & ~neutral & (br < 0.8) & (z < 0.95)] = 2
+    hips_z = bone_head_z(arm, "J_Bip_C_Hips")
+    lab[cloth & (lab < 0) & neutral & (br < 0.75) & (z < hips_z + 0.2)] = 1
+    lab[cloth & (lab < 0) & (br >= 0.75) & (z >= SHOE_Z)] = 0
+    # 이웃 다수결로 얼룩 정리 (피부는 그대로)
     nb = neighbors(me)
-    g = garment.astype(float)
-    for _ in range(3):
-        g = np.array([(g[i] * 2 + sum(g[j] for j in nb[i])) / (2 + len(nb[i])) for i in range(len(g))])
-    garment = g > 0.5
-    garment &= V[:, 2] < neck_z + 0.04
-    # 옷 속 작은 피부 조각(스타킹·레깅스의 반짝이는 부분이 피부색으로 잡힌 것)은 옷으로 메움
-    lab = islands(me, ~garment & (V[:, 2] < neck_z - 0.02))
-    for k in range(lab.max() + 1):
-        m = lab == k
-        if m.sum() < 150:
-            garment[m] = True
-    # 작은 조각 버림
-    lab = islands(me, garment)
-    for k in range(lab.max() + 1):
-        m = lab == k
-        if m.sum() < 40:
-            garment[m] = False
-    print(f"  피부 기준색 {ref.round(3)}  옷 정점 {int(garment.sum())}/{len(V)}")
-    return garment
+    for _ in range(2):
+        new = lab.copy()
+        for i in range(len(lab)):
+            if skin[i] or not nb[i]:
+                continue
+            vals, cnt = np.unique(lab[nb[i] + [i]], return_counts=True)
+            new[i] = vals[np.argmax(cnt)]
+        lab = np.where(skin, -1, new)
+    # 조각 안의 작은 구멍(반짝이는 부분이 피부색으로 잡힌 것) 메우기: 같은 조각에 둘러싸인 작은 덩어리
+    hole = islands(me, lab < 0)
+    for k in range(hole.max() + 1):
+        m = hole == k
+        if m.sum() > 60:
+            continue
+        around = {lab[j] for i in np.where(m)[0] for j in nb[i] if lab[j] >= 0}
+        if len(around) == 1:
+            lab[m] = around.pop()
+    # 조각마다 큰 덩어리만 (신발·스타킹은 좌우 2개, 상의·하의는 1개 + 그 절반 이상 크기)
+    for pi in range(len(PIECES)):
+        isl = islands(me, lab == pi)
+        if isl.max() < 0:
+            continue
+        sizes = np.array([(isl == k).sum() for k in range(isl.max() + 1)])
+        order = np.argsort(-sizes)
+        n_keep = 2 if PIECES[pi] in ("shoes", "legwear") else 1
+        for r, k in enumerate(order):
+            if r >= n_keep and sizes[k] < sizes[order[0]] * 0.5:
+                lab[isl == k] = -1
+    # 작은 조각 버림. 하의는 허리·엉덩이에 걸친 덩어리만 (다리 위 그늘 줄무늬가 하의로 잡히는 것 방지)
+    for pi in range(len(PIECES)):
+        isl = islands(me, lab == pi)
+        for k in range(isl.max() + 1):
+            m = isl == k
+            if m.sum() < 40 or (pi == 1 and z[m].max() < hips_z - 0.04):
+                lab[m] = -1
+    print("  조각 정점:", {PIECES[i]: int((lab == i).sum()) for i in range(len(PIECES)) if (lab == i).any()})
+    return lab
 
 
-def pad_texture(ob, px_pad=16):
+def pad_texture(ob, px_pad=16, erode=ERODE, valid=None):
     """옷 텍스처의 UV 조각 바깥을 조각 가장자리 색으로 채움 → 밉맵에서 흰 이음선이 안 보이게"""
     from PIL import Image, ImageDraw
     mat = ob.data.materials[0]
@@ -182,8 +206,10 @@ def pad_texture(ob, px_pad=16):
     # Meshy 텍스처는 UV 조각 가장자리 몇 픽셀에 옆 색(흰색·피부색)이 번져 있어 다리에 줄무늬가 생김
     # → 가장자리 ERODE 픽셀을 버리고 안쪽 색으로 다시 채움
     core = used.copy()
-    for _ in range(ERODE):
+    for _ in range(erode):
         core = core & np.roll(core, 1, 0) & np.roll(core, -1, 0) & np.roll(core, 1, 1) & np.roll(core, -1, 1)
+    if valid is not None:
+        core = core & valid                  # 피부·머리카락 색이 구워진 픽셀도 버리고 주변 옷 색으로 채움
     col = px.copy()
     have = core
     for _ in range(px_pad):
@@ -307,8 +333,9 @@ def tri_count(ob):
     return sum(len(p.vertices) - 2 for p in ob.data.polygons)
 
 
-def trim_underwear(body, z_max=UNDERWEAR_Z):
-    """공통 몸 속옷(회색 반바지형)의 허벅지 부분을 피부색으로 칠함 → 짧은 반바지 밑으로 속옷이 비치지 않게"""
+def trim_underwear(body, arm):
+    """공통 몸의 회색 운동복을 작은 속옷(가슴 앞 컵 + 삼각 팬티)만 남기고 나머지는 피부색으로 칠함
+    → 어떤 옷을 입어도 속옷이 옷 밖으로 비치지 않게"""
     from PIL import Image, ImageDraw
     me = body.data
     node = next(n for n in me.materials[0].node_tree.nodes if n.type == "TEX_IMAGE")
@@ -319,25 +346,294 @@ def trim_underwear(body, z_max=UNDERWEAR_Z):
     V = world_verts(body)
     br = col.mean(1)
     rb = col[:, 0] - col[:, 2]
-    legs = (V[:, 2] < z_max + 0.05) & (V[:, 2] > 0.3)
-    sk = legs & (rb > 0.04) & (br > 0.6)
-    # 피부색 = 허벅지 피부 정점 텍스처 색의 중앙값 (선형)
-    lin = col ** 2.2
-    skin_ref = np.median(lin[sk], axis=0)
-    under = (V[:, 2] < z_max) & (V[:, 2] > 0.5) & (rb < 0.035)
+    z = V[:, 2]
+    skin = (br > SKIN_BR) & (rb >= SKIN_RB)
+    skin_ref = np.median((col ** 2.2)[skin & (z > 0.3) & (z < 1.3)], axis=0)
+    under = ~skin & (z > 0.7) & (z < 1.32) & (br > 0.6)
+    # 앞쪽 방향: 코(얼굴 가운데에서 가장 튀어나온 점)가 있는 쪽
+    head_z = bone_head_z(arm, "J_Bip_C_Head")
+    hm = (np.abs(V[:, 0]) < 0.01) & (np.abs(z - head_z - 0.02) < 0.02)
+    cy = np.median(V[(z > 1.1) & (z < 1.25), 1])
+    front = 1.0 if (V[hm, 1].max() - cy) > (cy - V[hm, 1].min()) else -1.0
+    chest_z = bone_head_z(arm, "J_Bip_C_Chest")
+    uchest_z = bone_head_z(arm, "J_Bip_C_UpperChest")
+    hips_z = bone_head_z(arm, "J_Bip_C_Hips")
+    # 남길 곳: 가슴 앞(가슴 뼈~윗가슴 뼈 높이, 몸 중심보다 앞) / 사타구니 둘레 삼각형 (아래로 갈수록 좁게)
+    keep_top = (z > chest_z + 0.01) & (z < uchest_z + 0.02) & ((V[:, 1] - cy) * front > 0.02)
+    crotch = z[under & (np.abs(V[:, 0]) < 0.02)].min() if (under & (np.abs(V[:, 0]) < 0.02)).any() else hips_z - 0.08
+    keep_bot = (z > crotch - 0.005) & (z < hips_z + 0.02) & (np.abs(V[:, 0]) < 0.035 + np.maximum(0, z - crotch) * 1.1)
+    paint = under & ~(keep_top | keep_bot)
     mask = Image.new("L", (W, H), 0)
     d = ImageDraw.Draw(mask)
     uv = me.uv_layers[0].data
     n = 0
     for p in me.polygons:
-        if sum(under[i] for i in p.vertices) >= 2:
+        if sum(paint[i] for i in p.vertices) >= 2:
             d.polygon([(uv[l].uv.x * W, uv[l].uv.y * H) for l in p.loop_indices], fill=255)
             n += 1
     m = np.asarray(mask) > 0
     px[m, :3] = skin_ref
     img.pixels[:] = px.ravel()
     img.pack()
-    print(f"[dress] 속옷 허벅지 부분 {n}면을 피부색으로")
+    print(f"[dress] 속옷 줄이기: {n}면을 피부색으로 (남김: 가슴 {int((under & keep_top).sum())}, 아래 {int((under & keep_bot).sum())} 정점)")
+
+
+# ── 몸 표면에서 떠낸 옷 (상의·하의·스타킹) ─────────────────────────────
+# Meshy 복장 모델은 옷과 피부가 한 껍질이라 옷만 잘라내면 피부·머리카락 조각이 섞이고 구멍이 남음
+# → 공통 몸의 면을 그대로 복사해 살짝 띄우고, 그 자리의 복장 색을 구워 넣음 (옷에 피부가 섞일 수 없음)
+# 치마·신발처럼 몸에서 멀리 떨어진 옷만 복장 모델의 면을 잘라 씀 (MESH_BOTTOM, 신발)
+SHELL_MIN = {"top": 0.0035, "bottom": 0.005, "legwear": 0.0015}   # 몸에서 띄우는 최소 간격
+SHELL_MAX = {"top": 0.02, "bottom": 0.02, "legwear": 0.004}       # 복장 표면이 멀어도 이 이상은 안 띄움
+SHELL_TEX = 1024
+MESH_BOTTOM = set(os.environ.get("MESH_BOTTOM", "office").split(","))   # 치마처럼 다리 사이가 뜬 하의
+
+
+class OutfitSampler:
+    """retarget 된 복장 모델 표면에서 색을 읽음: 몸의 점에서 법선 방향으로 쏜 광선의 첫 표면 (머리카락보다 안쪽)"""
+
+    def __init__(self, o_body, P):
+        me = o_body.data
+        me.calc_loop_triangles()
+        self.tv = np.array([tuple(t.vertices) for t in me.loop_triangles])
+        tl = np.array([tuple(t.loops) for t in me.loop_triangles])
+        uv = np.zeros(len(me.loops) * 2)
+        me.uv_layers[0].data.foreach_get("uv", uv)
+        self.tuv = uv.reshape(-1, 2)[tl]
+        self.P = P
+        self.bvh = BVHTree.FromPolygons([Vector(v) for v in P], [tuple(int(i) for i in t) for t in self.tv])
+        self.px, self.W, self.H = tex_pixels(o_body)
+
+    def sample(self, pts, nrm):
+        n = len(pts)
+        fi = -np.ones(n, int)
+        loc = np.zeros((n, 3))
+        dist = np.zeros(n)
+        for i in range(n):
+            p = Vector(pts[i])
+            d = Vector(nrm[i])
+            hit, _hn, f, t = self.bvh.ray_cast(p - d * 0.008, d, 0.058)
+            if hit is None:
+                hit, _hn, f, _t = self.bvh.find_nearest(p, 0.05)
+                if hit is None:
+                    continue
+                t = 0.008 + (hit - p).dot(d)
+            fi[i] = f
+            loc[i] = tuple(hit)
+            dist[i] = t - 0.008
+        ok = fi >= 0
+        f = np.where(ok, fi, 0)
+        A, B, C = (self.P[self.tv[f, k]] for k in range(3))
+        v0, v1, v2 = B - A, C - A, loc - A
+        d00 = (v0 * v0).sum(1); d01 = (v0 * v1).sum(1); d11 = (v1 * v1).sum(1)
+        d20 = (v2 * v0).sum(1); d21 = (v2 * v1).sum(1)
+        den = np.where(np.abs(d00 * d11 - d01 * d01) < 1e-20, 1e-20, d00 * d11 - d01 * d01)
+        wb = (d11 * d20 - d01 * d21) / den
+        wc = (d00 * d21 - d01 * d20) / den
+        wa = 1 - wb - wc
+        uv = self.tuv[f, 0] * wa[:, None] + self.tuv[f, 1] * wb[:, None] + self.tuv[f, 2] * wc[:, None]
+        x = np.clip((uv[:, 0] * self.W).astype(int), 0, self.W - 1)
+        y = np.clip((uv[:, 1] * self.H).astype(int), 0, self.H - 1)
+        return self.px[y, x], dist, ok
+
+
+def weld_graph(ob, V):
+    """UV 이음매에서 갈라진 정점을 위치로 묶은 그룹과 그룹 이웃"""
+    keys = {}
+    gid = np.array([keys.setdefault(tuple(np.round(v / 1e-5).astype(np.int64)), len(keys)) for v in V])
+    gnb = [set() for _ in range(len(keys))]
+    for e in ob.data.edges:
+        a, b = gid[e.vertices[0]], gid[e.vertices[1]]
+        if a != b:
+            gnb[a].add(b)
+            gnb[b].add(a)
+    return gid, [list(s) for s in gnb]
+
+
+def graph_islands(gnb, mask):
+    lab = -np.ones(len(gnb), int)
+    k = 0
+    for i in np.where(mask)[0]:
+        if lab[i] >= 0:
+            continue
+        lab[i] = k
+        st = [i]
+        while st:
+            x = st.pop()
+            for o in gnb[x]:
+                if mask[o] and lab[o] < 0:
+                    lab[o] = k
+                    st.append(o)
+        k += 1
+    return lab
+
+
+def shell_labels(b_arm, BV, BN, gid, gnb, smp, mesh_bottom):
+    """공통 몸 정점마다 덮는 옷 조각(0 상의, 1 하의, 2 스타킹, -1 없음)과 복장 표면까지 거리"""
+    ng = len(gnb)
+    rep = np.zeros(ng, int)
+    rep[gid] = np.arange(len(gid))
+    col, dist, ok = smp.sample(BV[rep], BN[rep])
+    col = np.clip(col, 0, 1) ** (1 / 2.2)
+    z = BV[rep, 2]
+    br = col.mean(1)
+    rb = col[:, 0] - col[:, 2]
+    hips_z = bone_head_z(b_arm, "J_Bip_C_Hips")
+    neck_z = bone_head_z(b_arm, "J_Bip_C_Neck")
+    skin = (br > SKIN_BR) & (rb >= SKIN_RB)
+    hair = ~skin & (z > hips_z + 0.1) & (rb > 0.08) & (br < 0.7)
+    neutral = rb < 0.035
+    cloth = ok & ~skin & ~hair & (z >= SHOE_Z) & (z < neck_z + 0.04)
+    lab = -np.ones(ng, int)
+    lab[cloth & ~neutral & (br < 0.8) & (z < 0.95)] = 2
+    lab[cloth & (lab < 0) & neutral & (br < 0.75) & (z < hips_z + 0.2)] = 1
+    lab[cloth & (lab < 0) & (z > hips_z + 0.05)] = 0
+    lab[cloth & (lab < 0)] = 1
+    lab[hair & (z < neck_z + 0.04)] = -2
+    # 머리카락에 가린 곳은 이웃 조각으로 채움
+    for _ in range(40):
+        und = np.where(lab == -2)[0]
+        if not len(und):
+            break
+        new = lab.copy()
+        for i in und:
+            vals = [lab[j] for j in gnb[i] if lab[j] != -2]
+            if vals:
+                v, c = np.unique(vals, return_counts=True)
+                new[i] = v[np.argmax(c)]
+        lab = new
+    lab[lab == -2] = -1
+    # 이웃 다수결
+    for _ in range(5):
+        new = lab.copy()
+        for i in range(ng):
+            v, c = np.unique([lab[j] for j in gnb[i]] + [lab[i]], return_counts=True)
+            new[i] = v[np.argmax(c)]
+        lab = new
+    # 조각에 둘러싸인 작은 빈 곳 메우기
+    hole = graph_islands(gnb, lab < 0)
+    for k in range(hole.max() + 1):
+        m = hole == k
+        if m.sum() > 80:
+            continue
+        around = {lab[j] for i in np.where(m)[0] for j in gnb[i] if lab[j] >= 0}
+        if len(around) == 1:
+            lab[m] = around.pop()
+    if mesh_bottom:
+        # 치마는 복장 모델 면으로 따로 씀 → 치마 밑 허벅지는 스타킹이 있으면 스타킹으로 이어줌
+        # 허리 위는 상의가 치마 속으로 들어간 것으로
+        b1 = lab == 1
+        lab[b1] = np.where(z[b1] >= hips_z + 0.05, 0, np.where((lab == 2).any(), 2, -1))
+    if ((lab == 2) & (z < SHOE_Z + 0.08)).sum() > 20:
+        lab[z < SHOE_Z] = 2          # 스타킹은 발끝까지 (신발 사이로 맨발이 보이지 않게)
+    for pi in range(3):
+        isl = graph_islands(gnb, lab == pi)
+        for k in range(isl.max() + 1):
+            m = isl == k
+            if m.sum() < 80:
+                lab[m] = -1
+    print("  몸에서 뜬 조각 정점:", {PIECES[i]: int((lab == i).sum()) for i in range(3) if (lab == i).any()})
+    return lab[gid], dist[gid]
+
+
+def build_shell(b_body, BV, BN, gid, gnb, vlab, vdist, pi, name, smp, hips_z):
+    """공통 몸에서 조각 pi 가 덮는 면만 복사해 띄우고 텍스처를 구움"""
+    pname = PIECES[pi]
+    ob = b_body.copy()
+    ob.data = b_body.data.copy()
+    bpy.context.scene.collection.objects.link(ob)
+    ob.name = ob.data.name = f"Outfit_{name}__{pname}"
+    if ob.data.shape_keys:
+        ob.shape_key_clear()
+    src = ob.data.attributes.new("src", "INT", "POINT")
+    src.data.foreach_set("value", np.arange(len(BV), dtype=np.int32))
+    m = vlab == pi
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    kill = [f for f in bm.faces if sum(m[v.index] for v in f.verts) < 2]
+    bmesh.ops.delete(bm, geom=kill, context="FACES_ONLY")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    bm.to_mesh(ob.data)
+    bm.free()
+    me = ob.data
+    S = np.zeros(len(me.vertices), np.int32)
+    me.attributes["src"].data.foreach_get("value", S)
+    me.attributes.remove(me.attributes["src"])
+    # 띄우는 거리: 복장 표면까지 거리(최소~최대)를 이웃끼리 고르게
+    ng = len(gnb)
+    gm = np.zeros(ng, bool)
+    gm[gid[S]] = True
+    off = np.full(ng, SHELL_MIN[pname])
+    gd = np.zeros(ng)
+    gd[gid] = vdist
+    gl = np.full(ng, -1)
+    gl[gid] = vlab
+    sel = gm & (gl == pi)
+    off[sel] = np.clip(gd[sel], SHELL_MIN[pname], SHELL_MAX[pname])
+    for _ in range(6):
+        new = off.copy()
+        for i in np.where(gm)[0]:
+            ns = [j for j in gnb[i] if gm[j]]
+            if ns:
+                new[i] = 0.5 * off[i] + 0.5 * np.mean(off[ns])
+        off = np.maximum(new, SHELL_MIN[pname])
+    Mi = ob.matrix_world.inverted()
+    for v, s in zip(me.vertices, S):
+        v.co = Mi @ Vector(BV[s] + BN[s] * off[gid[s]])
+    # 텍스처 굽기: 조각 면을 UV 로 래스터 → 픽셀마다 몸 위치·법선 → 복장 색
+    R = SHELL_TEX
+    uv = np.zeros(len(me.loops) * 2)
+    me.uv_layers[0].data.foreach_get("uv", uv)
+    uv = uv.reshape(-1, 2) * R - 0.5
+    me.calc_loop_triangles()
+    pix, pos, nrm = [], [], []
+    for t in me.loop_triangles:
+        q = uv[list(t.loops)]
+        vs = S[list(t.vertices)]
+        x0, y0 = np.floor(q.min(0)).astype(int)
+        x1, y1 = np.ceil(q.max(0)).astype(int)
+        xs, ys = np.meshgrid(np.arange(max(0, x0), min(R, x1 + 1)), np.arange(max(0, y0), min(R, y1 + 1)))
+        g = np.stack([xs.ravel(), ys.ravel()], 1).astype(float)
+        if not len(g):
+            continue
+        a, b, c = q
+        den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+        if abs(den) < 1e-12:
+            continue
+        w0 = ((b[1] - c[1]) * (g[:, 0] - c[0]) + (c[0] - b[0]) * (g[:, 1] - c[1])) / den
+        w1 = ((c[1] - a[1]) * (g[:, 0] - c[0]) + (a[0] - c[0]) * (g[:, 1] - c[1])) / den
+        w2 = 1 - w0 - w1
+        inside = (w0 >= -0.02) & (w1 >= -0.02) & (w2 >= -0.02)
+        if not inside.any():
+            continue
+        W = np.stack([w0, w1, w2], 1)[inside]
+        gi = g[inside].astype(int)
+        pix.append(gi[:, 1] * R + gi[:, 0])
+        pos.append(W @ BV[vs])
+        nn = W @ BN[vs]
+        nrm.append(nn / np.maximum(np.linalg.norm(nn, axis=1, keepdims=True), 1e-9))
+    pix = np.concatenate(pix)
+    pix, first = np.unique(pix, return_index=True)
+    pos = np.concatenate(pos)[first]
+    nrm = np.concatenate(nrm)[first]
+    col, _d, ok = smp.sample(pos, nrm)
+    c = np.clip(col, 0, 1) ** (1 / 2.2)
+    br = c.mean(1)
+    rb = c[:, 0] - c[:, 2]
+    bad = ~ok | ((br > SKIN_BR) & (rb >= SKIN_RB)) | ((pos[:, 2] > hips_z + 0.1) & (rb > 0.08) & (br < 0.7))
+    valid = np.zeros(R * R, bool)
+    valid[pix[~bad]] = True
+    img = np.zeros((R * R, 4), np.float32)
+    img[:, 3] = 1
+    img[pix, :3] = col
+    im = bpy.data.images.new(f"{ob.name}_bake", R, R, alpha=False)
+    im.pixels[:] = img.ravel()
+    mat = b_body.data.materials[0].copy()
+    mat.name = ob.name
+    next(n for n in mat.node_tree.nodes if n.type == "TEX_IMAGE").image = im
+    me.materials.clear()
+    me.materials.append(mat)
+    pad_texture(ob, px_pad=64, erode=1, valid=valid.reshape(R, R))
+    return ob
 
 
 def main():
@@ -347,27 +643,49 @@ def main():
     b_body.name = b_body.data.name = "Body"
     if b_lids:
         b_lids.name = "Eyelids"
-    dg = bpy.context.evaluated_depsgraph_get()
     BV = world_verts(b_body)
     b_polys = [tuple(p.vertices) for p in b_body.data.polygons]
     bvh = BVHTree.FromPolygons([Vector(v) for v in BV], b_polys)
     b_normals = np.array([tuple((b_body.matrix_world.to_3x3() @ v.normal).normalized()) for v in b_body.data.vertices])
-    trim_underwear(b_body)
+    trim_underwear(b_body, b_arm)
     base_tris = tri_count(b_body) + (tri_count(b_lids) if b_lids else 0)
-    hide = np.zeros((len(BV), 4), np.float32)
+    gid, gnb = weld_graph(b_body, BV)
+    hide = np.zeros(len(BV), np.int64)     # 몸 정점마다 숨길 조각 비트
+    bit = 0
 
-    for k, (name, path) in enumerate(PAIRS):
+    for name, path in PAIRS:
         print(f"[dress] {name}: {path}")
         o_arm, o_body, o_lids = load(path, "O")
-        mask = classify(o_arm, o_body)
-        gar = extract(o_body, mask, f"Outfit_{name}")
         T = bone_maps(o_arm, b_arm)
+        mesh_bottom = name in MESH_BOTTOM
+        # 상의·하의·스타킹: 몸에서 떠냄
+        smp = OutfitSampler(o_body, retarget(o_body, T))
+        vlab, vdist = shell_labels(b_arm, BV, b_normals, gid, gnb, smp, mesh_bottom)
+        for pi in range(3):
+            if not (vlab == pi).any():
+                continue
+            ob = build_shell(b_body, BV, b_normals, gid, gnb, vlab, vdist, pi, name, smp, bone_head_z(b_arm, "J_Bip_C_Hips"))
+            ob["hide_bit"] = bit
+            hide[vlab == pi] |= 1 << bit
+            print(f"   {ob.name}: 삼각형 {tri_count(ob)}, 숨길 몸 정점 {int((vlab == pi).sum())}, 비트 {bit}")
+            bit += 1
+        # 신발(+치마): 복장 모델 면을 잘라 씀
+        lab = segment(o_arm, o_body)
+        keep = [3] + ([1] if mesh_bottom else [])
+        lab = np.where(np.isin(lab, keep), lab, -1)
+        if not (lab >= 0).any():
+            for o in (o_body, o_lids, o_arm):
+                if o:
+                    bpy.data.objects.remove(o)
+            continue
+        attr = o_body.data.attributes.new("piece", "INT", "POINT")
+        attr.data.foreach_set("value", lab.astype(np.int32))
+        gar = extract(o_body, lab >= 0, f"Outfit_{name}")
         P = retarget(gar, T)
         P = fit(P, gar.data, bvh, OFFSET)
         Mi = gar.matrix_world.inverted()
         for v, p in zip(gar.data.vertices, P):
             v.co = Mi @ Vector(p)
-        # 몸 뼈대에 붙이기
         mw = gar.matrix_world.copy()
         gar.parent = b_arm
         gar.matrix_world = mw
@@ -375,7 +693,6 @@ def main():
             if md.type == "ARMATURE":
                 md.object = b_arm
         transfer_weights(gar, b_body)
-        # 폴리곤 한도
         budget = MAX_TRIS - base_tris
         if tri_count(gar) > budget:
             md = gar.modifiers.new("Decimate", "DECIMATE")
@@ -388,36 +705,68 @@ def main():
         gar.data.materials[0] = mat
         pad_texture(gar)
         print(f"  옷 삼각형 {tri_count(gar)}  (몸 포함 {tri_count(gar) + base_tris})")
-        # 몸 숨김: 바깥으로 쏜 광선이 옷에 닿는 정점
-        GV = world_verts(gar)
-        gbvh = BVHTree.FromPolygons([Vector(v) for v in GV], [tuple(p.vertices) for p in gar.data.polygons])
-        hid = 0
-        for i, (p, n) in enumerate(zip(BV, b_normals)):
-            hit, hn, _fi, dist = gbvh.ray_cast(Vector(p) - Vector(n) * 0.002, Vector(n), HIDE_REACH)
-            # 바로 위를 덮는 옷만 (반대편 다리의 옷 등에 닿은 것은 제외)
-            covered = hit is not None and dist < HIDE_REACH and hn.dot(Vector(n)) > 0.3
-            if not covered:
-                # 몸이 옷보다 바깥으로 튀어나온 곳(예: 속옷 단이 레깅스보다 두꺼움): 안쪽으로 쏴서 옷에 닿으면 숨김
-                hit2, hn2, _f2, dist2 = gbvh.ray_cast(Vector(p) + Vector(n) * 0.001, -Vector(n), HIDE_REACH)
-                covered = hit2 is not None and hn2.dot(Vector(n)) > 0.3
-            if covered:
-                hide[i, k] = 1.0
-                hid += 1
-        print(f"  숨길 몸 정점 {hid}")
-        # 복장 원본 지우기
+        # 조각별 물체로 나누기
+        plab = np.zeros(len(gar.data.vertices), np.int32)
+        gar.data.attributes["piece"].data.foreach_get("value", plab)
+        for pi, pname in enumerate(PIECES):
+            if not (plab == pi).any():
+                continue
+            ob = gar.copy()
+            ob.data = gar.data.copy()
+            bpy.context.scene.collection.objects.link(ob)
+            ob.name = ob.data.name = f"Outfit_{name}__{pname}"
+            bm = bmesh.new()
+            bm.from_mesh(ob.data)
+            kill = [f for f in bm.faces if sum(plab[v.index] == pi for v in f.verts) < 2]
+            bmesh.ops.delete(bm, geom=kill, context="FACES_ONLY")
+            bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+            bm.to_mesh(ob.data)
+            bm.free()
+            ob.data.attributes.remove(ob.data.attributes["piece"])
+            ob["hide_bit"] = bit
+            # 몸 숨김: 몸 정점에서 바깥(또는 안쪽)으로 쏜 광선이 이 조각에 바로 닿으면
+            GV = world_verts(ob)
+            gbvh = BVHTree.FromPolygons([Vector(v) for v in GV], [tuple(p.vertices) for p in ob.data.polygons])
+            hid = 0
+            if pname == "shoes":
+                # 발을 감싸는 신발이면 발목 아래 몸은 모두 숨김 (굽 각도 차이로 발이 신발을 뚫고 나오는 것 방지)
+                foot = np.where(BV[:, 2] < 0.08)[0]
+                near = np.array([(gbvh.find_nearest(Vector(BV[i]), 0.02)[0] is not None) for i in foot])
+                if near.mean() > 0.7:
+                    m = BV[:, 2] < SHOE_Z - 0.01
+                    hide[m] |= 1 << bit
+                    hid += int(m.sum())
+                print(f"   신발이 발을 덮는 비율 {near.mean():.2f}")
+            for i, (p, n) in enumerate(zip(BV, b_normals)):
+                hit, hn, _fi, dist = gbvh.ray_cast(Vector(p) - Vector(n) * 0.002, Vector(n), HIDE_REACH)
+                covered = hit is not None and hn.dot(Vector(n)) > 0.3
+                if not covered:
+                    hit2, hn2, _f2, _d2 = gbvh.ray_cast(Vector(p) + Vector(n) * 0.001, -Vector(n), HIDE_REACH)
+                    covered = hit2 is not None and hn2.dot(Vector(n)) > 0.3
+                if covered:
+                    hide[i] |= 1 << bit
+                    hid += 1
+            print(f"   {ob.name}: 삼각형 {tri_count(ob)}, 숨길 몸 정점 {hid}, 비트 {bit}")
+            bit += 1
+        bpy.data.objects.remove(gar)
         for o in (o_body, o_lids, o_arm):
             if o:
                 bpy.data.objects.remove(o)
 
-    ca = b_body.data.color_attributes.new("HIDE", "BYTE_COLOR", "POINT")
-    for i, c in enumerate(hide):
-        ca.data[i].color = tuple(c)
-    b_body.data.color_attributes.active_color = ca
+    # 숨김 비트를 두 번째 UV 의 u 에 정수로 넣음 (float 로 2^24 까지 정확 → 조각 24개까지)
+    assert bit <= 24, "옷 조각이 24개를 넘음"
+    uvl = b_body.data.uv_layers.new(name="HIDE")
+    me = b_body.data
+    for l in me.loops:
+        uvl.data[l.index].uv = (float(hide[l.vertex_index]), 0.0)
+    me.uv_layers.active_index = 0
+    for i, u in enumerate(me.uv_layers):
+        u.active_render = i == 0
     bpy.ops.object.select_all(action="DESELECT")
     bpy.ops.export_scene.gltf(filepath=OUT, export_format="GLB", export_yup=True, export_apply=False,
                               export_skins=True, export_morph=True, export_animations=False,
                               export_materials="EXPORT", export_image_format="AUTO", export_extras=True,
-                              export_vertex_color="ACTIVE", export_all_vertex_colors=False)
+                              export_vertex_color="NONE")
     print("[dress] 저장:", OUT)
 
 
