@@ -532,7 +532,7 @@ def main():
     bpy.ops.object.select_all(action="DESELECT")
     bpy.ops.export_scene.gltf(filepath=OUT, export_format="GLB", export_yup=True, export_apply=False,
                               export_skins=True, export_morph=True, export_animations=False,
-                              export_materials="EXPORT", export_image_format="AUTO")
+                              export_materials="EXPORT", export_image_format="JPEG", export_jpeg_quality=92)
     print("[share_head] 저장:", OUT, "삼각형:", tris)
 
 

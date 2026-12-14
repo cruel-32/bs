@@ -20,8 +20,10 @@ for n in tank_shorts tee_leggings; do
   $PY "$D/unify_skeleton.py" -- "$W/office_rigged.glb" "$W/${n}_rigged.glb" "$W/${n}_uni.glb"
   # 두 다리가 붙어 있던 자리 손보기(굽 파편·안쪽 얼룩), 흰티는 레깅스 진하게
   if [ "$n" = tee_leggings ]; then
-    $PY "$D/fix_legs.py" -- "$W/${n}_uni.glb" "$OUT/outfit_${n}.glb" leggings 1.06
+    $PY "$D/fix_legs.py" -- "$W/${n}_uni.glb" "$W/${n}_legs.glb" leggings 1.06
   else
-    $PY "$D/fix_legs.py" -- "$W/${n}_uni.glb" "$OUT/outfit_${n}.glb" skin
+    $PY "$D/fix_legs.py" -- "$W/${n}_uni.glb" "$W/${n}_legs.glb" skin
   fi
+  # 얼굴은 모든 복장이 오피스룩과 같게: 오피스룩 머리(얼굴·머리카락·안경·눈꺼풀)를 목에서 옮겨 붙임
+  $PY "$D/share_head.py" "$W/office_rigged.glb" "$W/${n}_legs.glb" "$OUT/outfit_${n}.glb"
 done

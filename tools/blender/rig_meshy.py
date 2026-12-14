@@ -438,6 +438,40 @@ def _loops(edges):
     return loops
 
 
+def smooth_seam(bm, seam, rings=3, iters=4):
+    """꿰맨 줄 둘레를 고르게: 위치는 이웃 평균으로 다듬고, 뼈 가중치도 이웃과 섞어 굽힐 때 주름·틈이 안 생기게"""
+    band = set(seam)
+    edge = set(seam)
+    for _ in range(rings):
+        edge = {o for v in edge for e in v.link_edges for o in e.verts} - band
+        band |= edge
+    band = [v for v in band if v.co.z > SLIT_Z]
+    dl = bm.verts.layers.deform.active
+    for _ in range(iters):
+        pos, wts = {}, {}
+        for v in band:
+            nb = [e.other_vert(v) for e in v.link_edges]
+            if not nb:
+                continue
+            avg = sum((u.co for u in nb), Vector()) / len(nb)
+            pos[v] = v.co.lerp(avg, 0.5)
+            if dl is not None:
+                acc = {}
+                for u in [v] + nb:
+                    for g, w in u[dl].items():
+                        acc[g] = acc.get(g, 0.0) + w
+                tot = sum(acc.values()) or 1.0
+                wts[v] = {g: w / tot for g, w in acc.items() if w / tot > 0.01}
+        for v, c in pos.items():
+            v.co = c
+        for v, d in wts.items():
+            dv = v[dl]
+            dv.clear()
+            for g, w in d.items():
+                dv[g] = w
+    print(f"  꿰맨 줄 다듬기: 꼭짓점 {len(band)}")
+
+
 def close_leg_slits(bm, bnd):
     """틈 고리를 가장 높은 점·낮은 점에서 두 줄로 나누고, 각 점을 같은 높이의 맞은편 줄과의 가운데로 옮김"""
     def at_z(chain, z):
@@ -450,7 +484,9 @@ def close_leg_slits(bm, bnd):
 
     moved, weld = 0, {}
     for loop in _loops(bnd):
-        if len(loop) < 4 or min(v.co.z for v in loop) < SLIT_Z:
+        zs = [v.co.z for v in loop]
+        print(f"    틈 고리 {len(loop)}개 z {min(zs):.3f}~{max(zs):.3f}")
+        if len(loop) < 4 or min(zs) < SLIT_Z:
             continue
         n = len(loop)
         top = max(range(n), key=lambda i: loop[i].co.z)
@@ -474,6 +510,7 @@ def close_leg_slits(bm, bnd):
     if weld:
         bmesh.ops.weld_verts(bm, targetmap=weld)
         bmesh.ops.dissolve_degenerate(bm, edges=bm.edges[:], dist=1e-5)
+        smooth_seam(bm, {v for v in weld.values() if v.is_valid})
     print(f"  다리 틈 닫기: 옮긴 꼭짓점 {moved}, 꿰맨 꼭짓점 {len(weld)}")
 FEET = {}   # joints() 가 채움: 바닥(밑창) 정점을 왼발/오른발로 나눈 것
 
@@ -601,6 +638,24 @@ def split_legs(ob, J, z_top=0.72):
         f.material_index = other[0].face.material_index if other else 0
         nb = [lf for e in f.edges for lf in e.link_faces if lf is not f]
         f[lay] = nb[0][lay] if nb else 0
+    # 두 다리 사이 막(web)을 나누고 남은 작은 조각은 어느 다리에도 안 붙어 떠다니며 가시처럼 보임 → 지움
+    seen, crumbs = set(), []
+    for v in bm.verts:
+        if v in seen or not (SLIT_Z < v.co.z < 0.7):
+            continue
+        comp, st = [], [v]
+        while st:
+            x = st.pop()
+            if x in seen:
+                continue
+            seen.add(x)
+            comp.append(x)
+            st.extend(e.other_vert(x) for e in x.link_edges)
+        if len(comp) < 60 and all(SLIT_Z < u.co.z < 0.7 for u in comp):
+            crumbs += comp
+    if crumbs:
+        bmesh.ops.delete(bm, geom=crumbs, context="VERTS")
+    print(f"  다리 사이 떠 있는 조각 지움: 꼭짓점 {len(crumbs)}")
     bm.normal_update()
     vfinal = {}
     for v in bm.verts:
