@@ -333,24 +333,59 @@ def tri_count(ob):
     return sum(len(p.vertices) - 2 for p in ob.data.polygons)
 
 
+def raster_uv(me, V, W, H, tri_ok=None):
+    """UV 공간에서 삼각형을 칠해 픽셀마다 3D 위치를 구함 → (픽셀 번호 y*W+x, 위치)"""
+    uv = np.zeros(len(me.loops) * 2)
+    me.uv_layers[0].data.foreach_get("uv", uv)
+    uv = uv.reshape(-1, 2) * (W, H) - 0.5
+    me.calc_loop_triangles()
+    pix, pos = [], []
+    for t in me.loop_triangles:
+        vs = list(t.vertices)
+        if tri_ok is not None and not tri_ok(vs):
+            continue
+        q = uv[list(t.loops)]
+        x0, y0 = np.floor(q.min(0)).astype(int)
+        x1, y1 = np.ceil(q.max(0)).astype(int)
+        xs, ys = np.meshgrid(np.arange(max(0, x0), min(W, x1 + 1)), np.arange(max(0, y0), min(H, y1 + 1)))
+        g = np.stack([xs.ravel(), ys.ravel()], 1).astype(float)
+        a, b, c = q
+        den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+        if not len(g) or abs(den) < 1e-12:
+            continue
+        w0 = ((b[1] - c[1]) * (g[:, 0] - c[0]) + (c[0] - b[0]) * (g[:, 1] - c[1])) / den
+        w1 = ((c[1] - a[1]) * (g[:, 0] - c[0]) + (a[0] - c[0]) * (g[:, 1] - c[1])) / den
+        w2 = 1 - w0 - w1
+        inside = (w0 >= -0.02) & (w1 >= -0.02) & (w2 >= -0.02)
+        if not inside.any():
+            continue
+        Wt = np.stack([w0, w1, w2], 1)[inside]
+        gi = g[inside].astype(int)
+        pix.append(gi[:, 1] * W + gi[:, 0])
+        pos.append(Wt @ V[vs])
+    pix = np.concatenate(pix)
+    pix, first = np.unique(pix, return_index=True)
+    return pix, np.concatenate(pos)[first]
+
+
 def trim_underwear(body, arm):
-    """공통 몸의 회색 운동복을 작은 속옷(가슴 앞 컵 + 삼각 팬티)만 남기고 나머지는 피부색으로 칠함
-    → 어떤 옷을 입어도 속옷이 옷 밖으로 비치지 않게"""
-    from PIL import Image, ImageDraw
+    """공통 몸의 회색 운동복을 전부 피부색으로 지우고, 작은 속옷을 새로 그림
+    - 브라: 어깨끈 없는 가슴 띠 (가슴 높이로 몸통을 한 바퀴)
+    - 팬티: 앞뒤 삼각형 + 골반 위 가는 끈"""
     me = body.data
     node = next(n for n in me.materials[0].node_tree.nodes if n.type == "TEX_IMAGE")
     img = node.image
     W, H = img.size
-    px = np.array(img.pixels[:], dtype=np.float32).reshape(H, W, 4)
-    col = vertex_colors(body)
+    px = np.zeros(W * H * 4, np.float32)
+    img.pixels.foreach_get(px)
+    px = px.reshape(-1, 4)
     V = world_verts(body)
+    z = V[:, 2]
+    col = vertex_colors(body)
     br = col.mean(1)
     rb = col[:, 0] - col[:, 2]
-    z = V[:, 2]
     skin = (br > SKIN_BR) & (rb >= SKIN_RB)
     skin_ref = np.median((col ** 2.2)[skin & (z > 0.3) & (z < 1.3)], axis=0)
-    under = ~skin & (z > 0.7) & (z < 1.32) & (br > 0.6)
-    # 앞쪽 방향: 코(얼굴 가운데에서 가장 튀어나온 점)가 있는 쪽
     head_z = bone_head_z(arm, "J_Bip_C_Head")
     hm = (np.abs(V[:, 0]) < 0.01) & (np.abs(z - head_z - 0.02) < 0.02)
     cy = np.median(V[(z > 1.1) & (z < 1.25), 1])
@@ -358,24 +393,33 @@ def trim_underwear(body, arm):
     chest_z = bone_head_z(arm, "J_Bip_C_Chest")
     uchest_z = bone_head_z(arm, "J_Bip_C_UpperChest")
     hips_z = bone_head_z(arm, "J_Bip_C_Hips")
-    # 남길 곳: 가슴 앞(가슴 뼈~윗가슴 뼈 높이, 몸 중심보다 앞) / 사타구니 둘레 삼각형 (아래로 갈수록 좁게)
-    keep_top = (z > chest_z + 0.01) & (z < uchest_z + 0.02) & ((V[:, 1] - cy) * front > 0.02)
-    crotch = z[under & (np.abs(V[:, 0]) < 0.02)].min() if (under & (np.abs(V[:, 0]) < 0.02)).any() else hips_z - 0.08
-    keep_bot = (z > crotch - 0.005) & (z < hips_z + 0.02) & (np.abs(V[:, 0]) < 0.035 + np.maximum(0, z - crotch) * 1.1)
-    paint = under & ~(keep_top | keep_bot)
-    mask = Image.new("L", (W, H), 0)
-    d = ImageDraw.Draw(mask)
-    uv = me.uv_layers[0].data
-    n = 0
-    for p in me.polygons:
-        if sum(paint[i] for i in p.vertices) >= 2:
-            d.polygon([(uv[l].uv.x * W, uv[l].uv.y * H) for l in p.loop_indices], fill=255)
-            n += 1
-    m = np.asarray(mask) > 0
-    px[m, :3] = skin_ref
-    img.pixels[:] = px.ravel()
+    neck_z = bone_head_z(arm, "J_Bip_C_Neck")
+    crotch = z[(np.abs(V[:, 0]) < 0.015) & (z > hips_z - 0.25) & (z < hips_z)].min()
+    z0, z1 = crotch - 0.08, neck_z - 0.03
+    torso_x = 0.2
+    pix, P = raster_uv(me, V, W, H, lambda vs: (z0 < z[vs]).any() and (z[vs] < z1).any() and (np.abs(V[vs, 0]) < torso_x).any())
+    pz, ax = P[:, 2], np.abs(P[:, 0])
+    fr = (P[:, 1] - cy) * front > 0
+    zone = (pz > z0) & (pz < z1) & (ax < torso_x)
+    c = np.clip(px[pix, :3], 0, 1) ** (1 / 2.2)
+    cbr, crb = c.mean(1), c[:, 0] - c[:, 2]
+    not_skin = ~((cbr > SKIN_BR) & (crb >= SKIN_RB))
+    paint = zone & not_skin
+    px[pix[paint], :3] = skin_ref
+    # 브라: 가슴 아래~가슴 위 띠 (앞은 가슴 모양 따라 조금 넓게)
+    b_lo, b_hi = chest_z + 0.035, uchest_z + 0.015
+    bra = (pz > b_lo) & (pz < b_hi + np.where(fr, 0.01, -0.01)) & (ax < 0.17)
+    # 팬티: 앞뒤 삼각형 (위 폭 → 사타구니에서 좁게) + 허리 끈
+    top = hips_z - 0.005
+    t = np.clip((pz - crotch) / max(1e-3, top - crotch), 0, 1)
+    half = np.where(fr, 0.018 + 0.06 * t, 0.025 + 0.075 * t)
+    tri = (pz > crotch - 0.02) & (pz < top) & (ax < half)
+    string = (pz > top - 0.008) & (pz < top) & (ax < 0.2)
+    under_col = np.array([0.80, 0.80, 0.84]) ** 2.2
+    px[pix[bra | tri | string], :3] = under_col
+    img.pixels.foreach_set(px.ravel())
     img.pack()
-    print(f"[dress] 속옷 줄이기: {n}면을 피부색으로 (남김: 가슴 {int((under & keep_top).sum())}, 아래 {int((under & keep_bot).sum())} 정점)")
+    print(f"[dress] 속옷: 운동복 {int(paint.sum())}px 지움, 브라 {int(bra.sum())}px, 팬티 {int((tri | string).sum())}px")
 
 
 # ── 몸 표면에서 떠낸 옷 (상의·하의·스타킹) ─────────────────────────────

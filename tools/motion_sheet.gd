@@ -54,6 +54,8 @@ func _new_girl() -> void:
 	girl = VrmGirl.new()
 	root.add_child(girl)
 	girl.setup(model_scene.duplicate())
+	if OS.get_environment("OUTFIT") != "":
+		girl.set_outfit(OS.get_environment("OUTFIT"))
 
 
 func _process(_d: float) -> bool:
