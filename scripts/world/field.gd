@@ -6,6 +6,7 @@ extends Node3D
 const Procedural := preload("res://scripts/world/procedural.gd")
 const TERRAIN_SCRIPT := preload("res://scripts/world/terrain.gd")
 const GRASS_SCRIPT := preload("res://scripts/world/grass.gd")
+const CAVE_SCRIPT := preload("res://scripts/world/cave.gd")
 const Toon := preload("res://scripts/world/toon.gd")
 const PLAYER_SCRIPT := preload("res://scripts/player/player.gd")
 const SKY_SHADER := preload("res://shaders/sky.gdshader")
@@ -25,8 +26,22 @@ var quality := 3
 @export var arena_half := 18.0       # 중앙 평지 반폭
 
 const SCENERY_MARGIN := 4.0          # 평지 바깥 이만큼부터 나무/바위 배치
+const CAVE_POS := Vector2(0.0, -55.0)  # 동굴 언덕 중심 (x, z). 입구(z≈-24)는 +Z(시작 지점) 쪽
+
+## 동굴 안(어둠 1)에서의 화면 조명. 밖(0)은 _build_environment 에서 정한 값.
+## 해는 그대로 두고(입구로 들어오는 햇빛·밖 풍경은 밝게) 그림자 속 채움빛(shadow_fill)과 주변광을 없앤다.
+## 하늘 주변광 비율. (ambient_light_energy 는 하늘 주변광 밝기를 바꾸지 못해서 sky_contribution 으로 줄인다)
+const CAVE_SKY_AMBIENT := 0.03
+const CAVE_EXPOSURE := 0.9
+const CAVE_FOG_COLOR := Color(0.03, 0.04, 0.06)
+const CAVE_FOG_DENSITY := 0.02
 
 var terrain: Node
+var cave: Node3D
+var env: Environment
+var sun: DirectionalLight3D
+var _outside := {}                     # 동굴 밖 조명 값 (되돌릴 때 씀)
+var _darkness := 0.0
 var player: CharacterBody3D
 var _trunk_mesh: CylinderMesh
 var _leaf_mesh: SphereMesh
@@ -45,12 +60,17 @@ func _ready() -> void:
 	_setup_input()
 	noise_tex = _make_noise_texture(512, 0.012, 3, 7)
 	_build_environment()
+	cave = CAVE_SCRIPT.new()
+	cave.name = "Cave"
+	cave.position = Vector3(CAVE_POS.x, 0.0, CAVE_POS.y)
 	_build_terrain()
 	_build_grass()
 	_apply_low_spec()
 	_scatter_trees()
 	_scatter_rocks()
 	_build_ruins()
+	add_child(cave)
+	cave.build()
 	_spawn_player()
 
 
@@ -88,6 +108,8 @@ func _add_key_action(action: StringName, keys: Array) -> void:
 
 
 func _in_arena_zone(x: float, z: float, margin: float) -> bool:
+	if cave.blocks(x, z):
+		return true   # 동굴 언덕과 입구 앞은 비워 둠
 	return absf(x) < arena_half + margin and absf(z) < arena_half + margin
 
 
@@ -114,11 +136,12 @@ func _build_environment() -> void:
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
 
-	var env := Environment.new()
+	env = Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_energy = 0.34
+	env.ambient_light_color = Color(0.0, 0.0, 0.0)   # 동굴 안에서 하늘 주변광을 줄이면 남는 색 (검정)
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 1.0
 
@@ -154,7 +177,7 @@ func _build_environment() -> void:
 	world_env.environment = env
 	add_child(world_env)
 
-	var sun := DirectionalLight3D.new()
+	sun = DirectionalLight3D.new()
 	sun.name = "Sun"
 	sun.rotation_degrees = Vector3(-38.0, -40.0, 0.0)
 	sun.light_color = Color(1.0, 0.95, 0.85)
@@ -165,6 +188,43 @@ func _build_environment() -> void:
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_split_1 = 0.2
 	add_child(sun)
+	_remember_outside()
+
+
+func _remember_outside() -> void:
+	_outside = {
+		"sky_ambient": env.ambient_light_sky_contribution, "exposure": env.tonemap_exposure,
+		"fog_color": env.fog_light_color, "fog_density": env.fog_density,
+		"fog_sky": env.fog_sky_affect, "vfog": env.volumetric_fog_density,
+		"aerial": env.fog_aerial_perspective,
+	}
+
+
+# ---------------------------------------------------------------- 동굴 안 어둠
+## 카메라가 동굴 안으로 들어갈수록 주변광·그림자 채움빛·노출을 낮추고 어두운 안개를 깐다.
+## 동굴 벽 그림자만으로는 하늘 주변광과 툰 셰이더의 그림자 채움빛이 남아 충분히 어둡지 않다.
+## 입구 구간은 해가 직접 비추는 바닥 + 남은 채움빛으로 조금 밝고, 굽은 통로는 깜깜, 안쪽 방은 등불(점광원)만으로 밝다.
+func _process(delta: float) -> void:
+	if player == null or cave == null:
+		return
+	var target: float = cave.darkness_at(player.camera.global_position)
+	# 눈이 적응하듯 부드럽게 (약 0.4초)
+	_darkness = move_toward(_darkness, target, delta * 2.5) if absf(target - _darkness) < 0.3 \
+			else lerpf(_darkness, target, minf(1.0, delta * 6.0))
+	_apply_darkness(_darkness)
+
+
+func _apply_darkness(t: float) -> void:
+	env.ambient_light_sky_contribution = lerpf(_outside.sky_ambient, CAVE_SKY_AMBIENT, t)
+	RenderingServer.global_shader_parameter_set(&"shadow_fill", 1.0 - t)
+	env.tonemap_exposure = lerpf(_outside.exposure, CAVE_EXPOSURE, t)
+	# 안개: 색은 먼저 어두워지고(밝은 안개가 통로를 뿌옇게 덮지 않게) 짙기는 나중에 짙어짐.
+	# 대기 원근은 하늘빛을 안개색으로 쓰므로 동굴 안에선 끔 (안 끄면 방이 파랗게 밝아짐)
+	env.fog_light_color = (_outside.fog_color as Color).lerp(CAVE_FOG_COLOR, sqrt(t))
+	env.fog_density = lerpf(_outside.fog_density, CAVE_FOG_DENSITY, t * t)
+	env.fog_aerial_perspective = lerpf(_outside.aerial, 0.0, sqrt(t))
+	env.fog_sky_affect = lerpf(_outside.fog_sky, 0.0, t)
+	env.volumetric_fog_density = lerpf(_outside.vfog, 0.0, t)
 
 
 # ---------------------------------------------------------------- 지형 / 풀
@@ -181,6 +241,7 @@ func _build_terrain() -> void:
 	terrain = TERRAIN_SCRIPT.new()
 	terrain.name = "Terrain"
 	terrain.flat_half = arena_half + 4.0
+	terrain.flat_spots.append_array(cave.flat_spots())
 	add_child(terrain)
 	terrain.generate(mat)
 
@@ -199,7 +260,7 @@ func _build_grass() -> void:
 	grass.name = "Grass"
 	add_child(grass)
 	# lawn_half 를 주지 않음: spw 는 낙석 표시 때문에 중앙 풀을 깎았지만 여기선 필드 전체에 풀
-	grass.generate(terrain, mat, grass_density, grass_radius, rng)
+	grass.generate(terrain, mat, grass_density, grass_radius, rng, -1.0, cave.grass_holes())
 
 
 # ---------------------------------------------------------------- 나무 / 바위 / 유적

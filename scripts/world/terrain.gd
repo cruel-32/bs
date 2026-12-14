@@ -4,6 +4,8 @@ extends StaticBody3D
 @export var size := 256          # 한 변 길이(m). 1m 간격 정점
 @export var noise_seed := 1337
 @export var flat_half := 22.0     # 이 사각형 안쪽은 거의 평평하게 (대결 아레나)
+## 높이 0 으로 다질 원들 Vector3(x, z, 반지름). 가장자리 10m 에 걸쳐 원래 지형과 이어짐 (동굴 자리)
+var flat_spots: Array[Vector3] = []
 
 var headless := false             # 서버: 보이는 메시 없이 충돌만
 var n := 0                        # 한 변 정점 수
@@ -21,13 +23,14 @@ func generate(material: Material) -> void:
     # Keep only the latest arena geometry, shared by worlds in this tree.
     var root := get_tree().root
     var cache: Dictionary = root.get_meta("field_terrain", {})
-    if cache.get("size") != size or cache.get("seed") != noise_seed or cache.get("flat_half") != flat_half:
+    if cache.get("size") != size or cache.get("seed") != noise_seed or cache.get("flat_half") != flat_half \
+            or cache.get("flat_spots", []) != flat_spots:
         _generate_heights()
         var shape := HeightMapShape3D.new()
         shape.map_width = n
         shape.map_depth = n
         shape.map_data = heights
-        cache = {"size": size, "seed": noise_seed, "flat_half": flat_half, "heights": heights, "mesh": null, "shape": shape}
+        cache = {"size": size, "seed": noise_seed, "flat_half": flat_half, "flat_spots": flat_spots.duplicate(), "heights": heights, "mesh": null, "shape": shape}
         root.set_meta("field_terrain", cache)
     else:
         heights = cache.heights
@@ -71,6 +74,8 @@ func _height_fn(x: float, z: float) -> float:
     var r0 := maxf(70.0, flat_half * 1.42 + 8.0)
     var ridge := smoothstep(r0, r0 + 56.0, d)
     h += ridge * ridge * 48.0 * (0.75 + 0.35 * _hills.get_noise_2d(x * 2.5, z * 2.5))
+    for spot in flat_spots:
+        h *= smoothstep(spot.z, spot.z + 10.0, Vector2(x - spot.x, z - spot.y).length())
     return h
 
 

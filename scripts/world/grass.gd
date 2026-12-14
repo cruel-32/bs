@@ -10,7 +10,7 @@ const OUTER_MARGIN := 6.0
 const OUTER_KEEP := 0.3
 
 func generate(terrain: Node, material: Material, density: float, radius: float,
-        rng: RandomNumberGenerator, lawn_half: float = -1.0) -> void:
+        rng: RandomNumberGenerator, lawn_half: float = -1.0, holes: Array[Vector3] = []) -> void:
     var mesh := _make_clump_mesh()
     mesh.surface_set_material(0, material)
 
@@ -35,6 +35,8 @@ func generate(terrain: Node, material: Material, density: float, radius: float,
                 var wx := center.x + lx
                 var wz := center.y + lz
                 if Vector2(wx, wz).length() > radius:
+                    continue
+                if _in_hole(wx, wz, holes):
                     continue
                 var outer := maxf(absf(wx), absf(wz)) > maxf(lawn_half, 0.0) + OUTER_MARGIN
                 if outer and rng.randf() > OUTER_KEEP:
@@ -80,6 +82,14 @@ func generate(terrain: Node, material: Material, density: float, radius: float,
             mmi.custom_aabb = AABB(Vector3(-CHUNK * 0.5 - 1.0, min_y - 1.0, -CHUNK * 0.5 - 1.0),
                     Vector3(CHUNK + 2.0, max_y - min_y + 3.0, CHUNK + 2.0))
             add_child(mmi)
+
+
+## holes: Vector3(x, z, 반지름) 원 안엔 풀을 심지 않음 (동굴 자리)
+static func _in_hole(x: float, z: float, holes: Array[Vector3]) -> bool:
+    for h in holes:
+        if Vector2(x - h.x, z - h.y).length() < h.z:
+            return true
+    return false
 
 
 ## 가닥 3개를 120°씩 돌려 묶은 풀 덩어리. UV.y: 뿌리 1 → 끝 0
