@@ -125,6 +125,7 @@ jobs:
       # 업데이트 버튼용: APK 에 든 것과 같은 게임 데이터를 .pck 로 내보내 파일 목록·파일을 만든다
       - name: Android 업데이트 정보 (바뀐 파일만 받기)
         run: |
+          mkdir -p build/android-update
           godot --headless --path . --export-pack "Android" build/android-update/BS.pck 2>&1 | tail -3
           godot --headless --path . -s tools/make_update.gd -- --pck build/android-update/BS.pck \
             --out build/update/android --build ${{ github.run_number }} --full /download/BS-android.apk
