@@ -1,7 +1,7 @@
 extends CharacterBody3D
 ## 플레이어: 3인칭 카메라 + 걷기/달리기/점프
 ## 조작: 방향키·WASD 걷기, 같은 방향을 빠르게 두 번 누르면 달리기, Shift 회피(시선 고정, 누른 방향으로 짧은 대시),
-##       Space 점프, 1~8 감정표현(말풍선 표정), T 대화 손동작 켜고 끄기, 마우스 회전 (클릭하면 마우스 잠금, Esc 로 풀기)
+##       Space 점프, 1~8 감정표현(말풍선 표정), T 대화 손동작 켜고 끄기, O 복장 바꾸기, 마우스 회전 (클릭하면 마우스 잠금, Esc 로 풀기)
 ##       마우스 휠·트랙패드 핀치·터치 두 손가락 = 카메라 줌 (가까울수록 얼굴 높이를 봄)
 ## 겉모습: res://characters/ 에 VRoid 모델(.vrm/.glb)이 있으면 그것을, 없으면 기본 캐릭터(assets/characters/office_girl.glb:
 ##         Meshy 로 만든 모델에 tools/blender/rig_meshy.py 로 뼈·깜빡임을 입힘)를, 그것도 없으면 임시 도형 캐릭터를 쓴다.
@@ -12,6 +12,13 @@ const PlaceholderGirl := preload("res://scripts/character/placeholder_girl.gd")
 const VrmGirl := preload("res://scripts/character/vrm_girl.gd")
 const CHARACTER_DIR := "res://characters/"
 const DEFAULT_CHARACTER := "res://assets/characters/office_girl.glb"
+## 복장 (O 키 / 모바일 '옷' 버튼으로 바꿈). 0번 = 기본 오피스룩. 모두 tools/blender/rig_meshy.py 로 뼈를 입힌 모델
+const OUTFITS := [
+	"res://assets/characters/office_girl.glb",
+	"res://assets/characters/outfit_tank_shorts.glb",
+	"res://assets/characters/outfit_tee_leggings.glb",
+	"res://assets/characters/outfit_crop_leggings.glb",
+]
 
 @export var walk_speed := 2.6
 @export var run_speed := 6.0
@@ -58,6 +65,8 @@ var _dodge_cd := 0.0
 var _dodge_vel := Vector3.ZERO
 var _was_on_floor := true
 var _last_vy := 0.0
+var outfit := 0
+var sim_outfit := false
 var _bubble: Sprite3D
 var _bubble_t := -1.0
 var _zoom_target := 0.0              ## 줌 목표 거리 (0 이면 cam_distance 로 시작)
@@ -251,6 +260,9 @@ func _physics_process(delta: float) -> void:
 	for i in EMOTES.size():
 		if Input.is_action_just_pressed(StringName("emote_%d" % (i + 1))):
 			emote(i)
+	if Input.is_action_just_pressed(&"outfit") or sim_outfit:
+		sim_outfit = false
+		set_outfit((outfit + 1) % OUTFITS.size())
 	if Input.is_action_just_pressed(&"talk") and "talking" in model:
 		model.talking = not model.talking
 
@@ -258,6 +270,23 @@ func _physics_process(delta: float) -> void:
 	model.animate(clampf(speed / walk_speed, 0.0, 1.0), clampf((speed - walk_speed) / (run_speed - walk_speed), 0.0, 1.0),
 			is_on_floor(), velocity.y, delta)
 	RenderingServer.global_shader_parameter_set(&"player_position", global_position)
+
+
+## 복장 바꾸기: 겉모습 모델만 새로 만들고 방향은 그대로 (characters/ 폴더에 VRoid 모델이 있으면 그걸 우선)
+func set_outfit(i: int) -> void:
+	if _find_character_file() != "" or not ResourceLoader.exists(OUTFITS[i]):
+		return
+	var packed = load(OUTFITS[i])
+	if not packed is PackedScene:
+		return
+	var m: Node3D = VrmGirl.new()
+	m.setup(packed.instantiate())
+	m.rotation.y = model.rotation.y
+	model.queue_free()
+	model = m
+	add_child(model)
+	outfit = i
+	print("[player] 복장: ", OUTFITS[i])
 
 
 ## 감정표현 i (0~7): 머리 위 말풍선에 표정 + 몸동작

@@ -31,6 +31,10 @@ TEX_SIZE = 2048
 EYE_L = (-0.031, 1.455)
 EYE_R = (0.033, 1.455)
 EYE_W, EYE_H = 0.040, 0.025
+# 복장마다 다른 설정 (환경변수): STOCKINGS=0 이면 다리를 스타킹색으로 칠하지 않음(맨다리·레깅스),
+# AUTO_EYES=1 이면 눈 위치를 텍스처에서 찾음 (모델마다 얼굴 비율이 조금씩 다름)
+USE_STOCKINGS = os.environ.get("STOCKINGS", "1") != "0"
+AUTO_EYES = os.environ.get("AUTO_EYES", "0") == "1"
 STOCKING_Z = (0.085, 0.87)    # 스타킹 높이 (힐 위 ~ 치마 속). 치마처럼 이미 어두운 곳은 밝기로 걸러 그대로 둠
 
 
@@ -148,7 +152,9 @@ def find_fingers(V, J, s, side):
     for k, name in enumerate(FINGERS):
         C = P[lab == k]
         if len(C) < 6:
-            raise RuntimeError(f"손가락을 못 찾음: {s} {name}")
+            print(f"  손가락을 못 찾아 이 손은 손가락 뼈 없이 둠: {s} {name}")
+            J[s + "nofingers"] = Vector()
+            return
         c = C.mean(0)
         d = np.linalg.svd(C - c)[2][0]               # 손가락 방향 (주성분)
         if d[2] > 0:
@@ -199,7 +205,7 @@ def make_armature(J):
         add(f"J_Bip_{s}_UpperArm", J[s + "uparm"], J[s + "elbow"], f"J_Bip_{s}_Shoulder", True)
         add(f"J_Bip_{s}_LowerArm", J[s + "elbow"], J[s + "wrist"], f"J_Bip_{s}_UpperArm", True)
         add(f"J_Bip_{s}_Hand", J[s + "wrist"], J[s + "hand"], f"J_Bip_{s}_LowerArm", True)
-        for f in FINGERS:
+        for f in ([] if s + "nofingers" in J else FINGERS):
             for i in (1, 2, 3):
                 parent = f"J_Bip_{s}_Hand" if i == 1 else f"J_Bip_{s}_{f}{i - 1}"
                 add(f"J_Bip_{s}_{f}{i}", J[f"{s}{f}{i - 1}"], J[f"{s}{f}{i}"], parent, i > 1)
@@ -296,8 +302,8 @@ def fix_feet(ob, J, force=None):
         if p.z < J[s + "ankle"].z - 0.02:
             ws[f"J_Bip_{s}_LowerLeg"] = 0.0
         tot = sum(ws.values()) or 1.0
-        for g in list(v.groups):
-            ob.vertex_groups[g.group].remove([v.index])
+        for gi in [g.group for g in v.groups]:
+            ob.vertex_groups[gi].remove([v.index])
         for name, w in ws.items():
             if w / tot > 0.01:
                 ob.vertex_groups[name].add([v.index], w / tot, "REPLACE")
@@ -314,6 +320,8 @@ def finger_weights(ob, J):
 
     n_set = 0
     for s, side in (("L", -1), ("R", 1)):
+        if s + "nofingers" in J:
+            continue
         w = J[s + "wrist"]
         hand = f"J_Bip_{s}_Hand"
         for v in ob.data.vertices:
@@ -346,8 +354,8 @@ def finger_weights(ob, J):
                     ws[f"J_Bip_{s}_{f}1"] = 1 - ws[hand]
             if ws.get(hand, 0) >= 0.999:
                 continue
-            for g in list(v.groups):
-                ob.vertex_groups[g.group].remove([v.index])
+            for gi in [g.group for g in v.groups]:
+                ob.vertex_groups[gi].remove([v.index])
             for n, x in ws.items():
                 if x > 0.001:
                     ob.vertex_groups[n].add([v.index], x, "REPLACE")
@@ -471,11 +479,10 @@ def split_legs(ob, J, z_top=0.72):
         if s is None:
             continue
         o = "R" if s == "L" else "L"
-        for g in list(v.groups):
-            n = names[g.group]
+        for gi, w in [(g.group, g.weight) for g in v.groups]:   # 지우는 동안 v.groups 가 바뀌므로 먼저 복사
+            n = names.get(gi, "")
             if f"_{o}_" in n and ("Leg" in n or "Foot" in n or "Toe" in n):
-                w = g.weight
-                ob.vertex_groups[g.group].remove([v.index])
+                ob.vertex_groups[gi].remove([v.index])
                 ob.vertex_groups[n.replace(f"_{o}_", f"_{s}_")].add([v.index], w, "ADD")
                 moved += 1
     print(f"  다리 나누기: 떼어 낸 모서리 {len(cut)}, 막은 구멍 {len(filled)}, 옮긴 가중치 {moved}")
@@ -492,7 +499,8 @@ def tone_texture(ob):
     px = np.array(img.pixels[:], dtype=np.float32).reshape(H, W, 4)
     rgb = np.clip(px[:, :, :3], 0, 1) ** (1 / 2.2)   # 선형 → sRGB
     pil = Image.fromarray((rgb[::-1] * 255).astype(np.uint8))
-    pil = darken_stockings(ob, pil)
+    if USE_STOCKINGS:
+        pil = darken_stockings(ob, pil)
     pil = paint_lips(ob, pil)
     pil = ImageEnhance.Color(pil).enhance(1.15)
     pil = ImageEnhance.Contrast(pil).enhance(1.08)
@@ -652,6 +660,35 @@ def head_island(me):
     return np.isin(lab, list(keep))
 
 
+def detect_eyes(ob, tex):
+    """눈 위치 찾기: 얼굴 앞면(안경알 포함) 1.40~1.51m, 좌우 1~6cm 에서 텍스처가 가장 어두운 곳(눈동자)"""
+    global EYE_L, EYE_R
+    me = ob.data
+    uv = me.uv_layers[0].data
+    H, W = tex.shape[:2]
+    pts = []
+    for p in me.polygons:
+        c = p.center
+        if 1.40 < c.z < 1.51 and 0.008 < abs(c.x) < 0.065 and c.y > 0.0:
+            pts.append(p)
+    ymax = max(p.center.y for p in pts)
+    res = {}
+    for side in (-1, 1):
+        best = []
+        for p in pts:
+            c = p.center
+            if c.x * side <= 0 or c.y < ymax - 0.03:
+                continue
+            u, v = sum((uv[l].uv for l in p.loop_indices), Vector((0, 0))) / p.loop_total
+            col = tex[min(H - 1, int((1 - v) * H)), min(W - 1, int(u * W))][:3].astype(float)
+            best.append((col.mean(), c.x, c.z))
+        best.sort()
+        top = best[:max(4, len(best) // 12)]
+        res[side] = (float(np.mean([b[1] for b in top])), float(np.mean([b[2] for b in top])))
+    EYE_L, EYE_R = res[-1], res[1]
+    print(f"  눈 위치 왼 {EYE_L[0]:.3f},{EYE_L[1]:.3f}  오른 {EYE_R[0]:.3f},{EYE_R[1]:.3f}")
+
+
 def eyelids(ob, tex):
     """눈 위에 피부색 눈꺼풀 조각: 기본은 눈 위쪽에 접혀 숨고, Fcl_EYE_Close 에서 아래로 덮음"""
     me = ob.data
@@ -755,6 +792,8 @@ def main():
     sides = split_legs(ob, J)
     fix_feet(ob, J, sides)
     finger_weights(ob, J)
+    if AUTO_EYES:
+        detect_eyes(ob, tex)
     lids = eyelids(ob, tex)
     lids.parent = arm
     g = lids.vertex_groups.new(name="J_Bip_C_Head")

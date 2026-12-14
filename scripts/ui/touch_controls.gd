@@ -17,6 +17,7 @@ var _cam_id := -1
 var _cam_last := Vector2.ZERO
 var _jump_id := -1
 var _dodge_id := -1
+var _outfit_id := -1
 var _pinch_id := -1          # 오른쪽 두 번째 손가락 (줌)
 var _pinch_dist := 0.0
 var _pinch_other := -1       # 줌 짝 손가락 (_cam_id 또는 조이스틱이던 손가락)
@@ -44,16 +45,26 @@ func _dodge_rect() -> Rect2:
 	return Rect2(jr.position.x - r * 2.0 - 30.0, jr.position.y - r * 1.2, r * 2.0, r * 2.0)
 
 
+## 오른쪽 위 '옷' 버튼 (복장 바꾸기)
+func _outfit_rect() -> Rect2:
+	var s := get_viewport_rect().size
+	return Rect2(s.x - 130.0, 24.0, 106.0, 56.0)
+
+
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var half := get_viewport_rect().size.x * 0.5
 		if event.pressed:
 			_pos[event.index] = event.position
 			_down[event.index] = [Time.get_ticks_msec(), event.position]
-			var on_button := _dodge_rect().grow(16.0).has_point(event.position) or _jump_rect().grow(20.0).has_point(event.position)
+			var on_button := _dodge_rect().grow(16.0).has_point(event.position) or _jump_rect().grow(20.0).has_point(event.position) \
+					or _outfit_rect().grow(10.0).has_point(event.position)
 			var mate := -1 if on_button else _pinch_mate(event.index)
 			if _pinch_id < 0 and mate >= 0:
 				_start_pinch(event.index, mate)
+			elif _outfit_rect().grow(10.0).has_point(event.position):
+				_outfit_id = event.index
+				player.sim_outfit = true
 			elif _dodge_rect().grow(16.0).has_point(event.position):
 				_dodge_id = event.index
 				player.sim_dodge = true
@@ -92,6 +103,8 @@ func _input(event: InputEvent) -> void:
 				_jump_id = -1
 			elif event.index == _dodge_id:
 				_dodge_id = -1
+			elif event.index == _outfit_id:
+				_outfit_id = -1
 		queue_redraw()
 	elif event is InputEventScreenDrag:
 		_pos[event.index] = event.position
@@ -122,7 +135,7 @@ func _pinch_mate(index: int) -> int:
 	var now := Time.get_ticks_msec()
 	var mate := -1
 	for i in _down.keys():
-		if i == index or i == _jump_id or i == _dodge_id:
+		if i == index or i == _jump_id or i == _dodge_id or i == _outfit_id:
 			continue
 		var d: Array = _down[i]
 		if now - int(d[0]) > PINCH_WINDOW_MS or _pos[i].distance_to(d[1]) > PINCH_STILL:
@@ -149,6 +162,10 @@ func _draw() -> void:
 	draw_arc(jr.get_center(), jr.size.x * 0.5, 0, TAU, 48, Color(1, 1, 1, 0.7), 3.0)
 	var f := get_theme_default_font()
 	draw_string(f, jr.get_center() + Vector2(-38, 10), "점프", HORIZONTAL_ALIGNMENT_CENTER, 76, 28, Color(1, 1, 1, 0.9))
+	var orr := _outfit_rect()
+	draw_rect(orr, Color(1, 1, 1, 0.22 if _outfit_id < 0 else 0.5))
+	draw_rect(orr, Color(1, 1, 1, 0.7), false, 2.0)
+	draw_string(f, orr.get_center() + Vector2(-40, 9), "옷", HORIZONTAL_ALIGNMENT_CENTER, 80, 26, Color(1, 1, 1, 0.9))
 	var dr := _dodge_rect()
 	draw_circle(dr.get_center(), dr.size.x * 0.5, Color(1, 1, 1, 0.24 if _dodge_id < 0 else 0.5))
 	draw_arc(dr.get_center(), dr.size.x * 0.5, 0, TAU, 40, Color(1, 1, 1, 0.7), 3.0)
