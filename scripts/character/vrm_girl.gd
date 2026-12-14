@@ -13,6 +13,7 @@ const TOON_TEX := preload("res://shaders/toon_tex.gdshader")
 const STOCKING := preload("res://shaders/stocking.gdshader")
 const TOON_CHAR := preload("res://shaders/toon_char.gdshader")   # 텍스처 캐릭터용 3단 셀 명암
 const OUTLINE_COLOR := Color(0.36, 0.22, 0.22)
+const MotionClips := preload("res://scripts/character/motion_clips.gd")
 
 ## 이 뼈들만 움직인다 (VRM 휴머노이드 이름 → VRoid 기본 뼈 이름)
 const BONES := {
@@ -24,6 +25,7 @@ const BONES := {
 	"leftShoulder": "J_Bip_L_Shoulder", "rightShoulder": "J_Bip_R_Shoulder",
 	"leftFoot": "J_Bip_L_Foot", "rightFoot": "J_Bip_R_Foot",
 	"neck": "J_Bip_C_Neck", "upperChest": "J_Bip_C_UpperChest",
+	"leftHand": "J_Bip_L_Hand", "rightHand": "J_Bip_R_Hand",
 }
 ## 손가락 (VRoid 이름 J_Bip_L_Index1 …). 없는 모델이면 그냥 건너뜀
 const FINGERS := ["Thumb", "Index", "Middle", "Ring", "Little"]
@@ -47,6 +49,20 @@ var _blink_shapes: Array = []   # [MeshInstance3D, 블렌드셰이프 번호]
 var _blink_in := 2.0
 var _blink_t := -1.0
 var springs: SpringBoneSimulator3D
+## 동작 클립 재생 상태: [{name, t, strength}] (위에 있을수록 나중에 덮음)
+var _clips: Array = []
+var talking := false            ## 켜 두면 대화 손동작 반복
+var extra_clips := {}           ## 개발용: 코드 밖에서 넣는 임시 클립 (motion_clips.gd 와 같은 형식)
+var _idle_time := 0.0
+var _fidget_in := 9.0
+var _prev_speed := 0.0
+var _prev_yaw := 0.0
+var _accel_lean := 0.0
+var _turn_lean := 0.0
+var _weight := 0.0              ## 대기 중 체중 싣는 쪽 (-1 오른발 ~ 1 왼발)
+var _weight_target := 1.0
+var _weight_in := 5.0
+var _air_t := 0.0
 
 
 func setup(scene_root: Node) -> void:
@@ -246,24 +262,6 @@ func _rot(key: String, rm: Basis) -> void:
 	skel.set_bone_pose_rotation(i, (rest * (g.inverse() * rm * g)).get_rotation_quaternion())
 
 
-## 손가락 굽히기: 손등이 바깥, 손바닥이 몸 쪽인 차렷 자세 기준. 네 손가락은 앞뒤 축(Z),
-## 엄지는 좌우 축(X)으로 돌려 손바닥 쪽으로 감는다. f = 모델 앞 방향 부호
-func _curl_fingers(grip: float, f: float) -> void:
-	for side in ["L", "R"]:
-		var sgn := 1.0 if side == "L" else -1.0
-		for fname in FINGERS:
-			var angs: Array = CURL[fname]
-			for n in [1, 2, 3]:
-				var key := "%s_%s%d" % [side, fname, n]
-				if not _idx.has(key):
-					continue
-				var a: float = angs[n - 1] * grip
-				if fname == "Thumb":
-					_rot(key, Basis(Vector3.RIGHT, -a * f) * Basis(Vector3.BACK, a * 0.6 * sgn * f))
-				else:
-					_rot(key, Basis(Vector3.BACK, a * sgn * f))
-
-
 func _ease(key: String, target: float, rate: float, delta: float) -> float:
 	var v: float = _pose.get(key, target)
 	v = lerpf(v, target, 1.0 - exp(-rate * delta))
@@ -283,74 +281,315 @@ func _arm_down(upper: String, lower: String, side: float, inward := 0.0) -> Basi
 	return Basis(Quaternion(dir, want))
 
 
+## 동작 클립 재생 (motion_clips.gd 의 이름). strength 는 섞는 세기(착지 충격 등)
+func play_action(name_: String, strength := 1.0) -> void:
+	if not _clip_def(name_):
+		return
+	for c in _clips:
+		if c.name == name_:
+			c.t = 0.0
+			c.strength = strength
+			return
+	_clips.append({"name": name_, "t": 0.0, "strength": strength})
+
+
+func stop_action(name_: String) -> void:
+	for c in _clips:
+		if c.name == name_ and not c.has("stopping"):
+			c.stopping = true
+			var clip: Dictionary = _clip_def(name_)
+			c.t = maxf(c.t, float(clip.len) - float(clip.get("fade", 0.2)))
+
+
+func is_playing(name_: String) -> bool:
+	for c in _clips:
+		if c.name == name_:
+			return true
+	return false
+
+
+func _clip_def(name_: String) -> Dictionary:
+	if extra_clips.has(name_):
+		return extra_clips[name_]
+	return MotionClips.CLIPS.get(name_, {})
+
+
+## 회피: dir = 모델 기준 방향 (x 오른쪽, y 앞)
+func dodge(dir: Vector2) -> void:
+	for n in ["dodge_front", "dodge_back", "dodge_left", "dodge_right"]:
+		_clips = _clips.filter(func(c): return c.name != n)
+	var name_ := "dodge_front"
+	if absf(dir.x) > absf(dir.y):
+		name_ = "dodge_right" if dir.x > 0.0 else "dodge_left"
+	elif dir.y < 0.0:
+		name_ = "dodge_back"
+	play_action(name_)
+
+
+func jump_start() -> void:
+	play_action("jump_squat")
+
+
+func land(impact: float) -> void:
+	play_action("land", clampf(impact, 0.25, 1.0))
+
+
+## 키프레임 한 채널 값 (smoothstep 보간). 채널이 적힌 키가 없으면 null
+func _sample_channel(keys: Array, ch: String, t: float):
+	var prev = null
+	for k in keys:
+		var d: Dictionary = k[1]
+		if not d.has(ch):
+			continue
+		if float(k[0]) >= t:
+			if prev == null:
+				return d[ch]
+			var t0: float = prev[0]
+			var u := clampf((t - t0) / maxf(float(k[0]) - t0, 0.0001), 0.0, 1.0)
+			u = u * u * (3.0 - 2.0 * u)
+			return lerpf(prev[1], d[ch], u)
+		prev = [float(k[0]), d[ch]]
+	return null if prev == null else prev[1]
+
+
+## 클립들을 기본 자세 P 위에 덮는다
+func _apply_clips(P: Dictionary, delta: float, moving: bool) -> void:
+	var keep: Array = []
+	for c in _clips:
+		var clip: Dictionary = _clip_def(c.name)
+		var L: float = clip.len
+		var loop: bool = clip.get("loop", false)
+		if moving and clip.get("cancel_on_move", true) and not c.has("stopping"):
+			c.stopping = true
+			c.t = maxf(c.t, L - float(clip.get("fade", 0.2)))
+		c.t += delta
+		if c.t >= L:
+			if loop and not c.has("stopping"):
+				c.t = fmod(c.t, L)
+			else:
+				continue
+		keep.append(c)
+		var fade: float = clip.get("fade", 0.2)
+		var w := 1.0
+		if not loop or c.has("stopping"):
+			w = minf(clampf(c.t / fade, 0.0, 1.0), clampf((L - c.t) / fade, 0.0, 1.0))
+		else:
+			w = clampf(c.t / fade, 0.0, 1.0) if not c.has("looped") else 1.0
+			if c.t + delta >= L:
+				c.looped = true
+		w = w * w * (3.0 - 2.0 * w) * float(c.strength)
+		var chans := {}
+		for k in clip["keys"]:
+			for ch in k[1]:
+				chans[ch] = true
+		for ch in chans:
+			var v = _sample_channel(clip["keys"], ch, c.t)
+			if v != null:
+				P[ch] = lerpf(float(P.get(ch, 0.0)), float(v), w)
+	_clips = keep
+
+
+## 몸 전체 동작 계산 → 뼈에 적용.
+## move01 걷기 속도 비율, run01 달리기 비율, vy 세로 속도
 func animate(move01: float, run01: float, on_floor: bool, vy: float, delta: float) -> void:
-	if skel == null:
+	if skel == null or delta <= 0.0:
 		return
 	_t += delta
 	_update_blink(delta)
-	var freq := lerpf(1.75, 2.7, run01)
-	_phase = fmod(_phase + delta * TAU * freq * maxf(move01, 0.0001), TAU)
-	var amp := move01 * (0.42 + run01 * 0.48)
+	var moving := move01 > 0.08
+	var idle := 1.0 - clampf(move01 * 1.5, 0.0, 1.0)
+
+	# --- 가속·회전에 따른 몸 기울기 (관성)
+	var speed := move01 + run01 * 1.3
+	var acc := (speed - _prev_speed) / delta
+	_prev_speed = speed
+	_accel_lean = lerpf(_accel_lean, clampf(acc * 0.05, -0.25, 0.3), 1.0 - exp(-6.0 * delta))
+	var yaw := global_rotation.y
+	var yaw_rate := wrapf(yaw - _prev_yaw, -PI, PI) / delta
+	_prev_yaw = yaw
+	_turn_lean = lerpf(_turn_lean, clampf(yaw_rate * 0.05 * speed, -0.22, 0.22), 1.0 - exp(-8.0 * delta))
+
+	# --- 걸음 주기: 실제 속도에 맞춰 진행 (발 미끄러짐 줄이기)
+	var freq := lerpf(1.7, 2.75, run01) * clampf(0.55 + move01 * 0.45, 0.0, 1.0)
+	if moving:
+		_phase = fmod(_phase + delta * TAU * freq, TAU)
+	var amp := move01 * (0.38 + run01 * 0.62)
 	var s := sin(_phase)
 	var c := cos(_phase)
-	# 앞으로 차는 회전 = 스켈레톤 X축 기준, 앞 방향 부호에 맞춤
-	var f := -_fwd
-	var idle := 1.0 - move01
-	var breath := sin(_t * 2.2)
+	var s2 := sin(_phase * 2.0)
+	var breath := sin(_t * 2.1)
 
-	var ll := s * amp
-	var lr := -s * amp
-	var kl := -amp * 1.35 * maxf(0.0, sin(_phase + 1.9)) - 0.06 * move01
-	var kr := -amp * 1.35 * maxf(0.0, sin(_phase + PI + 1.9)) - 0.06 * move01
-	# 발목: 힐이라 발끝이 땅을 향하게, 차고 나갈 때 살짝 더 폄
-	var fl := 0.25 * amp * maxf(0.0, -sin(_phase + 0.6))
-	var fr := 0.25 * amp * maxf(0.0, sin(_phase + 0.6))
-	var al := -s * amp * (0.55 + run01 * 0.4)
-	var ar := s * amp * (0.55 + run01 * 0.4)
-	var el := 0.12 + 0.08 * move01 + run01 * 1.0
-	var lean := -0.03 * move01 - 0.15 * run01
-	var bob := absf(c) * 0.025 * amp
-	var sway := s * 0.05 * move01 * (1.0 - run01 * 0.6)     # 걸을 때 골반 좌우 기울기 (힐 걸음)
-	var twist := s * 0.10 * amp                              # 어깨는 골반과 반대로 비틈
-	var arm_in := 0.05 * idle                                 # 서 있을 땐 팔을 몸 쪽으로
+	var P := {}
+	# ---------------- 걷기·달리기
+	# 다리: 앞뒤 흔들기 + 무릎은 뒤로 찰 때 굽힘 + 디딜 때 살짝 굽혀 충격 흡수
+	var swing_l := maxf(0.0, sin(_phase + 1.75))
+	var swing_r := maxf(0.0, sin(_phase + PI + 1.75))
+	P["lul_x"] = s * amp + run01 * 0.12 * swing_l
+	P["rul_x"] = -s * amp + run01 * 0.12 * swing_r
+	P["lll_x"] = amp * (1.25 + run01 * 0.9) * swing_l + 0.08 * move01 + 0.12 * run01
+	P["rll_x"] = amp * (1.25 + run01 * 0.9) * swing_r + 0.08 * move01 + 0.12 * run01
+	# 걸을 땐 모델처럼 다리를 몸 중심선 쪽으로 (힐 걸음), 달릴 땐 덜
+	P["lul_z"] = -0.035 * move01 * (1.0 - run01)
+	P["rul_z"] = -0.035 * move01 * (1.0 - run01)
+	# 발목: 앞으로 내딛을 땐 발끝 들고(뒤꿈치 착지), 차고 나갈 땐 발끝 내림
+	P["lft_x"] = amp * (0.35 * maxf(0.0, s) - 0.55 * maxf(0.0, -sin(_phase + 0.5))) * (1.0 - run01 * 0.3)
+	P["rft_x"] = amp * (0.35 * maxf(0.0, -s) - 0.55 * maxf(0.0, sin(_phase + 0.5))) * (1.0 - run01 * 0.3)
+	# 팔: 반대 다리와 함께, 달리면 팔꿈치 굽혀 힘차게
+	var arm_amp := amp * (0.6 + run01 * 0.3)
+	P["lua_x"] = -s * arm_amp + 0.05 * idle + run01 * 0.1
+	P["rua_x"] = s * arm_amp + 0.05 * idle + run01 * 0.1
+	P["lua_z"] = 0.06 * run01 - 0.04 * idle
+	P["rua_z"] = 0.06 * run01 - 0.04 * idle
+	P["lla_x"] = 0.15 + 0.15 * move01 + run01 * (1.05 + 0.3 * maxf(0.0, -s)) + 0.15 * maxf(0.0, -s) * move01
+	P["rla_x"] = 0.15 + 0.15 * move01 + run01 * (1.05 + 0.3 * maxf(0.0, s)) + 0.15 * maxf(0.0, s) * move01
+	P["lua_y"] = 0.35 * run01 + 0.15 * move01
+	P["rua_y"] = 0.35 * run01 + 0.15 * move01
+	P["lla_y"] = 0.25 * idle
+	P["rla_y"] = 0.25 * idle
+	P["lgrip"] = lerpf(0.2, 0.9, run01)
+	P["rgrip"] = lerpf(0.2, 0.9, run01)
+	# 몸통: 앞으로 기울기 + 가속 관성 + 좌우 골반 흔들림·비틀림
+	var sway := s * 0.06 * move01 * (1.0 - run01 * 0.6)
+	var twist := s * (0.1 + run01 * 0.1) * amp
+	P["hips_z"] = -sway + _turn_lean * 0.4
+	P["hips_y"] = -twist * 0.6
+	P["hips_x"] = 0.04 * run01
+	P["spine_x"] = 0.04 * move01 + 0.2 * run01 + _accel_lean
+	P["spine_y"] = twist
+	P["spine_z"] = sway * 0.6 + _turn_lean
+	P["chest_x"] = 0.02 * run01 + breath * 0.012 * idle
+	P["chest_y"] = twist * 0.4
+	P["head_x"] = -(0.04 * move01 + 0.18 * run01 + _accel_lean) * 0.7 + 0.03 * idle
+	P["head_y"] = -twist * 0.7
+	P["head_z"] = -_turn_lean * 0.6
+	# 위아래 출렁임: 한 걸음에 두 번, 달리면 크게(공중에 뜨는 순간)
+	P["hips_h"] = (0.5 - 0.5 * cos(_phase * 2.0)) * 0.035 * run01 + breath * 0.002 * idle
+	P["lsh"] = 0.0
+	P["rsh"] = 0.0
+
+	# ---------------- 대기: 숨쉬기, 체중 옮기기(짝다리), 가끔 버릇 동작
+	if idle > 0.0:
+		_idle_time += delta
+		_weight_in -= delta
+		if _weight_in <= 0.0:
+			_weight_target = -_weight_target if randf() < 0.75 else 0.0
+			_weight_in = randf_range(4.0, 8.0)
+		_weight = lerpf(_weight, _weight_target, 1.0 - exp(-1.6 * delta))
+		var wl := maxf(0.0, _weight)     # 왼발에 체중 → 오른 무릎 풀림
+		var wr := maxf(0.0, -_weight)
+		P["hips_z"] += (-0.05 * wl + 0.05 * wr) * idle
+		P["hips_y"] += (0.03 * wl - 0.03 * wr) * idle
+		P["spine_z"] += (0.06 * wl - 0.06 * wr) * idle
+		P["head_z"] += (-0.03 * wl + 0.03 * wr + sin(_t * 0.6) * 0.025) * idle
+		P["head_y"] += sin(_t * 0.37) * 0.06 * idle
+		P["rll_x"] += 0.2 * wl * idle
+		P["rul_x"] += 0.08 * wl * idle
+		P["rft_x"] += -0.1 * wl * idle
+		P["lll_x"] += 0.2 * wr * idle
+		P["lul_x"] += 0.08 * wr * idle
+		P["lft_x"] += -0.1 * wr * idle
+		P["hips_h"] += -0.008 * absf(_weight) * idle
+		P["lsh"] += breath * 0.015 * idle
+		P["rsh"] += breath * 0.015 * idle
+		_fidget_in -= delta
+		if _fidget_in <= 0.0 and idle > 0.95 and on_floor and _clips.is_empty() and not talking:
+			play_action("glasses" if randf() < 0.5 else "hair")
+			_fidget_in = randf_range(9.0, 16.0)
+	else:
+		_idle_time = 0.0
+		_fidget_in = maxf(_fidget_in, 4.0)
+
+	# ---------------- 공중: 오를 땐 한쪽 무릎 당기고 팔 벌림, 떨어질 땐 다리 뻗어 착지 준비
 	if not on_floor:
-		ll = 0.55; kl = -0.9; lr = -0.15; kr = -0.35
-		al = -0.3; ar = -0.3; el = 0.5; fl = 0.3; fr = 0.2
-		lean = 0.05 if vy > 0.0 else -0.05
-		bob = 0.0; sway = 0.0; twist = 0.0
-	var r := 14.0
-	ll = _ease("ll", ll, r, delta); lr = _ease("lr", lr, r, delta)
-	kl = _ease("kl", kl, r, delta); kr = _ease("kr", kr, r, delta)
-	fl = _ease("fl", fl, r, delta); fr = _ease("fr", fr, r, delta)
-	al = _ease("al", al, r, delta); ar = _ease("ar", ar, r, delta)
-	el = _ease("el", el, r, delta)
-	lean = _ease("lean", lean, 8.0, delta)
-	bob = _ease("bob", bob, 20.0, delta)
-	sway = _ease("sway", sway, 12.0, delta)
-	twist = _ease("twist", twist, 12.0, delta)
-	arm_in = _ease("arm_in", arm_in, 4.0, delta)
+		_air_t += delta
+		var up := clampf(vy / 5.0, -1.0, 1.0)
+		var rise := maxf(0.0, up)
+		var fall := maxf(0.0, -up)
+		P["lul_x"] = 0.75 * rise + 0.35 * fall + 0.15
+		P["lll_x"] = 1.3 * rise + 0.35 * fall + 0.2
+		P["rul_x"] = -0.25 * rise + 0.1 * fall
+		P["rll_x"] = 0.55 * rise + 0.25 * fall + 0.1
+		P["lft_x"] = -0.3 * rise
+		P["rft_x"] = -0.5 * rise - 0.2 * fall
+		P["lua_z"] = 0.22 + 0.25 * fall
+		P["rua_z"] = 0.22 + 0.25 * fall
+		P["lua_x"] = -0.35 * rise + 0.25 * fall
+		P["rua_x"] = 0.5 * rise + 0.2 * fall
+		P["lla_x"] = 0.6
+		P["rla_x"] = 0.9 * rise + 0.4
+		P["spine_x"] = -0.12 * rise + 0.12 * fall
+		P["head_x"] = -0.1 * rise + 0.05 * fall
+		P["hips_h"] = 0.0
+		P["hips_z"] = 0.0
+		P["spine_z"] = 0.0
+	else:
+		_air_t = 0.0
 
-	_rot("leftUpperLeg", Basis(Vector3.RIGHT, ll * f) * Basis(Vector3.BACK, -sway * f))
-	_rot("rightUpperLeg", Basis(Vector3.RIGHT, lr * f) * Basis(Vector3.BACK, -sway * f))
-	_rot("leftLowerLeg", Basis(Vector3.RIGHT, kl * f))
-	_rot("rightLowerLeg", Basis(Vector3.RIGHT, kr * f))
-	# 손가락: 서 있거나 걸을 땐 살짝 구부린 편한 손, 달릴수록 주먹
-	var g_target := grip_override if grip_override >= 0.0 else lerpf(0.18, 0.9, run01)
-	_pose["grip"] = g_target if not _pose.has("grip") else _pose["grip"]
-	var grip := _ease("grip", g_target, 10.0, delta)
-	_curl_fingers(grip, f)
-	_rot("leftFoot", Basis(Vector3.RIGHT, fl * f))
-	_rot("rightFoot", Basis(Vector3.RIGHT, fr * f))
-	var down_l := _arm_down("leftUpperArm", "leftLowerArm", 1.0, arm_in)
-	var down_r := _arm_down("rightUpperArm", "rightLowerArm", 1.0, arm_in)
-	_rot("leftUpperArm", Basis(Vector3.RIGHT, al * f) * down_l)
-	_rot("rightUpperArm", Basis(Vector3.RIGHT, ar * f) * down_r)
-	_rot("leftLowerArm", Basis(Vector3.RIGHT, el * f))
-	_rot("rightLowerArm", Basis(Vector3.RIGHT, el * f))
-	_rot("spine", Basis(Vector3.RIGHT, lean * f) * Basis(Vector3.UP, twist) * Basis(Vector3.BACK, sway * 0.6 * f))
-	_rot("upperChest", Basis(Vector3.RIGHT, breath * 0.012 * idle * f))
-	_rot("head", Basis(Vector3.RIGHT, -lean * 0.6 * f) * Basis(Vector3.UP, -twist * 0.6)
-			* Basis(Vector3.BACK, sin(_t * 0.7) * 0.03 * idle))
+	# ---------------- 클립(대기 버릇·대화·감정·회피·점프 준비·착지)
+	if talking and not is_playing("talk"):
+		play_action("talk")
+	elif not talking and is_playing("talk"):
+		stop_action("talk")
+	_apply_clips(P, delta, moving or not on_floor)
+	if grip_override >= 0.0:
+		P["lgrip"] = grip_override
+		P["rgrip"] = grip_override
+
+	# ---------------- 부드럽게 따라가기 (채널마다 감쇠)
+	var rate := 22.0 if on_floor else 12.0
+	for k in P:
+		P[k] = _ease(k, P[k], rate, delta)
+	# 바닥에 있으면 무릎·허벅지 굽힌 만큼 골반을 내려 발이 땅에 붙게 (더 펴진 다리 = 디딘 다리 기준)
+	var drop := 0.0
+	if on_floor or _air_t < 0.05:
+		var dl := _leg_drop(float(P.get("lul_x", 0.0)), float(P.get("lll_x", 0.0)))
+		var dr := _leg_drop(float(P.get("rul_x", 0.0)), float(P.get("rll_x", 0.0)))
+		drop = minf(dl, dr)
+	P["hips_h"] = float(P.get("hips_h", 0.0)) - drop
+	_apply_pose(P)
+
+
+## 다리를 굽혔을 때 엉덩이~발 높이가 줄어드는 양 (허벅지 0.33m, 종아리 0.41m 근사)
+func _leg_drop(ul: float, ll: float) -> float:
+	return 0.33 * (1.0 - cos(ul)) + 0.41 * (1.0 - cos(ul - ll))
+
+
+func _apply_pose(P: Dictionary) -> void:
+	var f := -_fwd
+	var g := func(k: String) -> float: return float(P.get(k, 0.0))
 	if _idx.has("hips"):
-		_rot("hips", Basis(Vector3.BACK, -sway * f) * Basis(Vector3.UP, -twist * 0.5))
-		skel.set_bone_pose_position(_idx.hips, _hips_rest_pos + Vector3.UP * (bob + breath * 0.002 * idle))
+		_rot("hips", Basis(Vector3.UP, g.call("hips_y")) * Basis(Vector3.BACK, g.call("hips_z") * f) * Basis(Vector3.RIGHT, -g.call("hips_x") * f))
+		skel.set_bone_pose_position(_idx.hips, _hips_rest_pos + Vector3.UP * g.call("hips_h"))
+	_rot("spine", Basis(Vector3.RIGHT, -g.call("spine_x") * f) * Basis(Vector3.UP, g.call("spine_y")) * Basis(Vector3.BACK, g.call("spine_z") * f))
+	_rot("upperChest", Basis(Vector3.RIGHT, -g.call("chest_x") * f) * Basis(Vector3.UP, g.call("chest_y")) * Basis(Vector3.BACK, g.call("chest_z") * f))
+	_rot("neck", Basis(Vector3.RIGHT, -g.call("neck_x") * f))
+	_rot("head", Basis(Vector3.UP, g.call("head_y")) * Basis(Vector3.RIGHT, -g.call("head_x") * f) * Basis(Vector3.BACK, g.call("head_z") * f))
+	for side in ["l", "r"]:
+		var m := 1.0 if side == "l" else -1.0
+		var full := "left" if side == "l" else "right"
+		var down := _arm_down(full + "UpperArm", full + "LowerArm", 1.0, 0.0)
+		_rot(full + "Shoulder", Basis(Vector3.BACK, -g.call(side + "sh") * m * f))
+		_rot(full + "UpperArm", Basis(Vector3.RIGHT, g.call(side + "ua_x") * f) * Basis(Vector3.BACK, -g.call(side + "ua_z") * m * f)
+				* down * Basis(Vector3.UP, -g.call(side + "ua_y") * m))
+		_rot(full + "LowerArm", Basis(Vector3.RIGHT, g.call(side + "la_x") * f) * Basis(Vector3.BACK, -g.call(side + "la_z") * m * f)
+				* Basis(Vector3.UP, g.call(side + "la_y") * m))
+		_rot(full + "Hand", Basis(Vector3.BACK, g.call(side + "hd_x") * m * f) * Basis(Vector3.RIGHT, g.call(side + "hd_z") * f))
+		_rot(full + "UpperLeg", Basis(Vector3.RIGHT, g.call(side + "ul_x") * f) * Basis(Vector3.BACK, -g.call(side + "ul_z") * m * f))
+		_rot(full + "LowerLeg", Basis(Vector3.RIGHT, -g.call(side + "ll_x") * f))
+		_rot(full + "Foot", Basis(Vector3.RIGHT, g.call(side + "ft_x") * f))
+		_curl_side(side.to_upper(), clampf(g.call(side + "grip"), 0.0, 1.0), f)
+
+
+func _curl_side(side: String, grip: float, f: float) -> void:
+	var sgn := 1.0 if side == "L" else -1.0
+	for fname in FINGERS:
+		var angs: Array = CURL[fname]
+		for n in [1, 2, 3]:
+			var key := "%s_%s%d" % [side, fname, n]
+			if not _idx.has(key):
+				continue
+			var a: float = angs[n - 1] * grip
+			if fname == "Thumb":
+				_rot(key, Basis(Vector3.RIGHT, -a * f) * Basis(Vector3.BACK, a * 0.6 * sgn * f))
+			else:
+				_rot(key, Basis(Vector3.BACK, a * sgn * f))

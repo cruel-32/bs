@@ -1,6 +1,7 @@
 extends CharacterBody3D
 ## 플레이어: 3인칭 카메라 + 걷기/달리기/점프
-## 조작: WASD 이동, Shift 달리기, Space 점프, 마우스 회전 (클릭하면 마우스 잠금, Esc 로 풀기)
+## 조작: 방향키·WASD 걷기, 같은 방향을 빠르게 두 번 누르면 달리기, Shift 회피(시선 고정, 누른 방향으로 짧은 대시),
+##       Space 점프, 1~8 감정표현(말풍선 표정), T 대화 손동작 켜고 끄기, 마우스 회전 (클릭하면 마우스 잠금, Esc 로 풀기)
 ##       마우스 휠·트랙패드 핀치·터치 두 손가락 = 카메라 줌 (가까울수록 얼굴 높이를 봄)
 ## 겉모습: res://characters/ 에 VRoid 모델(.vrm/.glb)이 있으면 그것을, 없으면 기본 캐릭터(assets/characters/office_girl.glb:
 ##         Meshy 로 만든 모델에 tools/blender/rig_meshy.py 로 뼈·깜빡임을 입힘)를, 그것도 없으면 임시 도형 캐릭터를 쓴다.
@@ -27,6 +28,16 @@ const DEFAULT_CHARACTER := "res://assets/characters/office_girl.glb"
 
 const COYOTE := 0.1
 const JUMP_BUFFER := 0.12
+const DOUBLE_TAP := 0.3          ## 같은 방향을 이 시간 안에 두 번 누르면 달리기
+const JUMP_SQUAT := 0.08         ## 점프 전 웅크리는 시간
+const DODGE_TIME := 0.3
+const DODGE_SPEED := 9.0
+const DODGE_COOLDOWN := 0.5
+const MOVE_ACTIONS := [&"move_forward", &"move_back", &"move_left", &"move_right"]
+## 감정표현: 키 번호 → [말풍선 표정 그림, 몸동작 클립]
+const EMOTES := [["laugh", "joy"], ["smile", "wave"], ["angry", "angry"], ["sad", "sad"],
+	["rage", "angry"], ["panic", "panic"], ["surprise", "surprise"], ["touched", "touched"]]
+const EMOTE_DIR := "res://assets/ui/emotes/"
 
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity", 9.8)
 var model: Node3D                 ## 겉모습 (animate(속도 비율, 달리기 비율, 바닥 여부, 세로 속도, delta) 를 가짐)
@@ -38,6 +49,17 @@ var camera: Camera3D
 var sim_move := Vector2.ZERO
 var sim_run := false
 var sim_jump := false
+var sim_dodge := false
+var _run_latched := false
+var _last_tap := {}
+var _jump_delay := -1.0
+var _dodge_t := 0.0
+var _dodge_cd := 0.0
+var _dodge_vel := Vector3.ZERO
+var _was_on_floor := true
+var _last_vy := 0.0
+var _bubble: Sprite3D
+var _bubble_t := -1.0
 var _zoom_target := 0.0              ## 줌 목표 거리 (0 이면 cam_distance 로 시작)
 var _coyote := 0.0
 var _jump_buf := 0.0
@@ -120,6 +142,14 @@ func _find_character_file() -> String:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	# 같은 방향 두 번 누르기 → 달리기 (입력 이벤트 시각으로 판정)
+	if event is InputEventKey and event.pressed and not event.echo:
+		for act in MOVE_ACTIONS:
+			if event.is_action(act):
+				var now := Time.get_ticks_msec() / 1000.0
+				if now - float(_last_tap.get(act, -10.0)) < DOUBLE_TAP:
+					_run_latched = true
+				_last_tap[act] = now
 	if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		zoom_camera(0.88 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 0.88)
 	elif event is InputEventMagnifyGesture:
@@ -154,39 +184,130 @@ func _physics_process(delta: float) -> void:
 		_coyote -= delta
 		velocity.y -= gravity * delta
 
+	# 착지: 떨어지던 속도에 비례해 무릎을 굽힘
+	if on_floor and not _was_on_floor and _last_vy < -2.0 and model.has_method("land"):
+		model.land(-_last_vy / 9.0)
+	_was_on_floor = on_floor
+	_last_vy = velocity.y
+
+	# 점프: 누르면 잠깐 웅크렸다가 뛰어오름
 	_jump_buf = JUMP_BUFFER if (Input.is_action_just_pressed(&"jump") or sim_jump) else _jump_buf - delta
 	sim_jump = false
-	if _jump_buf > 0.0 and _coyote > 0.0:
-		velocity.y = jump_velocity
+	if _jump_buf > 0.0 and _coyote > 0.0 and _jump_delay < 0.0 and _dodge_t <= 0.0:
+		_jump_delay = JUMP_SQUAT
 		_jump_buf = 0.0
-		_coyote = 0.0
+		if model.has_method("jump_start"):
+			model.jump_start()
+	if _jump_delay >= 0.0:
+		_jump_delay -= delta
+		if _jump_delay < 0.0:
+			velocity.y = jump_velocity
+			_coyote = 0.0
 
-	# 카메라가 보는 방향 기준 이동
+	# 이동 입력 (카메라가 보는 방향 기준). 같은 방향 두 번 → 달리기
 	var input := Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back")
 	if sim_move != Vector2.ZERO:
 		input = sim_move
+	if input == Vector2.ZERO:
+		_run_latched = false
 	var basis_y := Basis(Vector3.UP, cam_yaw.rotation.y)
 	var dir := basis_y * Vector3(input.x, 0.0, input.y)
-	var running := Input.is_action_pressed(&"run") or sim_run
-	var target := dir * (run_speed if running else walk_speed)
-	var a := accel if on_floor else air_accel
-	var hv := Vector2(velocity.x, velocity.z).move_toward(Vector2(target.x, target.z), a * delta * maxf(run_speed, 1.0))
+	var running := _run_latched or sim_run
+
+	# 회피: 시선은 그대로, 누른 방향(없으면 뒤)으로 짧은 대시
+	_dodge_cd -= delta
+	if (Input.is_action_just_pressed(&"dodge") or sim_dodge) and on_floor and _dodge_cd <= 0.0 and _jump_delay < 0.0:
+		var face := model.rotation.y
+		var fwd := Vector3(-sin(face), 0.0, -cos(face))
+		var right := Vector3(cos(face), 0.0, -sin(face))
+		var d := dir.normalized() if dir.length() > 0.1 else -fwd
+		_dodge_vel = d * DODGE_SPEED
+		_dodge_t = DODGE_TIME
+		_dodge_cd = DODGE_COOLDOWN
+		if model.has_method("dodge"):
+			model.dodge(Vector2(d.dot(right), d.dot(fwd)))
+	sim_dodge = false
+
+	var hv: Vector2
+	if _dodge_t > 0.0:
+		_dodge_t -= delta
+		var k := clampf(_dodge_t / DODGE_TIME, 0.0, 1.0)
+		var v := _dodge_vel * (0.25 + 0.75 * k * k)     # 처음엔 빠르고 끝에서 감속
+		hv = Vector2(v.x, v.z)
+	else:
+		var target := dir * (run_speed if running else walk_speed)
+		var a := accel if on_floor else air_accel
+		hv = Vector2(velocity.x, velocity.z).move_toward(Vector2(target.x, target.z), a * delta * maxf(run_speed, 1.0))
 	velocity.x = hv.x
 	velocity.z = hv.y
 	move_and_slide()
 
-	# 이동 방향으로 몸 돌리기 (모델 앞 = -Z)
-	if hv.length() > 0.2:
+	# 이동 방향으로 몸 돌리기 (모델 앞 = -Z). 회피 중엔 시선 고정
+	if hv.length() > 0.2 and _dodge_t <= 0.0:
 		var want := atan2(-hv.x, -hv.y)
 		model.rotation.y = lerp_angle(model.rotation.y, want, 1.0 - exp(-turn_speed * delta))
 
-	var speed := hv.length()
+	# 감정표현·대화
+	for i in EMOTES.size():
+		if Input.is_action_just_pressed(StringName("emote_%d" % (i + 1))):
+			emote(i)
+	if Input.is_action_just_pressed(&"talk") and "talking" in model:
+		model.talking = not model.talking
+
+	var speed := hv.length() if _dodge_t <= 0.0 else 0.0
 	model.animate(clampf(speed / walk_speed, 0.0, 1.0), clampf((speed - walk_speed) / (run_speed - walk_speed), 0.0, 1.0),
 			is_on_floor(), velocity.y, delta)
 	RenderingServer.global_shader_parameter_set(&"player_position", global_position)
 
 
+## 감정표현 i (0~7): 머리 위 말풍선에 표정 + 몸동작
+func emote(i: int) -> void:
+	var e: Array = EMOTES[i]
+	if model.has_method("play_action"):
+		model.play_action(e[1])
+	var tex = load(EMOTE_DIR + e[0] + ".png")
+	if tex == null:
+		return
+	if _bubble == null:
+		_bubble = Sprite3D.new()
+		_bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_bubble.no_depth_test = true
+		_bubble.shaded = false
+		_bubble.render_priority = 10
+		_bubble.pixel_size = 0.0017
+		_bubble.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
+		_bubble.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		add_child(_bubble)
+	_bubble.texture = tex
+	_bubble_t = 0.0
+
+
+func _update_bubble(delta: float) -> void:
+	if _bubble == null:
+		return
+	if _bubble_t < 0.0:
+		_bubble.visible = false
+		return
+	_bubble_t += delta
+	const SHOW := 2.4
+	var t := _bubble_t
+	# 톡 튀어나왔다가(살짝 커졌다 돌아옴) 끝에 작아지며 사라짐
+	var sc := 1.0
+	if t < 0.25:
+		var u := t / 0.25
+		sc = sin(u * PI * 0.5) * (1.0 + 0.15 * sin(u * PI))
+	elif t > SHOW - 0.2:
+		sc = clampf((SHOW - t) / 0.2, 0.0, 1.0)
+	_bubble.visible = t < SHOW
+	if t >= SHOW:
+		_bubble_t = -1.0
+	_bubble.scale = Vector3.ONE * maxf(sc, 0.001)
+	_bubble.position = Vector3(0.0, 1.98 + 0.03 * sin(t * 4.0), 0.0)
+	_bubble.modulate.a = clampf(sc * 1.5, 0.0, 1.0)
+
+
 func _process(delta: float) -> void:
+	_update_bubble(delta)
 	# 카메라는 부드럽게 따라옴 (물리 틱 사이 떨림 방지)
 	if _zoom_target > 0.0:
 		cam_distance = lerpf(cam_distance, _zoom_target, 1.0 - exp(-12.0 * delta))

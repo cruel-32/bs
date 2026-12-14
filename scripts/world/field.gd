@@ -70,7 +70,10 @@ func _setup_input() -> void:
 	_add_key_action(&"move_left", [KEY_A, KEY_LEFT])
 	_add_key_action(&"move_right", [KEY_D, KEY_RIGHT])
 	_add_key_action(&"jump", [KEY_SPACE])
-	_add_key_action(&"run", [KEY_SHIFT])
+	_add_key_action(&"dodge", [KEY_SHIFT])
+	_add_key_action(&"talk", [KEY_T])
+	for i in 8:
+		_add_key_action(StringName("emote_%d" % (i + 1)), [KEY_1 + i])
 
 
 func _add_key_action(action: StringName, keys: Array) -> void:
