@@ -1,6 +1,9 @@
-# Anime Action (프로토타입)
+# BS (프로토타입)
 
 툰 그래픽 필드를 미소녀 캐릭터가 걸어 다니는 3D 액션 게임 프로토타입. Godot 4.7.1, Forward+.
+
+- 다운로드 페이지: https://bs.cloudish.cloud (모바일 = Android APK, PC = 웹 체험판·Windows)
+- 웹 체험판: https://bs.cloudish.cloud/play/
 
 배경 그래픽은 [Small Party World](https://github.com/cruel-32/spw) 의 방식을 그대로 가져왔습니다.
 
@@ -13,6 +16,7 @@ Godot 4.7.1 로 프로젝트를 열고 F5.
 | Shift | 달리기 |
 | Space | 점프 |
 | 마우스 | 카메라 회전 (화면 클릭하면 마우스 잠금, Esc 로 풀기) |
+| 터치 (폰·태블릿) | 왼쪽 = 이동 조이스틱 (끝까지 밀면 달리기), 오른쪽 드래그 = 카메라, 점프 버튼 |
 
 ## 구조
 | 경로 | 내용 |
@@ -26,6 +30,14 @@ Godot 4.7.1 로 프로젝트를 열고 F5.
 | `scripts/character/vrm_girl.gd` | VRoid(VRM) 모델 겉모습 + 뼈 애니메이션 |
 | `addons/vrm_import/` | `.vrm` 을 glTF 로 가져오는 작은 에디터 플러그인 (휴머노이드 뼈 표를 meta 로 남김) |
 | `characters/` | VRoid 모델 넣는 곳 → [characters/README.md](characters/README.md) |
+| `scripts/ui/touch_controls.gd` | 터치 조작 (터치 화면에서만 나타남) |
+| `icons/` | 임시 아이콘 (앱·Windows·Android) |
+| `export_presets.cfg` | 내보내기 프리셋: Web, Windows, Android(APK, 패키지 `cloud.cloudish.bs`) |
+| `deploy/web-build/` | 웹 빌더 Docker (웹 체험판·Windows zip·다운로드 페이지 → `/srv/bs/web`) |
+| `deploy/web-landing/` | 다운로드 페이지 (`index.html`, `links.json`, `hero.jpg`) |
+| `deploy/Caddyfile.example` | Caddy 설정 (bs.cloudish.cloud) |
+| `docker-compose.yml` | 홈서버 서비스 (compose 프로젝트 `bs`) |
+| `.github/workflows/build-deploy.yml` | 자동 빌드·배포 |
 | `tools/shot.gd` | 개발용 스크린샷 |
 
 ## 그래픽 (spw 와 같음)
@@ -42,3 +54,37 @@ Godot 4.7.1 로 프로젝트를 열고 F5.
 godot --path . --resolution 1280x720 -s tools/shot.gd -- /tmp/shots
 ```
 리눅스 서버에선 `xvfb-run -a` 를 앞에 붙임 (`--headless` 로는 화면이 그려지지 않음).
+
+## 자동 빌드·배포 (spw 와 같은 방식, 같은 홈서버)
+`main` 에 푸시하면 `.github/workflows/build-deploy.yml` 이 돈다 (GitHub > Actions 에서 수동 실행도 가능).
+
+| 작업 | 어디서 | 하는 일 |
+|---|---|---|
+| deploy | 홈서버 (셀프 호스티드 러너, 라벨 `homeserver`) | 웹 빌더 Docker 로 다운로드 페이지·웹 체험판·Windows zip 을 `/srv/bs/web` 에 배포 |
+| android | GitHub 리눅스 러너 (공개 저장소라 무료) | 폰 테스트용 APK 빌드 (서명 키 시크릿이 없으면 디버그 키로 서명) |
+| android-apk | 홈서버 | 그 APK 를 `https://bs.cloudish.cloud/download/BS-android.apk` 에 게시 |
+
+### 포트 (spw 와 겹치지 않게)
+| 용도 | spw | bs |
+|---|---|---|
+| 게임 서버 (WebSocket) | 7777 | 7787 (멀티플레이 구현 때 사용) |
+| 서버 상태 페이지 | 7778 | 7788 (멀티플레이 구현 때 사용) |
+| 관리 서버 | 7780 | 7790 (예약) |
+| 웹 폴더 | `/srv/small_party_world/web` | `/srv/bs/web` (Caddy 가 443 으로 바로 제공, 포트 없음) |
+
+### 홈서버 설정 (한 번)
+1. **DNS**: `bs.cloudish.cloud` 를 spw 와 같은 홈서버 IP 로 (A 레코드, 또는 spw 도메인으로 CNAME)
+2. **Caddy**: `deploy/Caddyfile.example` 의 `bs.cloudish.cloud { … }` 블록을 기존 Caddyfile 에 추가 → `sudo systemctl reload caddy`
+3. **러너**: 개인 계정 저장소의 러너는 저장소마다 따로 등록해야 한다 (spw 러너는 bs 작업을 받지 않음)
+   1. GitHub `cruel-32/bs` > Settings > Actions > Runners > New self-hosted runner > Linux
+   2. 나오는 명령을 홈서버의 **새 폴더**(예: `~/actions-runner-bs`)에서 실행. `./config.sh` 에서 라벨을 물으면 `homeserver` 추가
+   3. 서비스로 등록: `sudo ./svc.sh install && sudo ./svc.sh start`
+   4. 러너 사용자가 docker 를 쓸 수 있어야 함 (spw 러너와 같은 사용자면 이미 됨)
+4. **공개 저장소 보안**: Settings > Actions > General > "Fork pull request workflows from outside collaborators" 를
+   **Require approval for all outside collaborators** 로. 워크플로는 main 푸시에만 반응한다
+
+### Android (나중에, Play 출시 때)
+- 업로드 키: `keytool -genkeypair -v -keystore bs-release.keystore -alias bs -keyalg RSA -keysize 2048 -validity 10000` (분실하면 앱 업데이트 불가)
+- 시크릿: `ANDROID_KEYSTORE_BASE64`(= `base64 -w0 bs-release.keystore`), `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`
+- 패키지 이름 `cloud.cloudish.bs` 는 Play 에 처음 올린 뒤에는 바꿀 수 없음
+- AAB·Play 업로드 작업은 키가 생기면 spw 워크플로의 android 작업을 따라 추가

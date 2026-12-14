@@ -3,6 +3,7 @@ extends CharacterBody3D
 ## 조작: WASD 이동, Shift 달리기, Space 점프, 마우스 회전 (클릭하면 마우스 잠금, Esc 로 풀기)
 ## 겉모습: res://characters/ 에 VRoid 모델(.vrm/.glb)이 있으면 그것을, 없으면 임시 툰 캐릭터를 쓴다.
 
+const TouchControls := preload("res://scripts/ui/touch_controls.gd")
 const PlaceholderGirl := preload("res://scripts/character/placeholder_girl.gd")
 const VrmGirl := preload("res://scripts/character/vrm_girl.gd")
 const CHARACTER_DIR := "res://characters/"
@@ -72,6 +73,14 @@ func _ready() -> void:
 	camera.current = true
 	cam_yaw.global_position = global_position + Vector3.UP * cam_height
 
+	# 터치 화면(폰·태블릿·터치 웹)이면 화면 조작 버튼
+	if DisplayServer.is_touchscreen_available():
+		var layer := CanvasLayer.new()
+		add_child(layer)
+		var tc: Control = TouchControls.new()
+		tc.player = self
+		layer.add_child(tc)
+
 
 func _make_model() -> Node3D:
 	var path := _find_character_file()
@@ -101,14 +110,19 @@ func _find_character_file() -> String:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED \
+			and not DisplayServer.is_touchscreen_available():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	elif event.is_action_pressed(&"ui_cancel"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		cam_yaw.rotation.y -= event.relative.x * mouse_sensitivity
-		cam_pitch.rotation.x = clampf(cam_pitch.rotation.x - event.relative.y * mouse_sensitivity,
-				deg_to_rad(-70.0), deg_to_rad(35.0))
+		rotate_camera(event.relative * mouse_sensitivity)
+
+
+## 카메라 돌리기 (x = 좌우, y = 위아래, 라디안)
+func rotate_camera(d: Vector2) -> void:
+	cam_yaw.rotation.y -= d.x
+	cam_pitch.rotation.x = clampf(cam_pitch.rotation.x - d.y, deg_to_rad(-70.0), deg_to_rad(35.0))
 
 
 func _physics_process(delta: float) -> void:

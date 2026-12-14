@@ -1,0 +1,29 @@
+name: bs
+
+# BS — 홈서버 서비스 (spw 와 같은 서버, 포트만 다르게)
+#   spw: 게임 7777 / 상태 7778 / 관리 7780 / 웹 /srv/small_party_world/web
+#   bs : 게임 7787 / 상태 7788 / 관리 7790 / 웹 /srv/bs/web
+# 외부 접속은 Caddy 가 https://bs.cloudish.cloud (443) 으로 받아 전달 (deploy/Caddyfile.example)
+services:
+  # 게임 서버 (멀티플레이 구현 때 추가 — 포트 자리만 잡아 둠)
+  # bs-server:
+  #   build: .
+  #   image: bs-server:latest
+  #   container_name: bs-server
+  #   restart: unless-stopped
+  #   environment:
+  #     - GAME_PORT=7787
+  #     - STATUS_PORT=7788
+  #   ports:
+  #     - "127.0.0.1:7787:7787"
+  #     - "127.0.0.1:7788:7788"
+
+  # 웹 빌더: 다운로드 페이지·웹 체험판·Windows zip 을 만들어 Caddy 가 제공하는 폴더에 배포
+  #   docker compose --profile build run --rm web-build
+  web-build:
+    profiles: ["build"]
+    build: deploy/web-build
+    image: bs-web-builder:4.7.1
+    volumes:
+      - ./:/game
+      - /srv/bs/web:/out

@@ -1,0 +1,138 @@
+# main 브랜치에 푸시하면 (spw 와 같은 방식):
+#   1) deploy      (홈서버 셀프 호스티드 러너) — 다운로드 페이지·웹 체험판·Windows zip 빌드 → /srv/bs/web
+#   2) android     (GitHub 리눅스 러너, 공개 저장소라 무료) — 테스트용 APK 빌드
+#   3) android-apk (홈서버) — 그 APK 를 https://bs.cloudish.cloud/download/BS-android.apk 에 올림
+# 수동 실행: GitHub > Actions > build-deploy > Run workflow
+# 보안: 공개 저장소라서 pull_request 로는 절대 실행하지 않는다 (외부인 코드가 홈서버에서 돌 수 있음)
+
+name: build-deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: bs-build-deploy-main
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: "4.7.1"
+
+jobs:
+  deploy:
+    name: 웹 배포 (홈서버)
+    runs-on: [self-hosted, homeserver]
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 다운로드 페이지 + 웹 체험판 + Windows zip 빌드·배포
+        run: |
+          docker compose build web-build
+          docker compose --profile build run --rm web-build
+
+      - name: 배포 확인
+        run: |
+          test -f /srv/bs/web/index.html
+          test -f /srv/bs/web/play/index.wasm
+          ls -la /srv/bs/web /srv/bs/web/download
+
+  android:
+    name: Android APK 빌드
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Godot + Android 내보내기 템플릿 설치
+        run: |
+          V=$GODOT_VERSION
+          wget -q "https://github.com/godotengine/godot/releases/download/${V}-stable/Godot_v${V}-stable_linux.x86_64.zip" -O godot.zip
+          unzip -q godot.zip && sudo mv "Godot_v${V}-stable_linux.x86_64" /usr/local/bin/godot
+          wget -q "https://github.com/godotengine/godot/releases/download/${V}-stable/Godot_v${V}-stable_export_templates.tpz" -O t.tpz
+          unzip -q t.tpz 'templates/version.txt' 'templates/android_*' -d t
+          mkdir -p ~/.local/share/godot/export_templates/${V}.stable
+          mv t/templates/* ~/.local/share/godot/export_templates/${V}.stable/
+          rm -rf t t.tpz godot.zip
+
+      - name: 에디터 설정 (Android SDK·JDK 경로, 디버그 키)
+        run: |
+          keytool -genkeypair -v -keystore "$HOME/debug.keystore" -storepass android -alias androiddebugkey \
+            -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
+          mkdir -p ~/.config/godot
+          V_MAJOR_MINOR=$(echo $GODOT_VERSION | cut -d. -f1,2)
+          cat > ~/.config/godot/editor_settings-${V_MAJOR_MINOR}.tres <<TRES
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "${ANDROID_HOME}"
+          export/android/java_sdk_path = "${JAVA_HOME}"
+          export/android/debug_keystore = "$HOME/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          TRES
+          sed -i 's/^ *//' ~/.config/godot/editor_settings-${V_MAJOR_MINOR}.tres
+
+      - name: 버전 코드 = 실행 번호, 버전 이름 = project.godot
+        run: |
+          sed -i "s/^version\/code=.*/version\/code=${{ github.run_number }}/" export_presets.cfg
+          VER=$(sed -n 's/^config\/version="\(.*\)"/\1/p' project.godot)
+          sed -i "s/^version\/name=.*/version\/name=\"$VER\"/" export_presets.cfg
+          grep -n "version/" export_presets.cfg
+
+      - name: 리소스 가져오기 (import)
+        run: |
+          godot --headless --path . --import >/dev/null 2>&1 || true
+          godot --headless --path . --import >/dev/null 2>&1 || true
+          mkdir -p build/android
+
+      # 서명 키 시크릿이 있으면 그 키로(release), 없으면 디버그 키로(debug) 서명한 폰 테스트용 APK
+      - name: APK 내보내기
+        env:
+          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: ${{ github.workspace }}/release.keystore
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: ${{ secrets.ANDROID_KEY_ALIAS }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ "$HAS_KEYSTORE" = "true" ]; then
+            echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > release.keystore
+            godot --headless --path . --export-release "Android" build/android/BS-android.apk 2>&1 | tail -30
+            rm -f release.keystore
+          else
+            godot --headless --path . --export-debug "Android" build/android/BS-android.apk 2>&1 | tail -30
+          fi
+          test -f build/android/BS-android.apk
+          ls -la build/android
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: build/android/BS-android.apk
+          retention-days: 14
+
+  # 폰 테스트용 APK 를 웹 다운로드 폴더에 올린다 (웹 배포가 끝난 뒤. 웹 배포는 폴더를 통째로 바꾸므로)
+  android-apk:
+    name: APK 다운로드 게시 (홈서버)
+    needs: [deploy, android]
+    runs-on: [self-hosted, homeserver]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+          path: apk
+      - name: /download/BS-android.apk 로 복사
+        run: |
+          ls -la apk
+          # 웹 폴더는 컨테이너(root)가 만든 것이라 같은 빌더 이미지로 복사한다
+          docker run --rm --entrypoint sh \
+            -v "$PWD/apk:/in:ro" -v /srv/bs/web:/out \
+            bs-web-builder:4.7.1 \
+            -c 'mkdir -p /out/download && cp /in/BS-android.apk /out/download/ && chmod 644 /out/download/BS-android.apk && ls -la /out/download'

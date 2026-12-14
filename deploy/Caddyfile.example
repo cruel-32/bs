@@ -1,0 +1,41 @@
+# BS — Caddy 설정 (spw 와 같은 홈서버)
+# 기존 Caddyfile(spw 블록이 있는 파일)에 아래 블록을 그대로 추가한 뒤 reload 하세요.
+#   Caddy 를 Ubuntu 에 직접 설치: sudo systemctl reload caddy
+#   Caddy 가 Docker 컨테이너:   docker exec <caddy컨테이너> caddy reload --config /etc/caddy/Caddyfile
+#
+# 도메인 하나(bs.cloudish.cloud)로:
+#   WebSocket(게임 접속)  → 127.0.0.1:7787  (게임 서버, 멀티플레이 구현 후)
+#   /status*              → 127.0.0.1:7788  (게임 서버 상태 페이지, 멀티플레이 구현 후)
+#   그 외                  → /srv/bs/web     (다운로드 페이지·웹 체험판·다운로드 파일)
+
+bs.cloudish.cloud {
+	encode zstd gzip
+
+	@websocket {
+		header Connection *Upgrade*
+		header Upgrade websocket
+	}
+	handle @websocket {
+		reverse_proxy 127.0.0.1:7787 {
+			stream_close_delay 10m
+		}
+	}
+
+	handle /status* {
+		reverse_proxy 127.0.0.1:7788
+	}
+
+	handle {
+		root * /srv/bs/web
+		# 업데이트 직후 옛 파일이 캐시에 남아 버전이 섞이지 않게
+		@nocache path *.html *.js *.pck *.json
+		header @nocache Cache-Control "no-cache"
+		# APK 를 폰 브라우저가 앱 설치 파일로 알아보게
+		@apk path *.apk
+		header @apk Content-Type "application/vnd.android.package-archive"
+		file_server
+	}
+}
+
+# Caddy 가 Docker 컨테이너라면: 127.0.0.1 대신 게임 서버 컨테이너 이름(bs-server:7787)을 쓰고,
+# /srv/bs/web 폴더를 Caddy 컨테이너에 볼륨으로 마운트해야 합니다.
