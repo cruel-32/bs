@@ -269,6 +269,35 @@ def match_skin(ob, base_c, ref_c):
     print(f"[share_arms] 팔 피부색 맞춤: 공통 {np.round(base_c, 3)} → 복장 {np.round(ref_c, 3)} (배율 {np.round(gain, 3)})")
 
 
+def hide_under_arm(o_body, b_body):
+    """공통 팔 표면 안쪽이나 깊숙이(1.5mm 이상) 들어간 복장 쪽 피부 면 삭제.
+    복장 모델의 원래 팔 뿌리(어깨·겨드랑이) 피부가 공통 팔을 뚫고 삼각형 조각으로 튀어나오던 것."""
+    from mathutils.bvhtree import BVHTree
+    col = vcolors(o_body)   # 앞 단계에서 정점이 지워져 번호가 바뀌었으므로 다시 잼
+    oskin = (col.mean(1) > SKIN_BR) & (col[:, 0] - col[:, 2] >= SKIN_RB)
+    bb = bmesh.new()
+    bb.from_mesh(b_body.data)
+    bb.transform(b_body.matrix_world)
+    tree = BVHTree.FromBMesh(bb)
+    M = o_body.matrix_world
+    bm = bmesh.new()
+    bm.from_mesh(o_body.data)
+    bm.verts.ensure_lookup_table()
+
+    def under(v):
+        p = M @ v.co
+        loc, nrm, _, dist = tree.find_nearest(p)
+        return loc is not None and dist < 0.015 and (p - loc).dot(nrm) < -0.0015
+    flag = [oskin[v.index] and under(v) for v in bm.verts]
+    dead = [f for f in bm.faces if all(flag[v.index] for v in f.verts)]
+    bmesh.ops.delete(bm, geom=dead, context="FACES_ONLY")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    bm.to_mesh(o_body.data)
+    bm.free()
+    bb.free()
+    print(f"[share_arms] 공통 팔 밑에 깔린 복장 피부 면 {len(dead)}개 삭제")
+
+
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     b_arm, b_body, b_lids = load(BASE_SRC, "B")
@@ -388,6 +417,7 @@ def main():
     bm.to_mesh(b_body.data)
     bm.free()
     print(f"[share_arms] 공통 팔 삼각형 {sum(len(p.vertices) - 2 for p in b_body.data.polygons)}")
+    hide_under_arm(o_body, b_body)
     for mat in b_body.data.materials:
         mat.name = "Arms"
     match_skin(b_body, bcol_ref, ref_skin)

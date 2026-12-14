@@ -20,5 +20,8 @@ for n in tank_shorts tee_leggings; do
   $PY "$D/unify_skeleton.py" -- "$HEAD" "$SRC/${n}_rigged.glb" "$W/${n}_uni.glb"
   $PY "$D/fit_body.py" -- "$HEAD" "$W/${n}_uni.glb" "$W/${n}_fit.glb"
   $PY "$D/share_head.py" "$HEAD" "$W/${n}_fit.glb" "$W/${n}_head.glb"
-  $PY "$D/share_arms.py" "$BASE" "$W/${n}_head.glb" "$OUT/outfit_${n}.glb"
+  $PY "$D/share_arms.py" "$BASE" "$W/${n}_head.glb" "$W/${n}_arms.glb"
+  # 5) 피부색을 공통 머리 피부색으로 통일, 레깅스는 진하게(허리 높이 1.06m 아래)
+  LEG=""; [ "$n" = tee_leggings ] && LEG=1.06
+  $PY "$D/tone_skin.py" -- "$W/${n}_arms.glb" "$OUT/outfit_${n}.glb" $LEG
 done
