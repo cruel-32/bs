@@ -60,6 +60,22 @@ def is_skin(c):
     return c[0] - c[2] >= SKIN_RB and c.mean() > 0.55 and c[0] >= c[1]
 
 
+def darken_legs(me, M, mat):
+    """한 덩어리 모델용: 텍스처에서 무채색 어두운 픽셀(레깅스 원단)만 더 진하게.
+    면 단위로 칠하면 Meshy UV 가 겹친 곳이 얼룩지므로 픽셀 색으로만 고른다(머리는 갈색이라 제외)."""
+    img, px, W, H = tex(mat)
+    s = px[:, :, :3] ** (1 / 2.2)
+    L = s.mean(2)
+    sat = s.max(2) - s.min(2)
+    m = (L < 0.5) & (sat < 0.06)
+    k = np.where(m, LEG_DARK * 0.75 + (1 - LEG_DARK * 0.75) * np.clip((L - 0.3) / 0.2, 0, 1) * 0, 1.0)
+    s = s * k[:, :, None]
+    px[:, :, :3] = s ** 2.2
+    img.pixels[:] = px.ravel()
+    img.pack()
+    print(f"[tone_skin] 무채색 어두운 픽셀 {int(m.sum())}개 진하게 (x{LEG_DARK * 0.75:.2f})")
+
+
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=SRC)
@@ -71,6 +87,10 @@ def main():
     i_head = 1
     i_arms = next((i for i, m in enumerate(mats) if m.name == "Arms"), None)
 
+    if len(mats) == 1:            # 한 덩어리 모델(머리 공유 없음): 피부는 그대로, 레깅스만 진하게
+        darken_legs(me, M, mats[0])
+        export()
+        return
     # 목표 피부색: 공통 머리의 목·턱 아래 피부
     img_h, px_h, Wh, Hh = tex(mats[i_head])
     hc = [c for p, w, c in face_colors(me, M, i_head, px_h, Wh, Hh) if 1.30 < w.z < 1.42 and is_skin(c)]
@@ -106,6 +126,10 @@ def main():
         img.pack()
         print(f"[tone_skin] {mats[mi].name}: 피부 면 {len(skin_faces)}개 색 통일")
 
+    export()
+
+
+def export():
     bpy.ops.export_scene.gltf(filepath=OUT, export_format="GLB", export_yup=True, export_apply=False,
                               export_skins=True, export_morph=True, export_animations=False,
                               export_materials="EXPORT", export_image_format="JPEG", export_jpeg_quality=92)

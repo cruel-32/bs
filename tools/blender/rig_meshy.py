@@ -77,6 +77,8 @@ def load():
 # ------------------------------------------------------------------ 관절 찾기
 def joints(ob):
     V = np.array([tuple(v.co) for v in ob.data.vertices])
+    EDGES.clear()
+    EDGES.extend(tuple(e.vertices) for e in ob.data.edges)
 
     def center(zc, cond, dz=0.012):
         m = (np.abs(V[:, 2] - zc) < dz) & cond
@@ -131,47 +133,93 @@ def joints(ob):
 
 
 FINGERS = ("Thumb", "Index", "Middle", "Ring", "Little")
+EDGES = []   # joints() 가 채움: 메시 모서리 (손가락 끝 덩어리 찾기용)
+
+
+def hand_region(V, w, side, ax):
+    """손 정점: 손목 근처에서 메시 모서리를 따라 퍼져 나간 덩어리(허벅지에 닿아 있어도 안 섞이게).
+    모서리를 못 쓰면 예전처럼 손목 바깥쪽 정점."""
+    old = (V[:, 0] * side > ax + 0.008) & (V[:, 2] < w.z) & (np.linalg.norm(V - np.array(w), axis=1) < 0.13)
+    if not EDGES:
+        return old
+    d = np.linalg.norm(V - np.array(w), axis=1)
+    # 손이 허벅지에 닿아 메시가 붙은 경우: 손목 아래 단면에서 x 가 가장 크게 벌어진 틈을 경계로 씀
+    sl = (np.abs(V[:, 2] - (w.z - 0.04)) < 0.012) & (V[:, 0] * side > ax - 0.12) & (V[:, 0] * side < ax + 0.08)
+    xs = np.sort(V[sl, 0] * side)
+    cut = -1.0
+    if len(xs) > 4:
+        g = np.diff(xs)
+        k = int(np.argmax(g))
+        if g[k] > 0.008:
+            cut = (xs[k] + xs[k + 1]) / 2
+    ok = (d < 0.14) & (V[:, 2] < w.z + 0.03) & (V[:, 0] * side > cut)
+    seen = set(np.where(ok & (d < 0.025))[0].tolist())
+    adj = {}
+    for a, b in EDGES:
+        if ok[a] and ok[b]:
+            adj.setdefault(a, []).append(b)
+            adj.setdefault(b, []).append(a)
+    stack = list(seen)
+    while stack:
+        i = stack.pop()
+        for j in adj.get(i, ()):
+            if j not in seen:
+                seen.add(j)
+                stack.append(j)
+    m = np.zeros(len(V), bool)
+    m[list(seen)] = True
+    m &= V[:, 2] < w.z
+    if m.sum() < 60 or (V[m, 0] * side).min() < ax - 0.06:   # 허벅지까지 이어졌으면 예전 방식
+        print("  손 덩어리 찾기 실패 → 예전 방식", int(m.sum()), round(float((V[m, 0] * side).min()), 3) if m.any() else None, len(seen))
+        return old
+    return m
 
 
 def find_fingers(V, J, s, side):
-    """손가락 5개의 관절 위치를 찾는다. 손바닥 아래로 갈라진 정점을 손가락별로 묶고(k-평균),
-    각 묶음의 중심선을 따라 3마디로 나눈다. 엄지는 손 앞쪽(+Y)·안쪽에 있음."""
+    """손가락 5개의 관절 위치를 찾는다. 손(손목 아래 메시 덩어리)에서 엄지 = 앞쪽(+Y)·안쪽 덩어리,
+    나머지 정점은 앞뒤(Y) 위치로 4묶음(검지→새끼)으로 나눈다. Meshy 손은 손가락 사이가 붙어 있는 경우가
+    많아 묶음 방향(주성분) 대신 묶음의 위쪽 평균(뿌리)과 아래쪽 평균(끝)을 이어 곧은 뼈를 만든다."""
     w = J[s + "wrist"]
     ax = abs(w.x)
-    near = (V[:, 0] * side > ax + 0.008) & (V[:, 2] < w.z) & (np.linalg.norm(V - np.array(w), axis=1) < 0.13)
-    tip_z = V[near, 2].min()
+    near = hand_region(V, w, side, ax)
     K = w.z - 0.025                                  # 손가락이 갈라지기 시작하는 높이(손 관절)
     P = V[near & (V[:, 2] < K)]
-    # 시작점: 새끼→검지는 뒤→앞으로, 엄지는 앞쪽·안쪽
-    init = np.array([[w.y + 0.046, ax + 0.028], [w.y + 0.030, ax + 0.067], [w.y + 0.010, ax + 0.055],
-                     [w.y - 0.008, ax + 0.049], [w.y - 0.024, ax + 0.038]])
-    Q = np.stack([P[:, 1], np.abs(P[:, 0])], 1)
-    for _ in range(15):
-        lab = np.argmin(((Q[:, None] - init[None]) ** 2).sum(-1), 1)
-        init = np.array([Q[lab == k].mean(0) if (lab == k).any() else init[k] for k in range(5)])
-    for k, name in enumerate(FINGERS):
-        C = P[lab == k]
-        if len(C) < 6:
+    if len(P) < 30:
+        print(f"  손가락을 못 찾아 이 손은 손가락 뼈 없이 둠: {s}")
+        J[s + "nofingers"] = Vector()
+        return
+    axp = np.abs(P[:, 0])
+    y_hi = np.percentile(P[:, 1], 95)
+    is_th = (P[:, 1] > y_hi - 0.015) & (axp < np.median(axp)) & (P[:, 2] > np.percentile(P[:, 2], 20))
+    T, R = P[is_th], P[~is_th]
+    # 검지~새끼: Y 1차원 k-평균
+    c = np.percentile(R[:, 1], [87, 62, 37, 12])
+    for _ in range(20):
+        lab = np.argmin(np.abs(R[:, 1][:, None] - c[None]), 1)
+        c = np.array([R[lab == k, 1].mean() if (lab == k).any() else c[k] for k in range(4)])
+    groups = [T] + [R[lab == k] for k in range(4)]
+    for name, C in zip(FINGERS, groups):
+        if len(C) < 5:
             print(f"  손가락을 못 찾아 이 손은 손가락 뼈 없이 둠: {s} {name}")
             J[s + "nofingers"] = Vector()
             return
-        c = C.mean(0)
-        d = np.linalg.svd(C - c)[2][0]               # 손가락 방향 (주성분)
-        if d[2] > 0:
-            d = -d                                    # 아래(손끝) 쪽을 향하게
-        t = (C - c) @ d
-        tip = c + d * t.max()
         if name == "Thumb":
-            base = c + d * t.min()
-            base = Vector(w).lerp(Vector(tip), 0.3)    # 엄지는 손목 가까이(손바닥 속)에서 시작
-            base = np.array(base)
+            far = C[np.argsort(np.linalg.norm(C - np.array(w), axis=1))[-max(3, len(C) // 6):]]
+            tip = Vector(far.mean(0))
+            base = Vector(w).lerp(tip, 0.3)          # 엄지는 손목 가까이(손바닥 속)에서 시작
         else:
-            base = c + d * ((K + 0.006 - c[2]) / d[2])
-        tip, base = Vector(tip), Vector(base)
+            zt = C[:, 2].min()
+            top = C[C[:, 2] > zt + (K - zt) * 0.6]
+            bot = C[C[:, 2] < zt + (K - zt) * 0.2]
+            top = top if len(top) else C
+            bot = bot if len(bot) else C
+            base = Vector((top[:, 0].mean(), top[:, 1].mean(), K + 0.006))
+            tip = Vector((bot[:, 0].mean(), bot[:, 1].mean(), zt + 0.004))
         J[f"{s}{name}0"] = base
         J[f"{s}{name}1"] = base.lerp(tip, 0.45)
         J[f"{s}{name}2"] = base.lerp(tip, 0.75)
         J[f"{s}{name}3"] = tip
+    print(f"  손가락 {s}: 엄지 정점 {len(T)}, 나머지 {[int((lab == k).sum()) for k in range(4)]}")
     J[s + "fingerK"] = Vector((0, 0, K))
 
 
