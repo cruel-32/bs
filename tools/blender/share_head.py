@@ -20,7 +20,7 @@ from mathutils import Matrix, Vector
 
 NECK, NECK_R = (0.0, 0.0), 0.05   # 복장 목 단면 중심·반지름 (main 에서 채움)
 HEAD_SRC, OUTFIT_SRC, OUT = sys.argv[-3:]
-CUT = 1.36          # 목이 가장 가는 높이 (m)
+CUT = float(__import__("os").environ.get("NECK_CUT", "1.39"))  # 목을 자르는 높이 (m)
 KEEP = 0.03         # 복장 목을 자르는 위치 = CUT + KEEP (머리 모델 뒷목은 셔츠 깃이라 복장 목을 높게 남기고 머리 쪽 목이 감쌈)
 OUT_TOP = CUT + 0.035   # 복장 목은 적어도 이 높이까지 남김(머리 목이 좁은 방향에서 틈 방지, 밖으로 나온 곳은 안쪽으로 밀어 넣음)
 OVERLAP = 0.02      # 복장 목은 머리 쪽 목 끝보다 이만큼 위까지 남김(머리 목 안쪽에 겹침)
@@ -30,8 +30,9 @@ SKIN_RB = 0.03     # 빨강-파랑 차이가 이보다 작으면 피부가 아�
 SKIN_RB_HEAD = 0.012  # 머리 모델(얼굴이 아주 하얀 텍스처)의 피부 판정 기준
 MAX_TRIS = 19800   # 캐릭터 폴리곤 한도 (사용자 규칙: 2만 이하)
 BOTTOM_PCT = 15     # 방향별 머리 목 끝 높이 = 그 방향 피부 정점 높이의 이 백분위(떨어진 낮은 점 무시)
-WRAP_NEAR = 0.03    # 복장 목을 붙일 머리 표면을 찾는 최대 거리
-BLEND = 0.035       # 복장 목을 머리 목에 붙이는 띠 높이
+WRAP_NEAR = 0.05    # 복장 목을 붙일 머리 표면을 찾는 최대 거리
+TAPER = 0.03       # 머리 목 끝에서 이 높이까지 복장 목에 맞춰 좁힘
+BLEND = 0.07       # 복장 목을 머리 목에 붙이는 띠 높이
 
 
 def smoothstep(a, b, x):
@@ -347,6 +348,43 @@ def drop_inward(ob, c, zmax):
     print(f"[share_head] 목 둘레 안쪽을 향한 면 {len(kill)}개 삭제")
 
 
+def taper_head_neck(h_body, o_body, co, bottom, ang):
+    """머리 쪽 목 아래 끝이 복장 목보다 튀어나와 뒷목에 턱이 지는 곳: 끝으로 갈수록 복장 목 표면 바로 바깥에 붙임"""
+    import bmesh
+    from mathutils.bvhtree import BVHTree
+    obm = bmesh.new()
+    obm.from_mesh(o_body.data)
+    obm.transform(o_body.matrix_world)
+    tree = BVHTree.FromBMesh(obm)
+    M = h_body.matrix_world
+    Mi = M.inverted()
+    Vh = world_verts(h_body)
+    ah = ang(Vh)
+    rh = np.hypot(Vh[:, 0] - co[0], Vh[:, 1] - co[1])
+    n = 0
+    for i, v in enumerate(h_body.data.vertices):
+        if rh[i] > NECK_R * 1.8:
+            continue
+        b = bottom[ah[i]]
+        w = 1.0 - float(smoothstep(b, b + TAPER, Vh[i, 2]))
+        if w <= 0:
+            continue
+        p = Vector(Vh[i])
+        loc, nrm, _, dist = tree.find_nearest(p)
+        if loc is None or dist > 0.03:
+            continue
+        rl = Vector((loc.x - co[0], loc.y - co[1], 0))
+        if rl.length < NECK_R * 0.4 or nrm.dot(rl.normalized()) < 0.0:
+            continue
+        out = (p - loc).dot(nrm)
+        if out <= 0.001:
+            continue
+        v.co = Mi @ (p - nrm * (out - 0.001) * w)
+        n += 1
+    obm.free()
+    print(f"[share_head] 머리 목 끝 정점 {n}개를 복장 목 표면으로 좁힘")
+
+
 def delete_verts(ob, mask):
     bpy.ops.object.select_all(action="DESELECT")
     bpy.context.view_layer.objects.active = ob
@@ -451,6 +489,7 @@ def main():
     me = o_body.data
     n_before = [p_.normal.copy() for p_ in me.polygons]
     orig = [v.co.copy() for v in me.vertices]
+    tgt = {}
     for i, v in enumerate(o_body.data.vertices):
         if ro[i] > NECK_R * 1.6:
             continue
@@ -468,23 +507,28 @@ def main():
             continue   # 이미 머리 목 안쪽이면 그대로
         w *= 1.0 - float(smoothstep(WRAP_NEAR * 0.5, WRAP_NEAR, dist))
         v.co = Mi @ p.lerp(loc - nrm * 0.002, w)
+        tgt[i] = v.co.copy()
         moved += 1
     hbm.free()
     # 옮기다 뒤집힌 면(접힌 면)이 있으면 그 꼭짓점은 원래 자리로 — 뒤집힌 면은 외곽선이 검게 드러남
+    # 한 번에 원래 자리로 되돌리면 목 옆에 턱(계단)이 남음 → 접힌 곳만 조금씩 덜 옮김
     undone = 0
-    for _ in range(4):
+    frac = {i: 1.0 for i in tgt}
+    for _ in range(8):
         me.update()
         bad = set()
         for p_, nb_ in zip(me.polygons, n_before):
             if p_.normal.dot(nb_) < 0.2:
                 bad.update(p_.vertices)
-        bad = [i for i in bad if (me.vertices[i].co - orig[i]).length > 1e-7]
+        bad = [i for i in bad if i in frac and frac[i] > 0.0]
         if not bad:
             break
         for i in bad:
-            me.vertices[i].co = orig[i]
+            frac[i] = max(0.0, frac[i] - 0.25)
+            me.vertices[i].co = orig[i].lerp(tgt[i], frac[i])
         undone += len(bad)
     print(f"[share_head] 복장 목 정점 {moved}개를 머리 목 안쪽에 붙임 (접혀서 되돌린 정점 {undone}개)")
+    taper_head_neck(h_body, o_body, co, bottom, ang)
     drop_inward(h_body, co, CUT + 0.04)
     drop_slivers(h_body, co)
     for ob in (o_body, h_body):

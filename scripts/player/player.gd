@@ -258,9 +258,10 @@ func _physics_process(delta: float) -> void:
 	velocity.z = hv.y
 	move_and_slide()
 
-	# 이동 방향으로 몸 돌리기 (모델 앞 = -Z). 회피 중엔 시선 고정
-	if hv.length() > 0.2 and _dodge_t <= 0.0:
-		var want := atan2(-hv.x, -hv.y)
+	# 누른 방향으로 몸 돌리기 (모델 앞 = -Z). 회피 중엔 시선 고정.
+	# 실제 속도(hv)로 돌리면 회피가 끝난 뒤 남은 뒤쪽 속도 때문에 뒤를 돌아봄 → 입력 방향으로만 돌림
+	if dir.length() > 0.1 and hv.length() > 0.2 and _dodge_t <= 0.0:
+		var want := atan2(-dir.x, -dir.z)
 		model.rotation.y = lerp_angle(model.rotation.y, want, 1.0 - exp(-turn_speed * delta))
 
 	# 감정표현·대화
