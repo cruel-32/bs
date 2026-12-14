@@ -1,6 +1,7 @@
 extends Control
 ## 터치 조작 (모바일·태블릿·터치 웹): 화면 왼쪽 = 이동 조이스틱, 오른쪽 드래그 = 카메라, 오른쪽 아래 버튼 = 점프
-## 조이스틱을 끝까지 밀면 달리기. 오른쪽에 두 손가락을 대고 벌리거나 오므리면 카메라 줌.
+## 조이스틱을 끝까지 밀면 달리기. 두 손가락을 거의 동시에 대고 벌리거나 오므리면 카메라 줌 (화면 어디든).
+## 오른쪽으로 카메라를 돌리던 중 오른쪽에 두 번째 손가락을 대도 줌.
 ## player.gd 가 터치 화면일 때만 붙인다.
 
 var player: Node
@@ -16,8 +17,13 @@ var _cam_id := -1
 var _cam_last := Vector2.ZERO
 var _jump_id := -1
 var _pinch_id := -1          # 오른쪽 두 번째 손가락 (줌)
-var _pinch_pos := Vector2.ZERO
 var _pinch_dist := 0.0
+var _pinch_other := -1       # 줌 짝 손가락 (_cam_id 또는 조이스틱이던 손가락)
+var _pos := {}               # 손가락 index → 현재 위치
+var _down := {}              # 손가락 index → [누른 시각(ms), 누른 위치]
+
+const PINCH_WINDOW_MS := 350  # 이 시간 안에 두 번째 손가락이 닿으면 '두 손가락 줌'으로 봄
+const PINCH_STILL := 30.0     # 첫 손가락이 이만큼 덜 움직였을 때만
 
 
 func _ready() -> void:
@@ -35,7 +41,12 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var half := get_viewport_rect().size.x * 0.5
 		if event.pressed:
-			if _jump_rect().grow(20.0).has_point(event.position):
+			_pos[event.index] = event.position
+			_down[event.index] = [Time.get_ticks_msec(), event.position]
+			var mate := _pinch_mate(event.index)
+			if _pinch_id < 0 and mate >= 0:
+				_start_pinch(event.index, mate)
+			elif _jump_rect().grow(20.0).has_point(event.position):
 				_jump_id = event.index
 				player.sim_jump = true
 			elif event.position.x < half and _stick_id < 0:
@@ -46,27 +57,40 @@ func _input(event: InputEvent) -> void:
 				_cam_id = event.index
 				_cam_last = event.position
 			elif _pinch_id < 0:
-				_pinch_id = event.index
-				_pinch_pos = event.position
-				_pinch_dist = _pinch_pos.distance_to(_cam_last)
+				_start_pinch(event.index, _cam_id)
 		else:
-			if event.index == _stick_id:
+			_pos.erase(event.index)
+			_down.erase(event.index)
+			if event.index == _pinch_id or event.index == _pinch_other:
+				# 줌 끝: 남은 손가락이 오른쪽이면 카메라 회전을 이어받음
+				var left_over := _pinch_other if event.index == _pinch_id else _pinch_id
+				_pinch_id = -1
+				_pinch_other = -1
+				if _cam_id == event.index:
+					_cam_id = -1
+				if left_over >= 0 and _pos.has(left_over) and _cam_id < 0 and left_over != _stick_id:
+					_cam_id = left_over
+					_cam_last = _pos[left_over]
+			elif event.index == _stick_id:
 				_stick_id = -1
 				player.sim_move = Vector2.ZERO
 				player.sim_run = false
 			elif event.index == _cam_id:
 				_cam_id = -1
-				if _pinch_id >= 0:          # 남은 손가락이 카메라 회전을 이어받음
-					_cam_id = _pinch_id
-					_cam_last = _pinch_pos
-					_pinch_id = -1
-			elif event.index == _pinch_id:
-				_pinch_id = -1
 			elif event.index == _jump_id:
 				_jump_id = -1
 		queue_redraw()
 	elif event is InputEventScreenDrag:
-		if event.index == _stick_id:
+		_pos[event.index] = event.position
+		if _pinch_id >= 0 and (event.index == _pinch_id or event.index == _pinch_other):
+			if _pos.has(_pinch_id) and _pos.has(_pinch_other):
+				var dist: float = _pos[_pinch_id].distance_to(_pos[_pinch_other])
+				if _pinch_dist > 10.0 and dist > 10.0:
+					player.zoom_camera(_pinch_dist / dist)   # 벌리면 가까이
+				_pinch_dist = dist
+			if event.index == _cam_id:
+				_cam_last = event.position
+		elif event.index == _stick_id:
 			_stick_pos = event.position
 			var v: Vector2 = (_stick_pos - _stick_origin) / STICK_R
 			if v.length() > 1.0:
@@ -74,19 +98,36 @@ func _input(event: InputEvent) -> void:
 			player.sim_move = v if v.length() > 0.12 else Vector2.ZERO
 			player.sim_run = v.length() > RUN_AT
 			queue_redraw()
-		elif event.index == _cam_id or event.index == _pinch_id:
-			if event.index == _cam_id:
-				var d: Vector2 = event.position - _cam_last
-				_cam_last = event.position
-				if _pinch_id < 0:
-					player.rotate_camera(d * CAM_SENS)
-			else:
-				_pinch_pos = event.position
-			if _pinch_id >= 0:
-				var dist := _pinch_pos.distance_to(_cam_last)
-				if _pinch_dist > 10.0 and dist > 10.0:
-					player.zoom_camera(_pinch_dist / dist)   # 벌리면 가까이
-				_pinch_dist = dist
+		elif event.index == _cam_id:
+			var d: Vector2 = event.position - _cam_last
+			_cam_last = event.position
+			player.rotate_camera(d * CAM_SENS)
+
+
+## 방금(PINCH_WINDOW_MS 안) 닿고 거의 안 움직인 다른 손가락 하나가 있으면 그 손가락 → 두 손가락 줌
+func _pinch_mate(index: int) -> int:
+	var now := Time.get_ticks_msec()
+	var mate := -1
+	for i in _down.keys():
+		if i == index or i == _jump_id:
+			continue
+		var d: Array = _down[i]
+		if now - int(d[0]) > PINCH_WINDOW_MS or _pos[i].distance_to(d[1]) > PINCH_STILL:
+			return -1
+		if mate >= 0:
+			return -1          # 세 손가락 이상은 줌으로 보지 않음
+		mate = i
+	return mate
+
+
+func _start_pinch(index: int, mate: int) -> void:
+	if mate == _stick_id:      # 조이스틱으로 잡혔던 손가락은 이동을 멈추고 줌에 씀
+		_stick_id = -1
+		player.sim_move = Vector2.ZERO
+		player.sim_run = false
+	_pinch_id = index
+	_pinch_other = mate
+	_pinch_dist = _pos[index].distance_to(_pos[mate])
 
 
 func _draw() -> void:
