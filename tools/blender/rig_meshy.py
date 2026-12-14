@@ -27,9 +27,10 @@ HEIGHT = 1.62
 TEX_SIZE = 2048
 
 # 눈 (앞에서 본 x, z: 가운데 기준, 키 1.62 기준 미터) — 모델마다 다르면 고칠 것
-EYE_L = (-0.033, 1.451)
-EYE_R = (0.034, 1.452)
-EYE_W, EYE_H = 0.036, 0.026
+EYE_L = (-0.031, 1.455)
+EYE_R = (0.033, 1.455)
+EYE_W, EYE_H = 0.040, 0.025
+STOCKING_Z = (0.085, 0.87)    # 스타킹 높이 (힐 위 ~ 치마 속). 치마처럼 이미 어두운 곳은 밝기로 걸러 그대로 둠
 
 
 def smoothstep(a, b, x):
@@ -98,12 +99,15 @@ def joints(ob):
         J[s + "ball"] = J[s + "toe"].lerp(Vector((a.x, a.y, 0.02)), 0.4)
         J[s + "ball"].z = 0.02
         # 팔: 몸통보다 바깥(|x| 큼) 정점의 높이별 중심
-        arm = sd & (np.abs(V[:, 0]) > 0.15)
-        e = center(1.06, arm, 0.015)
-        w = center(0.875, arm, 0.012)
+        arm = sd & (np.abs(V[:, 0]) > 0.15) & (V[:, 2] > 0.6)
+        tip_z = V[arm, 2].min()                       # 손끝
+        wz = tip_z + 0.085
+        ez = (1.29 + wz) / 2 + 0.01
+        e = center(ez, arm, 0.015)
+        w = center(wz, arm, 0.012)
         J[s + "uparm"] = Vector((0.135 * side, e.y, 1.292))
-        J[s + "elbow"] = Vector((e.x, e.y, 1.06))
-        J[s + "wrist"] = Vector((w.x, w.y, 0.875))
+        J[s + "elbow"] = Vector((e.x - 0.008 * side, e.y, ez))
+        J[s + "wrist"] = Vector((w.x - 0.004 * side, w.y, wz))
         J[s + "hand"] = J[s + "wrist"] + (J[s + "wrist"] - J[s + "elbow"]).normalized() * 0.12
         J[s + "shoulder"] = Vector((0.035 * side, J[s + "uparm"].y, 1.30))
     return J
@@ -208,6 +212,7 @@ def tone_texture(ob):
     px = np.array(img.pixels[:], dtype=np.float32).reshape(H, W, 4)
     rgb = np.clip(px[:, :, :3], 0, 1) ** (1 / 2.2)   # 선형 → sRGB
     pil = Image.fromarray((rgb[::-1] * 255).astype(np.uint8))
+    pil = darken_stockings(ob, pil)
     pil = ImageEnhance.Color(pil).enhance(1.15)
     pil = ImageEnhance.Contrast(pil).enhance(1.08)
     pil = pil.resize((TEX_SIZE, TEX_SIZE), Image.LANCZOS)
@@ -226,6 +231,30 @@ def tone_texture(ob):
             mat.node_tree.nodes.remove(n)
     mat.name = "Body"
     return np.asarray(pil)
+
+
+def darken_stockings(ob, pil):
+    """치마 아래~신발 위 다리 면의 텍스처를 비치는 검정 스타킹 색으로 (그림 설정에 맞춤)"""
+    me = ob.data
+    W, H = pil.size
+    mask = Image.new("L", (W, H), 0)
+    from PIL import ImageDraw
+    d = ImageDraw.Draw(mask)
+    uv = me.uv_layers[0].data
+    for p in me.polygons:
+        c = p.center
+        if not (STOCKING_Z[0] < c.z < STOCKING_Z[1]) or abs(c.x) > 0.16:
+            continue
+        d.polygon([(uv[li].uv[0] * W, (1 - uv[li].uv[1]) * H) for li in p.loop_indices], fill=255)
+    mask = mask.filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.GaussianBlur(2))
+    a = np.asarray(pil).astype(np.float32) / 255
+    lum = a.mean(axis=2, keepdims=True)
+    # 밝은 곳(무릎·정강이 하이라이트)은 살색이 조금 비치고, 나머지는 검게
+    sheer = np.array([0.20, 0.17, 0.18]) + (a * np.array([0.42, 0.36, 0.36])) * np.clip(lum * 1.2, 0, 1)
+    m = np.asarray(mask).astype(np.float32)[..., None] / 255
+    m = m * np.clip((lum - 0.22) / 0.15, 0, 1)
+    out = a * (1 - m) + sheer * m
+    return Image.fromarray((np.clip(out, 0, 1) * 255).astype(np.uint8))
 
 
 def hair_mask_from_texture(ob, tex):
@@ -307,8 +336,13 @@ def eyelids(ob, tex):
     lid_mat = bpy.data.materials.new("Eyelid")
     lid_mat.use_nodes = True
     bs = lid_mat.node_tree.nodes.get("Principled BSDF")
-    bs.inputs["Base Color"].default_value = (*[c ** 2.2 for c in skin], 1.0)
     bs.inputs["Roughness"].default_value = 1.0
+    # 몸과 같은 셰이더(텍스처 캐릭터용)를 타도록 피부색 한 장짜리 텍스처로 칠함
+    lid_png = os.path.join(tempfile.mkdtemp(prefix="bs_lid_"), "eyelid_skin.png")
+    Image.new("RGB", (4, 4), tuple(int(c * 255) for c in skin[:3])).save(lid_png)
+    tn = lid_mat.node_tree.nodes.new("ShaderNodeTexImage")
+    tn.image = bpy.data.images.load(lid_png)
+    lid_mat.node_tree.links.new(tn.outputs["Color"], bs.inputs["Base Color"])
     lash_mat = bpy.data.materials.new("Lash")
     lash_mat.use_nodes = True
     lash_mat.node_tree.nodes.get("Principled BSDF").inputs["Base Color"].default_value = (0.02, 0.015, 0.02, 1.0)
@@ -330,9 +364,9 @@ def eyelids(ob, tex):
                 for i in range(nx + 1):
                     u = i / nx
                     v = j / nz
-                    x = cx + (u - 0.5) * EYE_W * 1.15
+                    x = cx + (u - 0.5) * EYE_W
                     arc = 1 - (2 * u - 1) ** 2                 # 눈꺼풀 곡선
-                    top = cz + EYE_H * 0.55 + 0.004 * arc
+                    top = cz + EYE_H * 0.5 + 0.003 * arc
                     if part == "lid":
                         # 열림: 위 가장자리에 얇게 접힘 / 감김: 위에서 눈 아래 선까지 덮음
                         z_open = top - 0.0008 * v

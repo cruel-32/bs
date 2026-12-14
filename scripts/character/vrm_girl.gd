@@ -11,6 +11,7 @@ extends Node3D
 const Toon := preload("res://scripts/world/toon.gd")
 const TOON_TEX := preload("res://shaders/toon_tex.gdshader")
 const STOCKING := preload("res://shaders/stocking.gdshader")
+const TOON_CHAR := preload("res://shaders/toon_char.gdshader")   # 텍스처 캐릭터용 3단 셀 명암
 const OUTLINE_COLOR := Color(0.36, 0.22, 0.22)
 
 ## 이 뼈들만 움직인다 (VRM 휴머노이드 이름 → VRoid 기본 뼈 이름)
@@ -103,7 +104,8 @@ func _toon_from(src: BaseMaterial3D) -> Material:
 			sm.next_pass = Toon.outline(src.albedo_color, 1.6)
 		return sm
 	var m := ShaderMaterial.new()
-	m.shader = TOON_TEX
+	var textured := src.albedo_texture != null
+	m.shader = TOON_CHAR if textured else TOON_TEX
 	m.set_shader_parameter("albedo", src.albedo_color)
 	var tex := src.albedo_texture
 	if tex == null:
@@ -111,16 +113,19 @@ func _toon_from(src: BaseMaterial3D) -> Material:
 		img.fill(Color.WHITE)
 		tex = ImageTexture.create_from_image(img)
 	m.set_shader_parameter("albedo_tex", tex)
-	m.set_shader_parameter("shade_softness", 0.08)
-	m.set_shader_parameter("rim_strength", 0.25)
+	if not textured:
+		m.set_shader_parameter("shade_softness", 0.08)
+		m.set_shader_parameter("rim_strength", 0.25)
 	var opaque := src.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED
 	m.set_shader_parameter("alpha_cut", 0.0 if opaque else 0.5)
 	if src.cull_mode == BaseMaterial3D.CULL_DISABLED:
 		m.render_priority = 0
 	if opaque and Toon.outline_enabled:
 		# 텍스처 없는 단색 재질(기본 캐릭터)은 바탕색에 맞춘 진한 선, 텍스처 재질(VRoid)은 공통 선
-		var lc := src.albedo_color if src.albedo_texture == null else OUTLINE_COLOR.lightened(0.6)
-		m.next_pass = Toon.outline(lc, 1.6)
+		if textured:
+			m.next_pass = Toon.outline(OUTLINE_COLOR, 1.1)   # 텍스처 캐릭터: 가는 갈색 선
+		else:
+			m.next_pass = Toon.outline(src.albedo_color, 1.6)
 	return m
 
 
