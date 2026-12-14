@@ -1,5 +1,5 @@
 extends Control
-## 터치 조작 (모바일·태블릿·터치 웹): 화면 왼쪽 = 이동 조이스틱, 오른쪽 드래그 = 카메라, 오른쪽 아래 버튼 = 점프
+## 터치 조작 (모바일·태블릿·터치 웹): 왼쪽 아래 '이동' 원 근처 = 이동 조이스틱, 나머지 화면 드래그 = 카메라, 오른쪽 아래 버튼 = 점프
 ## 조이스틱을 끝까지 밀면 달리기. 점프 왼쪽 위 '회피' 버튼 = 누른 방향으로 짧은 대시(조이스틱 안 밀면 뒤로). 두 손가락을 거의 동시에 대고 벌리거나 오므리면 카메라 줌 (화면 어디든).
 ## 오른쪽으로 카메라를 돌리던 중 오른쪽에 두 번째 손가락을 대도 줌.
 ## player.gd 가 터치 화면일 때만 붙인다.
@@ -7,6 +7,7 @@ extends Control
 var player: Node
 
 const STICK_R := 90.0       # 조이스틱 반경 (720p 기준)
+const STICK_ZONE := 170.0   # 조이스틱 자리(왼쪽 아래 '이동' 원) 중심에서 이 안을 눌러야 조이스틱. 나머지는 카메라
 const RUN_AT := 0.85
 const CAM_SENS := 0.005
 
@@ -38,6 +39,11 @@ func _jump_rect() -> Rect2:
 	return Rect2(s.x - 70.0 - r * 2.0, s.y - 60.0 - r * 2.0, r * 2.0, r * 2.0)
 
 
+func _stick_home() -> Vector2:
+	var s := get_viewport_rect().size
+	return Vector2(70.0 + STICK_R, s.y - 60.0 - STICK_R)
+
+
 func _dodge_rect() -> Rect2:
 	var jr := _jump_rect()
 	var r := 48.0
@@ -52,7 +58,6 @@ func _on_panel(pos: Vector2) -> bool:
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
-		var half := get_viewport_rect().size.x * 0.5
 		if event.pressed:
 			_pos[event.index] = event.position
 			_down[event.index] = [Time.get_ticks_msec(), event.position]
@@ -68,7 +73,7 @@ func _input(event: InputEvent) -> void:
 			elif _jump_rect().grow(20.0).has_point(event.position):
 				_jump_id = event.index
 				player.sim_jump = true
-			elif event.position.x < half and _stick_id < 0:
+			elif _stick_id < 0 and event.position.distance_to(_stick_home()) < STICK_ZONE:
 				_stick_id = event.index
 				_stick_origin = event.position
 				_stick_pos = event.position
@@ -167,7 +172,6 @@ func _draw() -> void:
 		var k := _stick_origin + (_stick_pos - _stick_origin).limit_length(STICK_R)
 		draw_circle(k, 36.0, Color(1, 1, 1, 0.55))
 	else:
-		var s := get_viewport_rect().size
-		var hint := Vector2(70.0 + STICK_R, s.y - 60.0 - STICK_R)
+		var hint := _stick_home()
 		draw_arc(hint, STICK_R, 0, TAU, 48, Color(1, 1, 1, 0.25), 2.0)
 		draw_string(f, hint + Vector2(-50, 8), "이동", HORIZONTAL_ALIGNMENT_CENTER, 100, 24, Color(1, 1, 1, 0.5))
