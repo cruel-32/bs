@@ -1,7 +1,7 @@
 extends CharacterBody3D
 ## 플레이어: 3인칭 카메라 + 걷기/달리기/점프
 ## 조작: 방향키·WASD 걷기, 같은 방향을 빠르게 두 번 누르면 달리기, Shift 회피(시선 고정, 누른 방향으로 짧은 대시),
-##       Space 점프, 1~8 감정표현(말풍선 표정), T 대화 손동작 켜고 끄기, O 복장 바꾸기(왼쪽 위 복장 버튼으로도), 마우스 회전 (클릭하면 마우스 잠금, Esc 로 풀기)
+##       Space 점프, 1~8 감정표현(말풍선 표정), T 대화 손동작 켜고 끄기, O 복장 바꾸기·V 몸만/옷만 보기(왼쪽 위 버튼으로도), 마우스 회전 (클릭하면 마우스 잠금, Esc 로 풀기)
 ##       마우스 휠·트랙패드 핀치·터치 두 손가락 = 카메라 줌 (가까울수록 얼굴 높이를 봄)
 ## 겉모습: res://characters/ 에 VRoid 모델(.vrm/.glb)이 있으면 그것을, 없으면 기본 캐릭터(assets/characters/girl.glb:
 ##         공통 몸 하나 + 갈아입는 옷 여러 벌. tools/blender/rig_meshy.py 로 몸에 뼈를 입히고 tools/blender/dress.py 로 옷을 입힘)를,
@@ -12,9 +12,11 @@ const PlaceholderGirl := preload("res://scripts/character/placeholder_girl.gd")
 const VrmGirl := preload("res://scripts/character/vrm_girl.gd")
 const CHARACTER_DIR := "res://characters/"
 const DEFAULT_CHARACTER := "res://assets/characters/girl.glb"
-## 복장 (O 키 / 왼쪽 위 버튼으로 바꿈). 0번 = 기본 오피스룩. 이름은 girl.glb 안의 옷 메시 Outfit_<이름>
-const OUTFIT_NAMES := ["오피스룩", "나시+반바지", "흰티+레깅스"]
-const OUTFITS := ["office", "tank_shorts", "tee_leggings"]
+## 복장 (O 키 / 왼쪽 위 버튼으로 바꿈). 0번 = 옷 없음(공통 몸만). 이름은 girl.glb 안의 옷 메시 Outfit_<이름>
+const OUTFIT_NAMES := ["없음", "오피스룩", "나시+반바지", "흰티+레깅스"]
+const OUTFITS := ["", "office", "tank_shorts", "tee_leggings"]
+## 확인용 보기 (V 키 / 버튼): 전체, 몸만, 옷만
+const VIEW_NAMES := ["전체", "몸만", "옷만"]
 
 @export var walk_speed := 2.6
 @export var run_speed := 6.0
@@ -266,6 +268,8 @@ func _physics_process(delta: float) -> void:
 	if Input.is_action_just_pressed(&"outfit") or sim_outfit:
 		sim_outfit = false
 		set_outfit((outfit + 1) % OUTFITS.size())
+	if Input.is_action_just_pressed(&"view"):
+		set_view((view + 1) % VIEW_NAMES.size())
 	if Input.is_action_just_pressed(&"talk") and "talking" in model:
 		model.talking = not model.talking
 
@@ -281,16 +285,21 @@ func _physics_process(delta: float) -> void:
 ## 임시 UI: 왼쪽 위 복장 버튼 (마우스·터치 모두). 마우스가 잠겨 있으면 Esc 로 풀고 누름
 var outfit_panel: Control
 var _outfit_buttons: Array[Button] = []
+var _view_buttons: Array[Button] = []
+var view := 0
 
 
 func _make_outfit_panel() -> void:
 	var layer := CanvasLayer.new()
 	layer.layer = 5
 	add_child(layer)
+	var rows := VBoxContainer.new()
+	rows.position = Vector2(16, 14)
+	rows.add_theme_constant_override("separation", 8)
+	layer.add_child(rows)
 	var box := HBoxContainer.new()
-	box.position = Vector2(16, 14)
 	box.add_theme_constant_override("separation", 8)
-	layer.add_child(box)
+	rows.add_child(box)
 	var title := Label.new()
 	title.text = "복장 (O)"
 	title.add_theme_font_size_override("font_size", 20)
@@ -308,18 +317,50 @@ func _make_outfit_panel() -> void:
 		b.pressed.connect(set_outfit.bind(i))
 		box.add_child(b)
 		_outfit_buttons.append(b)
-	outfit_panel = box
+	# 둘째 줄: 확인용 보기 (몸만 / 옷만 따로 보기)
+	var vbox := HBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 8)
+	rows.add_child(vbox)
+	var vt := Label.new()
+	vt.text = "보기 (V)"
+	vt.custom_minimum_size.x = title.get_minimum_size().x
+	vt.add_theme_font_size_override("font_size", 20)
+	vt.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
+	vt.add_theme_constant_override("outline_size", 6)
+	vbox.add_child(vt)
+	for i in VIEW_NAMES.size():
+		var b := Button.new()
+		b.text = VIEW_NAMES[i]
+		b.toggle_mode = true
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(118, 44)
+		b.add_theme_font_size_override("font_size", 19)
+		b.add_theme_color_override("font_pressed_color", Color(1.0, 0.82, 0.3))
+		b.pressed.connect(set_view.bind(i))
+		vbox.add_child(b)
+		_view_buttons.append(b)
+	outfit_panel = rows
 	_sync_outfit_buttons()
 
 
 func _sync_outfit_buttons() -> void:
 	for i in _outfit_buttons.size():
 		_outfit_buttons[i].set_pressed_no_signal(i == outfit)
+	for i in _view_buttons.size():
+		_view_buttons[i].set_pressed_no_signal(i == view)
+
+
+## 확인용 보기 바꾸기: 0 전체, 1 몸만, 2 옷만
+func set_view(i: int) -> void:
+	view = i
+	if model is VrmGirl:
+		(model as VrmGirl).set_view(i)
+	_sync_outfit_buttons()
 
 
 ## 복장 바꾸기: 공통 몸은 그대로 두고 옷 메시만 바꿈 (VRoid 모델처럼 옷이 없는 모델이면 아무것도 안 함)
 func set_outfit(i: int) -> void:
-	if model is VrmGirl and (model as VrmGirl).outfits.has(OUTFITS[i]):
+	if model is VrmGirl and (OUTFITS[i] == "" or (model as VrmGirl).outfits.has(OUTFITS[i])):
 		(model as VrmGirl).set_outfit(OUTFITS[i])   # 몸은 그대로 두고 옷만 갈아입음
 		outfit = i
 		print("[player] 복장: ", OUTFITS[i])

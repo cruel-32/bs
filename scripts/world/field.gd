@@ -73,6 +73,7 @@ func _setup_input() -> void:
 	_add_key_action(&"dodge", [KEY_SHIFT])
 	_add_key_action(&"talk", [KEY_T])
 	_add_key_action(&"outfit", [KEY_O])
+	_add_key_action(&"view", [KEY_V])
 	for i in 8:
 		_add_key_action(StringName("emote_%d" % (i + 1)), [KEY_1 + i])
 

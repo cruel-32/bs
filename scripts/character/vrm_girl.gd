@@ -129,27 +129,49 @@ func _find_outfits(n: Node) -> void:
 	for c in n.get_children():
 		_find_outfits(c)
 	if n == root_scene and not outfits.is_empty():
-		set_outfit(outfits[0])
+		set_outfit("")   # 기본은 옷 없이 공통 몸(운동복)만
 
 
-## 옷 갈아입기 (몸은 그대로). 없는 이름이면 무시
+## 옷 갈아입기 (몸은 그대로). "" 이면 옷 없이 몸만. 없는 이름이면 무시
 func set_outfit(key: String) -> void:
-	if not _outfit_nodes.has(key):
+	if key != "" and not _outfit_nodes.has(key):
 		return
 	outfit = key
-	for k in _outfit_nodes:
-		(_outfit_nodes[k] as MeshInstance3D).visible = k == key
-	var node: MeshInstance3D = _outfit_nodes[key]
-	var ex: Dictionary = node.get_meta("extras", {})
+	var ex: Dictionary = {}
+	if key != "":
+		ex = (_outfit_nodes[key] as MeshInstance3D).get_meta("extras", {})
 	_heel_pitch = float(ex.get("heel_pitch", 0.0))
 	_heel_toe = float(ex.get("heel_toe", 0.0))
 	_heel_lift = float(ex.get("heel_lift", 0.0))
 	if root_scene:
 		root_scene.position.y = _heel_lift
-	if _body:
-		if not _body_variants.has(key):
-			_body_variants[key] = _body_without(outfits.find(key))
-		_body.mesh = _body_variants[key]
+	_apply_view()
+
+
+## 확인용 보기: 0 전체(몸+옷), 1 몸만(옷이 덮는 곳도 다 보임), 2 옷만
+var view_mode := 0
+
+
+func set_view(mode: int) -> void:
+	view_mode = mode
+	_apply_view()
+
+
+func _apply_view() -> void:
+	for k in _outfit_nodes:
+		(_outfit_nodes[k] as MeshInstance3D).visible = k == outfit and view_mode != 1
+	if _body == null:
+		return
+	_body.visible = view_mode != 2
+	for c in _body.get_parent().get_children():
+		if c is MeshInstance3D and String(c.name).begins_with("Eyelids"):
+			c.visible = view_mode != 2
+	if outfit == "" or view_mode == 1:
+		_body.mesh = _body_full
+	else:
+		if not _body_variants.has(outfit):
+			_body_variants[outfit] = _body_without(outfits.find(outfit))
+		_body.mesh = _body_variants[outfit]
 
 
 ## 몸 메시에서 옷이 덮는 삼각형(세 정점 모두 숨김 표시)을 뺀 사본
