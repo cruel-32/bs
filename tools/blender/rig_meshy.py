@@ -122,7 +122,51 @@ def joints(ob):
         J[s + "wrist"] = Vector((w.x - 0.004 * side, w.y, wz))
         J[s + "hand"] = J[s + "wrist"] + (J[s + "wrist"] - J[s + "elbow"]).normalized() * 0.12
         J[s + "shoulder"] = Vector((0.035 * side, J[s + "uparm"].y, 1.30))
+        find_fingers(V, J, s, side)
     return J
+
+
+FINGERS = ("Thumb", "Index", "Middle", "Ring", "Little")
+
+
+def find_fingers(V, J, s, side):
+    """손가락 5개의 관절 위치를 찾는다. 손바닥 아래로 갈라진 정점을 손가락별로 묶고(k-평균),
+    각 묶음의 중심선을 따라 3마디로 나눈다. 엄지는 손 앞쪽(+Y)·안쪽에 있음."""
+    w = J[s + "wrist"]
+    ax = abs(w.x)
+    near = (V[:, 0] * side > ax + 0.008) & (V[:, 2] < w.z) & (np.linalg.norm(V - np.array(w), axis=1) < 0.13)
+    tip_z = V[near, 2].min()
+    K = w.z - 0.025                                  # 손가락이 갈라지기 시작하는 높이(손 관절)
+    P = V[near & (V[:, 2] < K)]
+    # 시작점: 새끼→검지는 뒤→앞으로, 엄지는 앞쪽·안쪽
+    init = np.array([[w.y + 0.046, ax + 0.028], [w.y + 0.030, ax + 0.067], [w.y + 0.010, ax + 0.055],
+                     [w.y - 0.008, ax + 0.049], [w.y - 0.024, ax + 0.038]])
+    Q = np.stack([P[:, 1], np.abs(P[:, 0])], 1)
+    for _ in range(15):
+        lab = np.argmin(((Q[:, None] - init[None]) ** 2).sum(-1), 1)
+        init = np.array([Q[lab == k].mean(0) if (lab == k).any() else init[k] for k in range(5)])
+    for k, name in enumerate(FINGERS):
+        C = P[lab == k]
+        if len(C) < 6:
+            raise RuntimeError(f"손가락을 못 찾음: {s} {name}")
+        c = C.mean(0)
+        d = np.linalg.svd(C - c)[2][0]               # 손가락 방향 (주성분)
+        if d[2] > 0:
+            d = -d                                    # 아래(손끝) 쪽을 향하게
+        t = (C - c) @ d
+        tip = c + d * t.max()
+        if name == "Thumb":
+            base = c + d * t.min()
+            base = Vector(w).lerp(Vector(tip), 0.3)    # 엄지는 손목 가까이(손바닥 속)에서 시작
+            base = np.array(base)
+        else:
+            base = c + d * ((K + 0.006 - c[2]) / d[2])
+        tip, base = Vector(tip), Vector(base)
+        J[f"{s}{name}0"] = base
+        J[f"{s}{name}1"] = base.lerp(tip, 0.45)
+        J[f"{s}{name}2"] = base.lerp(tip, 0.75)
+        J[f"{s}{name}3"] = tip
+    J[s + "fingerK"] = Vector((0, 0, K))
 
 
 # ------------------------------------------------------------------ 뼈대
@@ -155,6 +199,10 @@ def make_armature(J):
         add(f"J_Bip_{s}_UpperArm", J[s + "uparm"], J[s + "elbow"], f"J_Bip_{s}_Shoulder", True)
         add(f"J_Bip_{s}_LowerArm", J[s + "elbow"], J[s + "wrist"], f"J_Bip_{s}_UpperArm", True)
         add(f"J_Bip_{s}_Hand", J[s + "wrist"], J[s + "hand"], f"J_Bip_{s}_LowerArm", True)
+        for f in FINGERS:
+            for i in (1, 2, 3):
+                parent = f"J_Bip_{s}_Hand" if i == 1 else f"J_Bip_{s}_{f}{i - 1}"
+                add(f"J_Bip_{s}_{f}{i}", J[f"{s}{f}{i - 1}"], J[f"{s}{f}{i}"], parent, i > 1)
         add(f"J_Bip_{s}_UpperLeg", J[s + "upleg"], J[s + "knee"], "J_Bip_C_Hips")
         add(f"J_Bip_{s}_LowerLeg", J[s + "knee"], J[s + "ankle"], f"J_Bip_{s}_UpperLeg", True)
         add(f"J_Bip_{s}_Foot", J[s + "ankle"], J[s + "ball"], f"J_Bip_{s}_LowerLeg", True)
@@ -253,6 +301,58 @@ def fix_feet(ob, J, force=None):
         for name, w in ws.items():
             if w / tot > 0.01:
                 ob.vertex_groups[name].add([v.index], w / tot, "REPLACE")
+
+
+def finger_weights(ob, J):
+    """손 부분 가중치를 다시 매김: 가장 가까운 손가락 중심선을 고르고, 그 선을 따라
+    마디 뼈에 나눠 붙인다. 손바닥 쪽으로 갈수록 손(Hand) 뼈로 부드럽게 넘어감."""
+    def proj(p, a, b):
+        ab = b - a
+        t = (p - a).dot(ab) / ab.length_squared
+        q = a + ab * max(0.0, min(1.0, t))
+        return (p - q).length, t
+
+    n_set = 0
+    for s, side in (("L", -1), ("R", 1)):
+        w = J[s + "wrist"]
+        hand = f"J_Bip_{s}_Hand"
+        for v in ob.data.vertices:
+            p = v.co
+            if p.x * side < abs(w.x) - 0.005 or p.z > w.z or (p - w).length > 0.13:
+                continue
+            best = None
+            for f in FINGERS:
+                pts = [J[f"{s}{f}{i}"] for i in range(4)]
+                for i in range(3):
+                    d, t = proj(p, pts[i], pts[i + 1])
+                    if best is None or d < best[0]:
+                        best = (d, f, i, t)
+            d, f, i, t = best
+            ws = {}
+            if i == 0 and t < 0.0:
+                # 손가락 뿌리보다 손바닥 쪽: 1.2cm 안에서 손 뼈로 넘어감
+                along = -t * (J[f"{s}{f}1"] - J[f"{s}{f}0"]).length
+                k = max(0.0, 1.0 - along / 0.012)
+                ws[f"J_Bip_{s}_{f}1"] = k
+                ws[hand] = 1.0 - k
+            else:
+                ws[f"J_Bip_{s}_{f}{i + 1}"] = 1.0
+                if t < 0.15 and i > 0:                # 마디 근처는 앞 마디와 반반 섞음
+                    m = 0.5 + t / 0.3
+                    ws[f"J_Bip_{s}_{f}{i + 1}"] = m
+                    ws[f"J_Bip_{s}_{f}{i}"] = 1 - m
+                elif t < 0.08 and i == 0:
+                    ws[hand] = 0.5 - t / 0.16
+                    ws[f"J_Bip_{s}_{f}1"] = 1 - ws[hand]
+            if ws.get(hand, 0) >= 0.999:
+                continue
+            for g in list(v.groups):
+                ob.vertex_groups[g.group].remove([v.index])
+            for n, x in ws.items():
+                if x > 0.001:
+                    ob.vertex_groups[n].add([v.index], x, "REPLACE")
+            n_set += 1
+    print("  손가락 가중치:", n_set)
 
 
 FEET = {}   # joints() 가 채움: 바닥(밑창) 정점을 왼발/오른발로 나눈 것
@@ -393,6 +493,7 @@ def tone_texture(ob):
     rgb = np.clip(px[:, :, :3], 0, 1) ** (1 / 2.2)   # 선형 → sRGB
     pil = Image.fromarray((rgb[::-1] * 255).astype(np.uint8))
     pil = darken_stockings(ob, pil)
+    pil = paint_lips(ob, pil)
     pil = ImageEnhance.Color(pil).enhance(1.15)
     pil = ImageEnhance.Contrast(pil).enhance(1.08)
     pil = pil.resize((TEX_SIZE, TEX_SIZE), Image.LANCZOS)
@@ -411,6 +512,66 @@ def tone_texture(ob):
             mat.node_tree.nodes.remove(n)
     mat.name = "Body"
     return np.asarray(pil)
+
+
+def paint_lips(ob, pil, color=(205, 45, 60), strength=0.55):
+    """입술에 옅은 빨간색. 얼굴 앞면 가운데 세로줄에서 텍스처가 가장 어두운 높이를 입 선으로 보고,
+    그 둘레 타원(가로 1.2cm·세로 0.5cm)에 가운데가 진하고 가장자리로 갈수록 옅게 칠한다"""
+    me = ob.data
+    me.calc_loop_triangles()
+    uv = me.uv_layers[0].data
+    W, H = pil.size
+    px = np.asarray(pil).astype(np.float32)
+    # 1) 입 높이 찾기: 코 아래~턱 사이, 얼굴 정중앙 앞면
+    cands = []
+    for t in me.loop_triangles:
+        c = t.center
+        if abs(c.x) < 0.008 and 1.388 < c.z < 1.414 and c.y > 0.0:   # 코끝(1.42) 그늘은 빼고
+            cands.append(t)
+    ymax = max(t.center.y for t in cands)
+    rows = []
+    for t in cands:
+        if t.center.y < ymax - 0.012:
+            continue
+        u, v = sum((uv[l].uv for l in t.loops), Vector((0, 0))) / 3
+        col = px[min(H - 1, int((1 - v) * H)), min(W - 1, int(u * W))]
+        rows.append((col.mean(), t.center.z))
+    rows.sort()
+    zm = float(np.median([z for _l, z in rows[:3]]))
+    print(f"  입 높이 {zm:.3f}")
+    # 2) 입 둘레 삼각형을 텍스처 위에 칠하기 (픽셀마다 3D 위치로 세기 계산)
+    out = px.copy()
+    for t in me.loop_triangles:
+        P = [me.vertices[i].co for i in t.vertices]
+        if max(abs(p.x) for p in P) > 0.03 or max(abs(p.z - zm) for p in P) > 0.02 or min(p.y for p in P) < ymax - 0.03:
+            continue
+        UV = np.array([[uv[l].uv.x * W, (1 - uv[l].uv.y) * H] for l in t.loops])
+        x0, y0 = np.floor(UV.min(0)).astype(int)
+        x1, y1 = np.ceil(UV.max(0)).astype(int)
+        if x1 - x0 > 200 or y1 - y0 > 200:
+            continue
+        xs, ys = np.meshgrid(np.arange(x0, x1 + 1), np.arange(y0, y1 + 1))
+        T = np.array([[UV[0, 0] - UV[2, 0], UV[1, 0] - UV[2, 0]], [UV[0, 1] - UV[2, 1], UV[1, 1] - UV[2, 1]]])
+        if abs(np.linalg.det(T)) < 1e-9:
+            continue
+        Ti = np.linalg.inv(T)
+        d = np.stack([xs - UV[2, 0], ys - UV[2, 1]], -1) @ Ti.T
+        b0, b1 = d[..., 0], d[..., 1]
+        b2 = 1 - b0 - b1
+        inside = (b0 >= -0.02) & (b1 >= -0.02) & (b2 >= -0.02)
+        X = b0 * P[0].x + b1 * P[1].x + b2 * P[2].x
+        Z = b0 * P[0].z + b1 * P[1].z + b2 * P[2].z
+        dz = Z - zm
+        hz = np.where(dz < 0, 0.0055, 0.004)          # 아랫입술이 조금 더 도톰
+        r = (X / 0.0125) ** 2 + (dz / hz) ** 2
+        w = np.clip(1 - r, 0, 1) ** 0.7 * strength * inside
+        ok = (xs >= 0) & (xs < W) & (ys >= 0) & (ys < H) & (w > 0)
+        yy, xx = ys[ok], xs[ok]
+        a = w[ok][:, None]
+        base = out[yy, xx, :3]
+        tint = base * (np.array(color) / 255.0) * 1.15  # 곱하기 방식이라 원래 명암은 남음
+        out[yy, xx, :3] = np.maximum(base * (1 - a) + tint * a, np.minimum(base, tint) * 0.0 + base * (1 - a) + tint * a)
+    return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
 
 
 def darken_stockings(ob, pil):
@@ -593,6 +754,7 @@ def main():
     skin(ob, arm, J, hair)
     sides = split_legs(ob, J)
     fix_feet(ob, J, sides)
+    finger_weights(ob, J)
     lids = eyelids(ob, tex)
     lids.parent = arm
     g = lids.vertex_groups.new(name="J_Bip_C_Head")

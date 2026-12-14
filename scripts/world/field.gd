@@ -122,7 +122,7 @@ func _build_environment() -> void:
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.70, 0.80, 0.93)
 	env.fog_density = 0.0028
-	env.fog_aerial_perspective = 0.55
+	env.fog_aerial_perspective = 0.45
 	env.fog_sky_affect = 0.25
 	env.fog_height = 2.0
 	env.fog_height_density = 0.02
@@ -133,8 +133,8 @@ func _build_environment() -> void:
 	env.glow_hdr_threshold = 1.3
 
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.14
-	env.adjustment_contrast = 1.09
+	env.adjustment_saturation = 1.32   # spw(1.14)보다 진하게
+	env.adjustment_contrast = 1.16
 
 	# Forward+ 전용 효과 (Compatibility 렌더러에선 지원 안 됨)
 	if RenderingServer.get_current_rendering_method() == "forward_plus":

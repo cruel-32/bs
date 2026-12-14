@@ -19,7 +19,7 @@ uniform float rim_strength : hint_range(0.0, 2.0) = 0.22;
 uniform float rim_power : hint_range(0.5, 8.0) = 4.0;
 uniform vec4 bounce_color : source_color = vec4(0.55, 0.70, 0.95, 1.0); // 그늘 쪽 하늘 반사
 uniform float bounce_strength : hint_range(0.0, 1.0) = 0.10;
-uniform float saturation : hint_range(0.5, 1.5) = 1.18;
+uniform float saturation : hint_range(0.5, 1.5) = 1.22;
 
 void fragment() {
     vec4 t = texture(albedo_tex, UV) * albedo;

@@ -25,6 +25,14 @@ const BONES := {
 	"leftFoot": "J_Bip_L_Foot", "rightFoot": "J_Bip_R_Foot",
 	"neck": "J_Bip_C_Neck", "upperChest": "J_Bip_C_UpperChest",
 }
+## 손가락 (VRoid 이름 J_Bip_L_Index1 …). 없는 모델이면 그냥 건너뜀
+const FINGERS := ["Thumb", "Index", "Middle", "Ring", "Little"]
+## 주먹 쥘 때 마디별 굽힘 각도(라디안): 뿌리·가운데·끝
+const CURL := {"Thumb": [0.6, 0.7, 0.7], "Index": [1.35, 1.6, 1.0], "Middle": [1.45, 1.65, 1.0],
+	"Ring": [1.5, 1.65, 1.0], "Little": [1.55, 1.6, 1.0]}
+
+## 주먹 쥐기 정도 0(편 손)~1(주먹). 0 이상으로 정하면 그 값으로 고정, -1 이면 걸음에 맞춰 자동
+var grip_override := -1.0
 
 var root_scene: Node3D
 var skel: Skeleton3D
@@ -58,6 +66,13 @@ func setup(scene_root: Node) -> void:
 		if i >= 0:
 			_idx[key] = i
 			_rest_global[i] = skel.get_bone_global_rest(i).basis.orthonormalized()
+	for side in ["L", "R"]:
+		for f in FINGERS:
+			for n in [1, 2, 3]:
+				var fi := skel.find_bone("J_Bip_%s_%s%d" % [side, f, n])
+				if fi >= 0:
+					_idx["%s_%s%d" % [side, f, n]] = fi
+					_rest_global[fi] = skel.get_bone_global_rest(fi).basis.orthonormalized()
 	if _idx.has("hips"):
 		_hips_rest_pos = skel.get_bone_rest(_idx.hips).origin
 
@@ -231,6 +246,24 @@ func _rot(key: String, rm: Basis) -> void:
 	skel.set_bone_pose_rotation(i, (rest * (g.inverse() * rm * g)).get_rotation_quaternion())
 
 
+## 손가락 굽히기: 손등이 바깥, 손바닥이 몸 쪽인 차렷 자세 기준. 네 손가락은 앞뒤 축(Z),
+## 엄지는 좌우 축(X)으로 돌려 손바닥 쪽으로 감는다. f = 모델 앞 방향 부호
+func _curl_fingers(grip: float, f: float) -> void:
+	for side in ["L", "R"]:
+		var sgn := 1.0 if side == "L" else -1.0
+		for fname in FINGERS:
+			var angs: Array = CURL[fname]
+			for n in [1, 2, 3]:
+				var key := "%s_%s%d" % [side, fname, n]
+				if not _idx.has(key):
+					continue
+				var a: float = angs[n - 1] * grip
+				if fname == "Thumb":
+					_rot(key, Basis(Vector3.RIGHT, -a * f) * Basis(Vector3.BACK, a * 0.6 * sgn * f))
+				else:
+					_rot(key, Basis(Vector3.BACK, a * sgn * f))
+
+
 func _ease(key: String, target: float, rate: float, delta: float) -> float:
 	var v: float = _pose.get(key, target)
 	v = lerpf(v, target, 1.0 - exp(-rate * delta))
@@ -301,6 +334,11 @@ func animate(move01: float, run01: float, on_floor: bool, vy: float, delta: floa
 	_rot("rightUpperLeg", Basis(Vector3.RIGHT, lr * f) * Basis(Vector3.BACK, -sway * f))
 	_rot("leftLowerLeg", Basis(Vector3.RIGHT, kl * f))
 	_rot("rightLowerLeg", Basis(Vector3.RIGHT, kr * f))
+	# 손가락: 서 있거나 걸을 땐 살짝 구부린 편한 손, 달릴수록 주먹
+	var g_target := grip_override if grip_override >= 0.0 else lerpf(0.18, 0.9, run01)
+	_pose["grip"] = g_target if not _pose.has("grip") else _pose["grip"]
+	var grip := _ease("grip", g_target, 10.0, delta)
+	_curl_fingers(grip, f)
 	_rot("leftFoot", Basis(Vector3.RIGHT, fl * f))
 	_rot("rightFoot", Basis(Vector3.RIGHT, fr * f))
 	var down_l := _arm_down("leftUpperArm", "leftLowerArm", 1.0, arm_in)
