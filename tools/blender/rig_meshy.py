@@ -112,7 +112,10 @@ def joints(ob):
         J[s + "ankle"] = Vector((a.x, a.y - 0.005, 0.125))
         foot = feet[s]
         # 발끝 = 발목에서 수평으로 가장 먼 바닥 점 (발이 몸 중심선을 넘어 비스듬히 놓여 있어도 맞게)
-        toe = foot[np.argmax(np.hypot(foot[:, 0] - a.x, foot[:, 1] - a.y))]
+        # 단, 앞쪽(+Y)·발목 옆 7cm 안에서만 고름 (두 발이 붙어 있으면 다른 발 쪽을 발끝으로 잡는 일 방지)
+        fw = foot[(foot[:, 1] > a.y) & (np.abs(foot[:, 0] - a.x) < 0.07)]
+        fw = fw if len(fw) >= 3 else foot
+        toe = fw[np.argmax(np.hypot(fw[:, 0] - a.x, fw[:, 1] - a.y))]
         J[s + "toe"] = Vector((toe[0], toe[1] - 0.01, 0.012))
         J[s + "ball"] = J[s + "toe"].lerp(Vector((a.x, a.y, 0.02)), 0.4)
         J[s + "ball"].z = 0.02
@@ -502,11 +505,30 @@ def split_legs(ob, J, z_top=0.72):
     touched = {v for e in res["edges"] for v in e.verts}
     bnd = [e for e in bm.edges if e.is_boundary and all(v in touched for v in e.verts)]
     filled = bmesh.ops.holes_fill(bm, edges=bnd, sides=0)["faces"]
+    # 큰 n각형 마개는 삼각형 분할이 꼬여 가시·지느러미처럼 보임 → 가운데 점에서 부채꼴로 나눔
+    if filled:
+        # 작은 구멍(변 6개 이하)은 막지 않고 한 점으로 모아 닫음 (작은 마개가 걸을 때 별 모양으로 보임)
+        small = [f for f in filled if len(f.verts) <= 6]
+        for f in small:
+            vs = list(f.verts)
+            c = sum((v.co for v in vs), Vector()) / len(vs)
+            bm.faces.remove(f)
+            bmesh.ops.pointmerge(bm, verts=vs, merge_co=c)
+        filled = [f for f in filled if f.is_valid]
+        # 정강이 안쪽을 따라 길게 갈라진 틈은 부채꼴로 막으면 별 모양 → 귀 자르기(beauty) 삼각분할로 얇은 띠로 막음
+        tri = bmesh.ops.triangulate(bm, faces=filled, quad_method="BEAUTY", ngon_method="BEAUTY")
+        filled = tri["faces"]
     uv = bm.loops.layers.uv.active
+    fset = set(filled)
     for f in filled:
+        # 마개 삼각형은 한 꼭짓점의 UV 하나로 칠함 (꼭짓점마다 다른 UV 섬이면 엉뚱한 무늬가 늘어나 보임)
+        other = []
         for l in f.loops:
-            other = [ol for ol in l.vert.link_loops if ol.face is not f]
+            other = [ol for ol in l.vert.link_loops if ol.face not in fset]
             if other:
+                break
+        if other:
+            for l in f.loops:
                 l[uv].uv = other[0][uv].uv
         f.material_index = other[0].face.material_index if other else 0
         nb = [lf for e in f.edges for lf in e.link_faces if lf is not f]
