@@ -39,3 +39,7 @@ player_position={
 [editor_plugins]
 
 enabled=PackedStringArray("res://addons/vrm_import/plugin.cfg")
+
+[gui]
+
+theme/custom_font="res://assets/fonts/NotoSansKR-SemiBold.woff2"

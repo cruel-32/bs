@@ -351,7 +351,7 @@ func emote(i: int) -> void:
 		_bubble.render_priority = 10
 		_bubble.pixel_size = 0.0017
 		_bubble.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
-		_bubble.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		_bubble.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
 		add_child(_bubble)
 	_bubble.texture = tex
 	_bubble_t = 0.0
