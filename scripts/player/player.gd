@@ -1,9 +1,10 @@
 extends CharacterBody3D
 ## 플레이어: 3인칭 카메라 + 걷기/달리기/점프
 ## 조작: 방향키·WASD 걷기, 같은 방향을 빠르게 두 번 누르면 달리기, Shift 회피(시선 고정, 누른 방향으로 짧은 대시),
-##       Space 점프, 1~8 감정표현(말풍선 표정), T 대화 손동작 켜고 끄기, O 복장 바꾸기(왼쪽 위 복장 버튼으로도), 마우스 회전 (클릭하면 마우스 잠금, Esc 로 풀기)
+##       Space 점프, 1~8 감정표현(말풍선 표정), T 대화 손동작 켜고 끄기, O 복장 바꾸기(왼쪽 위 복장 패널에서 옷만 보기·파츠별 보기도), 마우스 회전 (클릭하면 마우스 잠금, Esc 로 풀기)
 ##       마우스 휠·트랙패드 핀치·터치 두 손가락 = 카메라 줌 (가까울수록 얼굴 높이를 봄)
-## 겉모습: res://characters/ 에 VRoid 모델(.vrm/.glb)이 있으면 그것을, 없으면 기본 캐릭터(assets/characters/office_girl.glb:
+## 겉모습: res://characters/ 에 VRoid 모델(.vrm/.glb)이 있으면 그것을, 없으면 Atelier v4 캐릭터(assets/characters/atelier/,
+##         scripts/character/atelier_girl.gd)를, 그것도 없으면 예전 기본 캐릭터(assets/characters/office_girl.glb:
 ##         Meshy 로 만든 모델에 tools/blender/rig_meshy.py 로 뼈·깜빡임을 입힘)를, 그것도 없으면 임시 도형 캐릭터를 쓴다.
 ##         (이전 기본 캐릭터 bs_girl.glb 는 tools/blender/make_girl.py 로 코드 생성)
 
@@ -11,14 +12,10 @@ const TouchControls := preload("res://scripts/ui/touch_controls.gd")
 const PlaceholderGirl := preload("res://scripts/character/placeholder_girl.gd")
 const VrmGirl := preload("res://scripts/character/vrm_girl.gd")
 const CHARACTER_DIR := "res://characters/"
+const AtelierGirl := preload("res://scripts/character/atelier_girl.gd")
+const WardrobePanel := preload("res://scripts/ui/wardrobe_panel.gd")
+## 기본 캐릭터: Atelier v4 (사용자 제공 모델, 공통 바디 속옷 차림 + 복장 3벌). 없으면 예전 오피스룩 모델
 const DEFAULT_CHARACTER := "res://assets/characters/office_girl.glb"
-## 복장 (O 키 / 모바일 '옷' 버튼으로 바꿈). 0번 = 기본 오피스룩. 모두 tools/blender/rig_meshy.py 로 뼈를 입힌 모델
-const OUTFIT_NAMES := ["오피스룩", "나시+반바지", "흰티+레깅스"]
-const OUTFITS := [
-	"res://assets/characters/office_girl.glb",
-	"res://assets/characters/outfit_tank_shorts.glb",
-	"res://assets/characters/outfit_tee_leggings.glb",
-]
 
 @export var walk_speed := 2.6
 @export var run_speed := 6.0
@@ -67,6 +64,7 @@ var _was_on_floor := true
 var _last_vy := 0.0
 var outfit := 0
 var sim_outfit := false
+var atelier: AtelierGirl             ## Atelier 캐릭터일 때 복장·파츠 보기 상태 (아니면 null)
 var _bubble: Sprite3D
 var _anim_move := 0.0
 var _anim_run := 0.0
@@ -132,6 +130,14 @@ func _ready() -> void:
 
 func _make_model() -> Node3D:
 	var path := _find_character_file()
+	if path == "" and ResourceLoader.exists(AtelierGirl.DIR + AtelierGirl.BASE_FILE):
+		atelier = AtelierGirl.new()
+		var m: Node3D = VrmGirl.new()
+		m.setup(atelier.build())
+		atelier.outfit = outfit
+		atelier.apply()
+		print("[player] 캐릭터 모델: Atelier v4")
+		return m
 	if path == "" and ResourceLoader.exists(DEFAULT_CHARACTER):
 		path = DEFAULT_CHARACTER
 	if path != "":
@@ -272,7 +278,8 @@ func _physics_process(delta: float) -> void:
 			emote(i)
 	if Input.is_action_just_pressed(&"outfit") or sim_outfit:
 		sim_outfit = false
-		set_outfit((outfit + 1) % OUTFITS.size())
+		if atelier:
+			set_outfit((outfit + 1) % AtelierGirl.OUTFITS.size())
 	if Input.is_action_just_pressed(&"talk") and "talking" in model:
 		model.talking = not model.talking
 
@@ -285,65 +292,35 @@ func _physics_process(delta: float) -> void:
 	RenderingServer.global_shader_parameter_set(&"player_position", global_position)
 
 
-## 임시 UI: 왼쪽 위 복장 버튼 (마우스·터치 모두). 마우스가 잠겨 있으면 Esc 로 풀고 누름
+## 왼쪽 위 복장 패널: 복장 · 전체/옷만 · 안경 · 파츠별 보기 (scripts/ui/wardrobe_panel.gd)
 var outfit_panel: Control
-var _outfit_buttons: Array[Button] = []
+var _wardrobe: WardrobePanel
 
 
 func _make_outfit_panel() -> void:
+	if atelier == null:
+		return
 	var layer := CanvasLayer.new()
 	layer.layer = 5
 	add_child(layer)
-	var box := HBoxContainer.new()
-	box.position = Vector2(16, 14)
-	box.add_theme_constant_override("separation", 8)
-	layer.add_child(box)
-	var title := Label.new()
-	title.text = "복장 (O)"
-	title.add_theme_font_size_override("font_size", 20)
-	title.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
-	title.add_theme_constant_override("outline_size", 6)
-	box.add_child(title)
-	for i in OUTFITS.size():
-		var b := Button.new()
-		b.text = OUTFIT_NAMES[i] if i < OUTFIT_NAMES.size() else str(i + 1)
-		b.toggle_mode = true
-		b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size = Vector2(118, 44)
-		b.add_theme_font_size_override("font_size", 19)
-		b.add_theme_color_override("font_pressed_color", Color(1.0, 0.82, 0.3))   # 지금 입은 복장은 노란 글씨
-		b.pressed.connect(set_outfit.bind(i))
-		box.add_child(b)
-		_outfit_buttons.append(b)
-	outfit_panel = box
-	_sync_outfit_buttons()
+	_wardrobe = WardrobePanel.new()
+	_wardrobe.atelier = atelier
+	_wardrobe.on_outfit = set_outfit
+	_wardrobe.position = Vector2(16, 14)
+	layer.add_child(_wardrobe)
+	outfit_panel = _wardrobe
 
 
-func _sync_outfit_buttons() -> void:
-	for i in _outfit_buttons.size():
-		_outfit_buttons[i].set_pressed_no_signal(i == outfit)
-
-
-## 복장 바꾸기: 겉모습 모델만 새로 만들고 방향은 그대로 (characters/ 폴더에 VRoid 모델이 있으면 그걸 우선)
+## 복장 바꾸기: 같은 뼈에 붙은 옷 메시만 켜고 끔 (모델은 그대로)
 func set_outfit(i: int) -> void:
-	if i == outfit and model is VrmGirl:
-		_sync_outfit_buttons()
+	if atelier == null:
 		return
-	if _find_character_file() != "" or not ResourceLoader.exists(OUTFITS[i]):
-		_sync_outfit_buttons()
-		return
-	var packed = load(OUTFITS[i])
-	if not packed is PackedScene:
-		return
-	var m: Node3D = VrmGirl.new()
-	m.setup(packed.instantiate())
-	m.rotation.y = model.rotation.y
-	model.queue_free()
-	model = m
-	add_child(model)
 	outfit = i
-	_sync_outfit_buttons()
-	print("[player] 복장: ", OUTFITS[i])
+	atelier.outfit = i
+	atelier.apply()
+	if _wardrobe:
+		_wardrobe.refresh()
+	print("[player] 복장: ", AtelierGirl.OUTFITS[i][0])
 
 
 ## 감정표현 i (0~7): 머리 위 말풍선에 표정 + 몸동작

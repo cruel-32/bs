@@ -13,6 +13,8 @@ const TOON_TEX := preload("res://shaders/toon_tex.gdshader")
 const STOCKING := preload("res://shaders/stocking.gdshader")
 const TOON_CHAR := preload("res://shaders/toon_char.gdshader")   # 텍스처 캐릭터용 3단 셀 명암
 const OUTLINE_COLOR := Color(0.36, 0.22, 0.22)
+## 외곽선을 붙이지 않는 재질 이름(소문자 일부): 안경테·눈·눈썹처럼 가는 부위는 멀리서 선이 뭉쳐 까맣게 보임 (Atelier 모델)
+const NO_OUTLINE := ["frame", "hinge", "lash", "brow", "sclera", "iris", "complexion"]
 const MotionClips := preload("res://scripts/character/motion_clips.gd")
 
 ## 이 뼈들만 움직인다 (VRM 휴머노이드 이름 → VRoid 기본 뼈 이름)
@@ -151,7 +153,11 @@ func _toon_from(src: BaseMaterial3D) -> Material:
 	m.set_shader_parameter("alpha_cut", 0.0 if opaque else 0.5)
 	if src.cull_mode == BaseMaterial3D.CULL_DISABLED:
 		m.render_priority = 0
-	if opaque and Toon.outline_enabled:
+	var thin := false
+	for k: String in NO_OUTLINE:
+		if k in mname:
+			thin = true
+	if opaque and Toon.outline_enabled and not thin:
 		# 텍스처 없는 단색 재질(기본 캐릭터)은 바탕색에 맞춘 진한 선, 텍스처 재질(VRoid)은 공통 선
 		if textured:
 			m.next_pass = Toon.outline(OUTLINE_COLOR, 1.1)   # 텍스처 캐릭터: 가는 갈색 선
