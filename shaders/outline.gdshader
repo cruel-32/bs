@@ -8,6 +8,9 @@ uniform float width_px = 2.2;
 // 선 껍데기를 카메라 반대쪽으로 이만큼(m) 밀어 둠: 겹친 옷·이음매 안쪽 껍데기가 겉면을 뚫고 검게 튀지 않고
 // 실루엣(뒤가 멀리 있는 가장자리)에서만 보이게
 uniform float depth_push = 0.0;
+uniform bool see_through = true;   // 바탕 툰 머티리얼과 함께 비쳐 보이게
+
+#include "res://shaders/see_through.gdshaderinc"
 
 void vertex() {
     vec4 vp = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
@@ -24,5 +27,8 @@ void vertex() {
 }
 
 void fragment() {
+    if (see_through && see_through_discard((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, INV_VIEW_MATRIX, FRAGCOORD.xy)) {
+        discard;
+    }
     ALBEDO = line_color.rgb;
 }

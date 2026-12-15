@@ -25,6 +25,8 @@ var quality := 3
 @export var rock_count := 35
 @export var arena_half := 18.0       # 중앙 평지 반폭
 
+## 나무·바위·유적 충돌 층: 캐릭터는 부딪히지만 카메라는 막지 않음 (카메라를 가리면 비쳐 보이게 처리)
+const PROPS_LAYER := 2
 const SCENERY_MARGIN := 4.0          # 평지 바깥 이만큼부터 나무/바위 배치
 const CAVE_POS := Vector2(0.0, -55.0)  # 동굴 언덕 중심 (x, z). 입구(z≈-24)는 +Z(시작 지점) 쪽
 
@@ -148,11 +150,11 @@ func _build_environment() -> void:
 	# 대기 원근: 멀리 있는 산이 푸르게 바래 보이게
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.70, 0.80, 0.93)
-	env.fog_density = 0.0028
-	env.fog_aerial_perspective = 0.45
+	env.fog_density = 0.0012      # 0.0028 → 줄임: 가까운 배경까지 뿌옇지 않게
+	env.fog_aerial_perspective = 0.18
 	env.fog_sky_affect = 0.25
 	env.fog_height = 2.0
-	env.fog_height_density = 0.02
+	env.fog_height_density = 0.008
 
 	env.glow_enabled = true
 	env.glow_intensity = 0.3
@@ -161,16 +163,16 @@ func _build_environment() -> void:
 
 	env.adjustment_enabled = true
 	env.adjustment_saturation = 1.32   # spw(1.14)보다 진하게
-	env.adjustment_contrast = 1.16
+	env.adjustment_contrast = 1.24
 
 	# Forward+ 전용 효과 (Compatibility 렌더러에선 지원 안 됨)
 	if RenderingServer.get_current_rendering_method() == "forward_plus":
 		env.ssao_enabled = true
 		env.ssao_radius = 1.5
 		env.volumetric_fog_enabled = true
-		env.volumetric_fog_density = 0.006
+		env.volumetric_fog_density = 0.0025   # 하얀 볼류메트릭 안개가 화면 전체를 흐리게 해서 줄임
 		env.volumetric_fog_albedo = Color(0.95, 0.97, 1.0)
-		env.volumetric_fog_anisotropy = 0.6
+		env.volumetric_fog_anisotropy = 0.3
 		env.volumetric_fog_length = 120.0
 
 	var world_env := WorldEnvironment.new()
@@ -304,6 +306,7 @@ func _scatter_trees() -> void:
 
 func _make_tree(pos: Vector3, s: float, trunk_mat: Material, leaf_mat: Material) -> void:
 	var body := StaticBody3D.new()
+	body.collision_layer = PROPS_LAYER
 	body.position = pos
 	body.rotation.y = rng.randf() * TAU
 	add_child(body)
@@ -353,6 +356,7 @@ func _scatter_rocks() -> void:
 		var mesh: ArrayMesh = meshes[rng.randi() % meshes.size()]
 
 		var body := StaticBody3D.new()
+		body.collision_layer = PROPS_LAYER
 		body.position = _ground_point(x, z) - Vector3(0, 0.25 * s, 0)
 		body.rotation.y = rng.randf() * TAU
 		body.scale = Vector3.ONE * s
@@ -375,6 +379,7 @@ func _build_ruins() -> void:
 	base.bottom_radius = 7.4
 	base.height = 0.6
 	var base_body := StaticBody3D.new()
+	base_body.collision_layer = PROPS_LAYER
 	base_body.position = center + Vector3(0, 0.1, 0)
 	add_child(base_body)
 	var bmi := MeshInstance3D.new()
@@ -396,6 +401,7 @@ func _build_ruins() -> void:
 		pm.height = h
 		pm.radial_segments = 12
 		var body := StaticBody3D.new()
+		body.collision_layer = PROPS_LAYER
 		body.position = p
 		add_child(body)
 		var mi := MeshInstance3D.new()

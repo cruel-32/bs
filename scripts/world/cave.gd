@@ -300,6 +300,7 @@ func _add_entrance_rocks() -> void:
 	for i in spots.size():
 		var s := spots[i]
 		var body := StaticBody3D.new()
+		body.collision_layer = 2   # 소품 층: 카메라는 막지 않고 비쳐 보이게 (field.gd PROPS_LAYER)
 		var mesh := Procedural.make_rock_mesh(300 + i)
 		body.position = Vector3(s.x, _mound_top(s.x, s.y) - 0.3 * s.z, s.y)
 		body.rotation.y = rng.randf() * TAU

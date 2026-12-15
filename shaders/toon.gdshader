@@ -7,6 +7,7 @@ uniform float detail : hint_range(0.0, 0.5) = 0.0;
 uniform float detail_scale = 1.3;
 
 varying vec3 obj_pos;
+uniform bool see_through = true;   // 카메라와 캐릭터 사이에 끼면 비쳐 보이게 (see_through.gdshaderinc)
 
 float _hash(vec3 p) {
     p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3));
@@ -29,8 +30,12 @@ void vertex() {
 }
 
 #include "res://shaders/toon_light.gdshaderinc"
+#include "res://shaders/see_through.gdshaderinc"
 
 void fragment() {
+    if (see_through && see_through_discard((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, INV_VIEW_MATRIX, FRAGCOORD.xy)) {
+        discard;
+    }
     vec3 c = albedo.rgb;
     if (detail > 0.0) {
         vec3 q = obj_pos * detail_scale;

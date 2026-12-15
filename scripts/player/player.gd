@@ -88,6 +88,7 @@ func _ready() -> void:
 	add_child(col)
 	floor_snap_length = 0.4
 	floor_max_angle = deg_to_rad(50.0)
+	collision_mask = 1 | 2   # 지형·동굴 + 나무·바위 소품
 
 	model = _make_model()
 	add_child(model)
@@ -104,6 +105,7 @@ func _ready() -> void:
 	spring = SpringArm3D.new()
 	spring.spring_length = cam_distance
 	spring.margin = 0.2
+	spring.collision_mask = 0   # 막힘 계산은 _place_camera 가 함 (스프링 암은 카메라를 매다는 마디로만 씀)
 	spring.add_excluded_object(get_rid())
 	var probe := SphereShape3D.new()
 	probe.radius = 0.2
@@ -397,9 +399,43 @@ func _process(delta: float) -> void:
 	if _zoom_target > 0.0:
 		cam_distance = lerpf(cam_distance, _zoom_target, 1.0 - exp(-12.0 * delta))
 		spring.spring_length = cam_distance
-		camera.position.z = cam_distance
 	# 가까이 당길수록 얼굴 쪽을 봄
 	var close := clampf((3.0 - cam_distance) / (3.0 - cam_min_distance), 0.0, 1.0)
 	# 물리 보간된 위치(화면에 그려지는 위치)를 따라감
 	var want := get_global_transform_interpolated().origin + Vector3.UP * lerpf(cam_height, cam_close_height, close)
 	cam_yaw.global_position = cam_yaw.global_position.lerp(want, 1.0 - exp(-18.0 * delta))
+	_place_camera()
+
+
+const CAM_GROUND_CLEARANCE := 0.35   ## 카메라는 땅(바닥)에서 이만큼 위에 둔다
+const CAM_PROBE_RADIUS := 0.25
+
+## 카메라 위치: 캐릭터 머리 쪽 기준점에서 뒤로 spring_length 만큼, 벽·지형·바위에 막히면 그 앞에서 멈춤.
+## 아래에서 올려다봐도 땅속으로 들어가지 않게 땅 위로 올리고 기준점을 바라보게 한다.
+## (SpringArm3D 는 물리 틱에만 계산돼 화면 프레임과 어긋나고 줌하면 덮어써지던 문제가 있어 직접 계산)
+func _place_camera() -> void:
+	var pivot := cam_pitch.global_position
+	var back := cam_pitch.global_basis.z
+	var space := get_world_3d().direct_space_state
+	var q := PhysicsShapeQueryParameters3D.new()
+	var probe := SphereShape3D.new()
+	probe.radius = CAM_PROBE_RADIUS
+	q.shape = probe
+	q.transform = Transform3D(Basis.IDENTITY, pivot)
+	var dist := spring.spring_length   # 줌·도구가 바꾸는 거리 (cam_distance 와 같이 움직임)
+	q.motion = back * dist
+	q.exclude = [get_rid()]
+	q.collision_mask = 1   # 지형·동굴 벽만. 나무·바위(층 2)는 막지 않고 셰이더로 비쳐 보이게
+	var frac: float = space.cast_motion(q)[0]
+	var pos := pivot + back * dist * frac
+
+	# 땅 높이: 카메라 바로 위(기준점 높이)에서 아래로 쏜 광선
+	var top := Vector3(pos.x, maxf(pivot.y, pos.y) + 0.1, pos.z)
+	var rq := PhysicsRayQueryParameters3D.create(top, top + Vector3.DOWN * 60.0, 1, [get_rid()])
+	var hit := space.intersect_ray(rq)
+	if hit and pos.y < hit.position.y + CAM_GROUND_CLEARANCE:
+		pos.y = hit.position.y + CAM_GROUND_CLEARANCE
+	camera.global_position = pos
+	if pos.distance_to(pivot) > 0.05:
+		camera.look_at(pivot, Vector3.UP)
+	RenderingServer.global_shader_parameter_set(&"camera_position", pos)

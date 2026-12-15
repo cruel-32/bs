@@ -40,6 +40,11 @@ textures/vram_compression/import_etc2_astc=true
 
 [shader_globals]
 
+camera_position={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+
 shadow_fill={
 "type": "float",
 "value": 1.0
