@@ -134,6 +134,7 @@ func _make_model() -> Node3D:
 		atelier = AtelierGirl.new()
 		var m: Node3D = VrmGirl.new()
 		m.setup(atelier.build())
+		m.leg_spread = AtelierGirl.LEG_SPREAD
 		atelier.outfit = outfit
 		atelier.apply()
 		print("[player] 캐릭터 모델: Atelier v4")
@@ -306,6 +307,7 @@ func _make_outfit_panel() -> void:
 	_wardrobe = WardrobePanel.new()
 	_wardrobe.atelier = atelier
 	_wardrobe.on_outfit = set_outfit
+	_wardrobe.model = model
 	_wardrobe.position = Vector2(16, 14)
 	layer.add_child(_wardrobe)
 	outfit_panel = _wardrobe

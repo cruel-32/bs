@@ -37,6 +37,10 @@ const CURL := {"Thumb": [0.6, 0.7, 0.7], "Index": [1.35, 1.6, 1.0], "Middle": [1
 
 ## 주먹 쥐기 정도 0(편 손)~1(주먹). 0 이상으로 정하면 그 값으로 고정, -1 이면 걸음에 맞춰 자동
 var grip_override := -1.0
+## 고정 자세: "" 평소 움직임 · "T" T포즈 · "A" A포즈 (복장 패널 버튼)
+var static_pose := ""
+## 다리를 바깥으로 벌리는 각도(라디안). 발 간격이 좁은 모델(Atelier)은 서 있을 때 신발이 겹쳐서 조금 벌림
+var leg_spread := 0.0
 
 var root_scene: Node3D
 var skel: Skeleton3D
@@ -554,6 +558,25 @@ func animate(move01: float, run01: float, on_floor: bool, vy: float, delta: floa
 		drop = minf(dl, dr)
 	P["hips_h"] = float(P.get("hips_h", 0.0)) - drop
 	_apply_pose(P)
+	if static_pose != "":
+		_apply_static_pose()
+
+
+## 고정 자세 (확인용 T포즈·A포즈): 모든 뼈를 휴식 자세로 되돌린 뒤 위팔만 수평(T) 또는 45° 아래(A)로
+func _apply_static_pose() -> void:
+	for key in _idx:
+		skel.set_bone_pose_rotation(_idx[key], skel.get_bone_rest(_idx[key]).basis.get_rotation_quaternion())
+	if _idx.has("hips"):
+		skel.set_bone_pose_position(_idx.hips, _hips_rest_pos)
+	for full in ["left", "right"]:
+		var ua: String = full + "UpperArm"
+		var la: String = full + "LowerArm"
+		if not (_idx.has(ua) and _idx.has(la)):
+			continue
+		var d := (skel.get_bone_global_rest(_idx[la]).origin - skel.get_bone_global_rest(_idx[ua]).origin).normalized()
+		var lat := Vector3(d.x, 0.0, d.z).normalized()
+		var want := lat if static_pose == "T" else (lat + Vector3.DOWN).normalized()
+		_rot(ua, Basis(Quaternion(d, want)))
 
 
 ## 다리를 굽혔을 때 엉덩이~발 높이가 줄어드는 양 (허벅지 0.33m, 종아리 0.41m 근사)
@@ -581,7 +604,7 @@ func _apply_pose(P: Dictionary) -> void:
 		_rot(full + "LowerArm", Basis(Vector3.RIGHT, g.call(side + "la_x") * f) * Basis(Vector3.BACK, -g.call(side + "la_z") * m * f)
 				* Basis(Vector3.UP, g.call(side + "la_y") * m))
 		_rot(full + "Hand", Basis(Vector3.BACK, g.call(side + "hd_x") * m * f) * Basis(Vector3.RIGHT, g.call(side + "hd_z") * f))
-		_rot(full + "UpperLeg", Basis(Vector3.RIGHT, g.call(side + "ul_x") * f) * Basis(Vector3.BACK, -g.call(side + "ul_z") * m * f))
+		_rot(full + "UpperLeg", Basis(Vector3.RIGHT, g.call(side + "ul_x") * f) * Basis(Vector3.BACK, -(g.call(side + "ul_z") + leg_spread) * m * f))
 		_rot(full + "LowerLeg", Basis(Vector3.RIGHT, -g.call(side + "ll_x") * f))
 		_rot(full + "Foot", Basis(Vector3.RIGHT, g.call(side + "ft_x") * f))
 		_curl_side(side.to_upper(), clampf(g.call(side + "grip"), 0.0, 1.0), f)

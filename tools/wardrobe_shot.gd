@@ -15,7 +15,9 @@ var steps := [
 	["w5_office_clothes_only", func(p): p.set_outfit(1); p._wardrobe._set_clothes_only(true)],
 	["w6_parts_panel", func(p): p._wardrobe._set_clothes_only(false); p._wardrobe._toggle_parts(); p.atelier.hidden["Hair_Bun"] = true; p.atelier.hidden["Office_Blouse"] = true; p.atelier.apply(); p._wardrobe.refresh()],
 	["w7_face", func(p): p.atelier.hidden.clear(); p.atelier.apply(); p._wardrobe._toggle_parts(); p.spring.spring_length = 1.2; p.cam_distance = 1.2],
-	["w8_walk_side", func(p): p.spring.spring_length = 3.4; p.cam_distance = 3.4; p.cam_yaw.rotation.y = PI * 0.5; p.sim_move = Vector2(1, 0)],
+	["w9_tpose", func(p): p.spring.spring_length = 3.0; p.cam_distance = 3.0; p.set_outfit(0); p._wardrobe._set_pose("T")],
+	["w10_apose", func(p): p._wardrobe._set_pose("A")],
+	["w8_walk_side", func(p): p._wardrobe._set_pose(""); p.spring.spring_length = 3.4; p.cam_distance = 3.4; p.cam_yaw.rotation.y = PI * 0.5; p.sim_move = Vector2(1, 0)],
 ]
 
 

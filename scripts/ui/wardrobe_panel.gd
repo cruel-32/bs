@@ -2,17 +2,21 @@ extends VBoxContainer
 ## 왼쪽 위 복장 패널 (Atelier 캐릭터용, 마우스·터치 모두)
 ##   1줄: 복장 (기본(속옷) / 오피스 / 스포츠 / 액티브)
 ##   2줄: 보기 (전체 / 옷만) · 안경 켜고 끄기 · 파츠 목록 펼치기
+##   3줄: 자세 (T포즈 / A포즈, 다시 누르면 평소 움직임)
 ##   파츠 목록: 지금 보일 수 있는 메시를 분류별 체크박스로 하나씩 켜고 끔 (모두 켜기 버튼)
 ## 마우스가 잠겨 있으면 Esc 로 풀고 누른다.
 
 var atelier: RefCounted          ## AtelierGirl
 var on_outfit: Callable          ## 복장 버튼을 눌렀을 때 player.set_outfit(i)
+var model: Node3D                ## VrmGirl (T·A 포즈 버튼)
 
 var _outfit_buttons: Array[Button] = []
 var _all_btn: Button
 var _clothes_btn: Button
 var _glasses_btn: Button
 var _parts_btn: Button
+var _t_btn: Button
+var _a_btn: Button
 var _parts_box: PanelContainer
 var _parts_list: VBoxContainer
 var _font_size := 19
@@ -42,6 +46,15 @@ func _ready() -> void:
 	_parts_btn = _button("파츠 ▾", 96)
 	_parts_btn.pressed.connect(_toggle_parts)
 	row2.add_child(_parts_btn)
+
+	var row3 := _row()
+	row3.add_child(_title("자세"))
+	_t_btn = _button("T포즈", 96)
+	_t_btn.pressed.connect(_set_pose.bind("T"))
+	row3.add_child(_t_btn)
+	_a_btn = _button("A포즈", 96)
+	_a_btn.pressed.connect(_set_pose.bind("A"))
+	row3.add_child(_a_btn)
 
 	_parts_box = PanelContainer.new()
 	var bg := StyleBoxFlat.new()
@@ -74,6 +87,9 @@ func refresh() -> void:
 	_glasses_btn.set_pressed_no_signal(atelier.glasses)
 	_glasses_btn.disabled = atelier.clothes_only
 	_parts_btn.set_pressed_no_signal(_parts_box.visible)
+	var sp: String = model.get("static_pose") if model and "static_pose" in model else ""
+	_t_btn.set_pressed_no_signal(sp == "T")
+	_a_btn.set_pressed_no_signal(sp == "A")
 	_parts_btn.text = "파츠 ▴" if _parts_box.visible else "파츠 ▾"
 	if _parts_box.visible:
 		_fill_parts()
@@ -143,6 +159,13 @@ func _set_clothes_only(on: bool) -> void:
 func _toggle_glasses() -> void:
 	atelier.glasses = not atelier.glasses
 	atelier.apply()
+	refresh()
+
+
+## 같은 자세 버튼을 다시 누르면 평소 움직임으로
+func _set_pose(p: String) -> void:
+	if model and "static_pose" in model:
+		model.static_pose = "" if model.static_pose == p else p
 	refresh()
 
 

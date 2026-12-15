@@ -11,6 +11,8 @@ const DIR := "res://assets/characters/atelier/"
 const BASE_FILE := "00_Common_Body_v4.glb"
 
 ## 복장: [보이는 이름, 파일(기본은 바탕 파일), 이 복장 메시 이름 앞부분]
+## 이 모델은 발 간격이 좁아 서 있으면 두 신발이 겹침 → 다리를 바깥으로 이만큼(라디안) 벌림 (VrmGirl.leg_spread)
+const LEG_SPREAD := 0.04
 const OUTFITS := [
 	["기본(속옷)", "", "Ivory_"],
 	["오피스", "01_Office_v4.glb", "Office_"],
@@ -48,17 +50,18 @@ var glasses := true
 var hidden := {}                 ## 파츠별로 끈 메시 이름 → true
 var meshes := {}                 ## 메시 이름 → MeshInstance3D (복장 목은 "<앞부분>Neck")
 var root: Node3D
+var dir := DIR                   ## GLB 폴더. 절대 경로(/…)면 가져오기 없이 바로 읽음 (도구: 원본·줄인 모델 비교용)
 
 
 ## 바탕 모델에 다른 복장의 옷 메시를 붙인 장면을 만든다
 func build() -> Node3D:
-	root = (load(DIR + BASE_FILE) as PackedScene).instantiate()
+	root = _load(BASE_FILE)
 	var skel := _find_skeleton(root)
 	_collect(root)
 	for o in OUTFITS:
 		if o[1] == "":
 			continue
-		var other: Node = (load(DIR + o[1]) as PackedScene).instantiate()
+		var other: Node = _load(o[1])
 		var prefix: String = o[2]
 		for mi in _all_meshes(other):
 			var n := String(mi.name)
@@ -134,6 +137,15 @@ func part_name(n: String) -> String:
 	if n.ends_with("Neck"):
 		return "목"
 	return PART_NAMES.get(n, n)
+
+
+func _load(file: String) -> Node3D:
+	if dir.begins_with("/"):
+		var doc := GLTFDocument.new()
+		var state := GLTFState.new()
+		doc.append_from_file(dir.path_join(file), state)
+		return doc.generate_scene(state) as Node3D
+	return (load(dir + file) as PackedScene).instantiate()
 
 
 func _collect(n: Node) -> void:
