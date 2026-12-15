@@ -1,47 +1,34 @@
 extends RefCounted
-## Atelier v4 캐릭터 (사용자 제공 모델, assets/characters/atelier/)
-## 네 GLB(공통 바디·오피스·스포츠·액티브)는 같은 뼈 53개와 바인드 자세를 쓴다.
-## 공통 바디(속옷 차림)를 바탕으로 두고, 다른 세 파일에서는 옷 메시(+ 옷에 맞춘 목)만 떼어 와
+## 사용자 제공 캐릭터 (assets/characters/hero/). 예전엔 Atelier v4(공통 바디+옷)였고 구조를 그대로 씀.
+## 바탕 파일을 두고, 다른 복장 파일에서는 그 복장 메시만 떼어 와
 ## 같은 Skeleton3D 에 붙인다 → 복장은 메시를 켜고 끄기만 하면 되고, 뼈 움직임(VrmGirl)은 하나로 공유.
 ##
 ## 사용: var a := AtelierGirl.new(); var root := a.build(); VrmGirl.setup(root); a.apply()
 ## 보기 상태: outfit(복장 번호), clothes_only(옷만 보기), glasses(안경), hidden(파츠별로 끈 메시 이름)
 
-const DIR := "res://assets/characters/atelier/"
-const BASE_FILE := "00_Common_Body_v4.glb"
+const DIR := "res://assets/characters/hero/"
+const BASE_FILE := "office.glb"
 
+## 사용자 제공 캐릭터 3벌(12-15 교체, 원본 Office·Dolphin·Leggings GLB → tools/blender/process_hero.py).
+## 세 파일은 같은 뼈 78개·바인드 자세를 쓰고, 복장마다 몸·얼굴·옷이 한 메시(<앞부분>Body)에 들어 있다.
 ## 복장: [보이는 이름, 파일(기본은 바탕 파일), 이 복장 메시 이름 앞부분]
-## 이 모델은 발 간격이 좁아 서 있으면 두 신발이 겹침 → 다리를 바깥으로 이만큼(라디안) 벌림 (VrmGirl.leg_spread)
-const LEG_SPREAD := 0.04
+const LEG_SPREAD := 0.0
 const OUTFITS := [
-	["기본(속옷)", "", "Ivory_"],
-	["오피스", "01_Office_v4.glb", "Office_"],
-	["스포츠", "02_Sport_v4.glb", "Sport_"],
-	["액티브", "03_Active_v4.glb", "Active_"],
+	["오피스룩", "", "Office_"],
+	["나시+돌핀팬츠", "dolphin.glb", "Dolphin_"],
+	["흰티+레깅스", "leggings.glb", "Leggings_"],
 ]
-## 맨몸 메시 (기본 복장일 때만 보임: 다른 복장 파일은 옷 안에 필요한 피부를 옷 메시에 포함)
-const BARE_BODY := ["Body_Upper", "Body_Lower", "Feet"]
-const GLASSES := ["Glasses_Frame", "Glasses_Hinges"]
+## 맨몸·안경 메시는 따로 없음 (한 메시)
+const BARE_BODY := []
+const GLASSES := []
 
 ## 파츠 목록에 보일 분류 (메시 이름 앞부분 → 분류 이름)
 const GROUPS := [
-	["머리카락", ["Hair_"]],
-	["얼굴", ["Face", "Eye_", "Iris_", "Lashes_", "Brow_"]],
-	["안경", ["Glasses_"]],
-	["몸", ["Neck", "Forearms", "Body_", "Feet"]],
-	["옷", ["Ivory_", "Office_", "Sport_", "Active_"]],
+	["캐릭터", ["Office_", "Dolphin_", "Leggings_"]],
 ]
 ## 파츠 이름 한국어
 const PART_NAMES := {
-	"Hair_Bun": "올림머리", "Hair_Back": "뒷머리", "Hair_Fringe": "앞머리", "Hair_Side_L": "왼쪽 옆머리", "Hair_Side_R": "오른쪽 옆머리",
-	"Face": "얼굴", "Face_Mid": "눈가", "Eye_L": "왼쪽 눈", "Eye_R": "오른쪽 눈", "Iris_L": "왼쪽 눈동자", "Iris_R": "오른쪽 눈동자",
-	"Lashes_L": "왼쪽 속눈썹", "Lashes_R": "오른쪽 속눈썹", "Brow_L": "왼쪽 눈썹", "Brow_R": "오른쪽 눈썹",
-	"Glasses_Frame": "안경테", "Glasses_Hinges": "안경 경첩",
-	"Neck": "목", "Forearms": "팔", "Body_Upper": "상체", "Body_Lower": "하체", "Feet": "발",
-	"Ivory_Top": "브라", "Ivory_Bottom": "팬티",
-	"Office_Blouse": "블라우스", "Office_Skirt_Hosiery": "스커트·스타킹", "Office_Heels": "하이힐",
-	"Sport_Tank": "나시", "Sport_Shorts": "반바지", "Sport_Slides": "슬리퍼",
-	"Active_Tee": "반팔티", "Active_Leggings": "레깅스", "Active_Sneakers": "운동화",
+	"Office_Body": "오피스룩 전체", "Dolphin_Body": "나시+돌핀팬츠 전체", "Leggings_Body": "흰티+레깅스 전체",
 }
 
 var outfit := 0

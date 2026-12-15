@@ -3,7 +3,7 @@ extends CharacterBody3D
 ## 조작: 방향키·WASD 걷기, 같은 방향을 빠르게 두 번 누르면 달리기, Shift 회피(시선 고정, 누른 방향으로 짧은 대시),
 ##       Space 점프, 1~8 감정표현(말풍선 표정), T 대화 손동작 켜고 끄기, O 복장 바꾸기(왼쪽 위 복장 패널에서 옷만 보기·파츠별 보기도), 마우스 회전 (클릭하면 마우스 잠금, Esc 로 풀기)
 ##       마우스 휠·트랙패드 핀치·터치 두 손가락 = 카메라 줌 (가까울수록 얼굴 높이를 봄)
-## 겉모습: res://characters/ 에 VRoid 모델(.vrm/.glb)이 있으면 그것을, 없으면 Atelier v4 캐릭터(assets/characters/atelier/,
+## 겉모습: res://characters/ 에 VRoid 모델(.vrm/.glb)이 있으면 그것을, 없으면 사용자 제공 캐릭터(assets/characters/hero/,
 ##         scripts/character/atelier_girl.gd)를, 그것도 없으면 예전 기본 캐릭터(assets/characters/office_girl.glb:
 ##         Meshy 로 만든 모델에 tools/blender/rig_meshy.py 로 뼈·깜빡임을 입힘)를, 그것도 없으면 임시 도형 캐릭터를 쓴다.
 ##         (이전 기본 캐릭터 bs_girl.glb 는 tools/blender/make_girl.py 로 코드 생성)
@@ -14,7 +14,7 @@ const VrmGirl := preload("res://scripts/character/vrm_girl.gd")
 const CHARACTER_DIR := "res://characters/"
 const AtelierGirl := preload("res://scripts/character/atelier_girl.gd")
 const WardrobePanel := preload("res://scripts/ui/wardrobe_panel.gd")
-## 기본 캐릭터: Atelier v4 (사용자 제공 모델, 공통 바디 속옷 차림 + 복장 3벌). 없으면 예전 오피스룩 모델
+## 기본 캐릭터: 사용자 제공 모델 3벌(오피스룩·나시+돌핀팬츠·흰티+레깅스). 없으면 예전 오피스룩 모델
 const DEFAULT_CHARACTER := "res://assets/characters/office_girl.glb"
 
 @export var walk_speed := 2.6
@@ -137,7 +137,7 @@ func _make_model() -> Node3D:
 		m.leg_spread = AtelierGirl.LEG_SPREAD
 		atelier.outfit = outfit
 		atelier.apply()
-		print("[player] 캐릭터 모델: Atelier v4")
+		print("[player] 캐릭터 모델: hero (사용자 제공 3벌)")
 		return m
 	if path == "" and ResourceLoader.exists(DEFAULT_CHARACTER):
 		path = DEFAULT_CHARACTER
