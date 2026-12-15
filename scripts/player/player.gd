@@ -17,8 +17,8 @@ const WardrobePanel := preload("res://scripts/ui/wardrobe_panel.gd")
 ## 기본 캐릭터: 사용자 제공 모델 3벌(오피스룩·나시+돌핀팬츠·흰티+레깅스). 없으면 예전 오피스룩 모델
 const DEFAULT_CHARACTER := "res://assets/characters/office_girl.glb"   # 12-16 삭제됨(사용자 지시) → 없으면 임시 캐릭터
 
-@export var walk_speed := 2.6
-@export var run_speed := 6.0
+@export var walk_speed := 1.3   ## 모델 워킹 모션캡처의 자연스러운 속도 근처 (보폭이 맞아 발이 안 미끄러짐)
+@export var run_speed := 3.4    ## 조깅 속도
 @export var accel := 14.0
 @export var air_accel := 4.0
 @export var jump_velocity := 5.2
@@ -286,6 +286,8 @@ func _physics_process(delta: float) -> void:
 
 	# 동작 값만 정해 두고 실제 포즈는 _process 에서 화면 프레임마다 갱신 (물리 틱보다 촘촘해서 부드러움)
 	var speed := hv.length() if _dodge_t <= 0.0 else 0.0
+	if "move_speed" in model:
+		model.move_speed = speed      # 모션캡처 걸음 위상을 실제 속도에 맞춤 (발 미끄러짐 방지)
 	_anim_move = clampf(speed / walk_speed, 0.0, 1.0)
 	_anim_run = clampf((speed - walk_speed) / (run_speed - walk_speed), 0.0, 1.0)
 	_anim_floor = is_on_floor()
