@@ -12,7 +12,8 @@ const BASE_FILE := "office.glb"
 ## 사용자 제공 캐릭터 3벌(12-15 교체, 원본 Office·Dolphin·Leggings GLB → tools/blender/process_hero.py).
 ## 세 파일은 같은 뼈 78개·바인드 자세를 쓰고, 복장마다 몸·얼굴·옷이 한 메시(<앞부분>Body)에 들어 있다.
 ## 복장: [보이는 이름, 파일(기본은 바탕 파일), 이 복장 메시 이름 앞부분]
-const LEG_SPREAD := 0.0
+## 이 모델은 휴식 자세에서 발을 어깨보다 넓게 벌리고 서 있음 → 다리를 몸 안쪽으로 모아 엉덩이 아래에 발이 오게 (음수 = 안쪽)
+const LEG_SPREAD := -0.1
 const OUTFITS := [
 	["오피스룩", "", "Office_"],
 	["나시+돌핀팬츠", "dolphin.glb", "Dolphin_"],

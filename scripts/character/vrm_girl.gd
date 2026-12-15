@@ -425,7 +425,7 @@ func animate(move01: float, run01: float, on_floor: bool, vy: float, delta: floa
 	var freq := lerpf(1.7, 2.4, run01) * clampf(0.55 + move01 * 0.45, 0.0, 1.0)
 	if moving:
 		_phase = fmod(_phase + delta * TAU * freq, TAU)
-	var amp := move01 * (0.38 + run01 * 0.5)
+	var amp := move01 * (0.46 + run01 * 0.42)
 	var s := sin(_phase)
 	var c := cos(_phase)
 	var s2 := sin(_phase * 2.0)
@@ -436,32 +436,34 @@ func animate(move01: float, run01: float, on_floor: bool, vy: float, delta: floa
 	# 다리: 앞뒤 흔들기 + 무릎은 뒤로 찰 때 굽힘 + 디딜 때 살짝 굽혀 충격 흡수
 	var swing_l := maxf(0.0, sin(_phase + 1.75))
 	var swing_r := maxf(0.0, sin(_phase + PI + 1.75))
-	P["lul_x"] = s * amp + run01 * 0.12 * swing_l
-	P["rul_x"] = -s * amp + run01 * 0.12 * swing_r
+	# 달리기: 앞으로 나가는 다리 무릎을 높이 들어 올림 (러닝 폼)
+	P["lul_x"] = s * amp + run01 * 0.38 * swing_l
+	P["rul_x"] = -s * amp + run01 * 0.38 * swing_r
 	P["lll_x"] = amp * (1.25 - run01 * 0.05) * swing_l + 0.08 * move01 + 0.12 * run01
 	P["rll_x"] = amp * (1.25 - run01 * 0.05) * swing_r + 0.08 * move01 + 0.12 * run01
 	# 걸을 땐 모델처럼 다리를 몸 중심선 쪽으로 (힐 걸음), 달릴 땐 덜
-	P["lul_z"] = -0.035 * move01 * (1.0 - run01)
-	P["rul_z"] = -0.035 * move01 * (1.0 - run01)
+	P["lul_z"] = -0.07 * move01 * (1.0 - run01) - 0.02 * run01
+	P["rul_z"] = -0.07 * move01 * (1.0 - run01) - 0.02 * run01
 	# 발목: 앞으로 내딛을 땐 발끝 들고(뒤꿈치 착지), 차고 나갈 땐 발끝 내림
 	P["lft_x"] = amp * (0.35 * maxf(0.0, s) - 0.55 * maxf(0.0, -sin(_phase + 0.5))) * (1.0 - run01 * 0.3)
 	P["rft_x"] = amp * (0.35 * maxf(0.0, -s) - 0.55 * maxf(0.0, sin(_phase + 0.5))) * (1.0 - run01 * 0.3)
 	# 팔: 반대 다리와 함께, 달리면 팔꿈치 굽혀 힘차게
-	var arm_amp := amp * (0.6 + run01 * 0.1)
-	P["lua_x"] = -s * arm_amp + 0.05 * idle + run01 * 0.1
-	P["rua_x"] = s * arm_amp + 0.05 * idle + run01 * 0.1
-	P["lua_z"] = 0.06 * run01 - 0.04 * idle
-	P["rua_z"] = 0.06 * run01 - 0.04 * idle
-	P["lla_x"] = 0.15 + 0.15 * move01 + run01 * (1.0 + 0.12 * maxf(0.0, -s)) + 0.15 * maxf(0.0, -s) * move01
-	P["rla_x"] = 0.15 + 0.15 * move01 + run01 * (1.0 + 0.12 * maxf(0.0, s)) + 0.15 * maxf(0.0, s) * move01
-	P["lua_y"] = 0.35 * run01 + 0.15 * move01
-	P["rua_y"] = 0.35 * run01 + 0.15 * move01
+	# 걷기: 팔을 몸 옆에 붙여 앞뒤로 부드럽게(앞으로 갈 때 팔꿈치 살짝 굽힘), 달리기: 팔꿈치 90° 로 힘차게 앞뒤 펌프
+	var arm_amp := amp * (1.0 + run01 * 0.35)
+	P["lua_x"] = -s * arm_amp + 0.05 * idle + run01 * 0.15
+	P["rua_x"] = s * arm_amp + 0.05 * idle + run01 * 0.15
+	P["lua_z"] = 0.05 * run01 - 0.04 * idle - 0.03 * move01 * (1.0 - run01)
+	P["rua_z"] = 0.05 * run01 - 0.04 * idle - 0.03 * move01 * (1.0 - run01)
+	P["lla_x"] = 0.15 + 0.1 * move01 + run01 * (1.25 + 0.25 * maxf(0.0, -s)) + 0.35 * maxf(0.0, -s) * move01 * (1.0 - run01)
+	P["rla_x"] = 0.15 + 0.1 * move01 + run01 * (1.25 + 0.25 * maxf(0.0, s)) + 0.35 * maxf(0.0, s) * move01 * (1.0 - run01)
+	P["lua_y"] = 0.25 * run01 + 0.1 * move01
+	P["rua_y"] = 0.25 * run01 + 0.1 * move01
 	P["lla_y"] = 0.25 * idle
 	P["rla_y"] = 0.25 * idle
 	P["lgrip"] = lerpf(0.2, 0.9, run01)
 	P["rgrip"] = lerpf(0.2, 0.9, run01)
 	# 몸통: 앞으로 기울기 + 가속 관성 + 좌우 골반 흔들림·비틀림
-	var sway := s * 0.06 * move01 * (1.0 - run01 * 0.6)
+	var sway := s * 0.09 * move01 * (1.0 - run01 * 0.7)   # 걸을 땐 골반을 좌우로 우아하게
 	var twist := s * (0.1 + run01 * 0.04) * amp
 	P["hips_z"] = -sway + _turn_lean * 0.4
 	P["hips_y"] = -twist * 0.6
@@ -475,7 +477,7 @@ func animate(move01: float, run01: float, on_floor: bool, vy: float, delta: floa
 	P["head_y"] = -twist * 0.85
 	P["head_z"] = -_turn_lean * 0.6
 	# 위아래 출렁임: 한 걸음에 두 번, 달리면 크게(공중에 뜨는 순간)
-	P["hips_h"] = (0.5 - 0.5 * cos(_phase * 2.0)) * 0.016 * run01 + breath * 0.002 * idle
+	P["hips_h"] = (0.5 - 0.5 * cos(_phase * 2.0)) * (0.035 * run01 + 0.008 * move01 * (1.0 - run01)) + breath * 0.002 * idle
 	P["lsh"] = 0.0
 	P["rsh"] = 0.0
 
