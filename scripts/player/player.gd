@@ -15,7 +15,7 @@ const CHARACTER_DIR := "res://characters/"
 const AtelierGirl := preload("res://scripts/character/atelier_girl.gd")
 const WardrobePanel := preload("res://scripts/ui/wardrobe_panel.gd")
 ## 기본 캐릭터: 사용자 제공 모델 3벌(오피스룩·나시+돌핀팬츠·흰티+레깅스). 없으면 예전 오피스룩 모델
-const DEFAULT_CHARACTER := "res://assets/characters/office_girl.glb"
+const DEFAULT_CHARACTER := "res://assets/characters/office_girl.glb"   # 12-16 삭제됨(사용자 지시) → 없으면 임시 캐릭터
 
 @export var walk_speed := 2.6
 @export var run_speed := 6.0

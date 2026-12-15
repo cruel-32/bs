@@ -104,6 +104,7 @@ func setup(scene_root: Node) -> void:
 		root_scene.rotation.y = PI
 	_apply_toon(scene_root)
 	_find_blink(scene_root)
+	_find_correctives(scene_root)
 	_setup_springs()
 
 
@@ -560,6 +561,63 @@ func animate(move01: float, run01: float, on_floor: bool, vy: float, delta: floa
 	_apply_pose(P)
 	if static_pose != "":
 		_apply_static_pose()
+	_update_correctives()
+
+
+## 보정 셰이프키 (사용자 모델의 L_KneeFlex·L_HipFlex·L_ChestLift·L_ChestOverhead 등).
+## glTF 에는 Blender 드라이버가 안 들어오므로 뼈 각도로 직접 값을 정한다: 무릎·고관절을 굽히거나 팔을 들 때 살이 접히는 모양을 바로잡음
+var _corr: Array = []   # [MeshInstance3D, {셰이프 이름: 번호}]
+
+
+func _find_correctives(n: Node) -> void:
+	if n is MeshInstance3D and (n as MeshInstance3D).mesh:
+		var mi := n as MeshInstance3D
+		var d := {}
+		for nm in ["L_KneeFlex", "R_KneeFlex", "L_HipFlex", "R_HipFlex", "L_ChestLift", "R_ChestLift", "L_ChestOverhead", "R_ChestOverhead"]:
+			var i := mi.find_blend_shape_by_name(nm)
+			if i >= 0:
+				d[nm] = i
+		if not d.is_empty():
+			_corr.append([mi, d])
+	for c in n.get_children():
+		_find_correctives(c)
+
+
+func _gdir(a: String, b: String, rest: bool) -> Vector3:
+	if not (_idx.has(a) and _idx.has(b)):
+		return Vector3.DOWN
+	if rest:
+		return (skel.get_bone_global_rest(_idx[b]).origin - skel.get_bone_global_rest(_idx[a]).origin).normalized()
+	return (skel.get_bone_global_pose(_idx[b]).origin - skel.get_bone_global_pose(_idx[a]).origin).normalized()
+
+
+func _update_correctives() -> void:
+	if _corr.is_empty():
+		return
+	var fwd := Vector3(0.0, 0.0, _fwd)
+	var v := {}
+	for s in ["L", "R"]:
+		var full := "left" if s == "L" else "right"
+		var th := _gdir(full + "UpperLeg", full + "LowerLeg", false)
+		var cf := _gdir(full + "LowerLeg", full + "Foot", false)
+		var th0 := _gdir(full + "UpperLeg", full + "LowerLeg", true)
+		var cf0 := _gdir(full + "LowerLeg", full + "Foot", true)
+		var knee := maxf(0.0, th.angle_to(cf) - th0.angle_to(cf0))
+		v[s + "_KneeFlex"] = clampf(knee / 2.0, 0.0, 1.0)              # 약 115° 에서 최대
+		var hip := th0.angle_to(th) * signf(th.dot(fwd) - th0.dot(fwd) + 1e-4)
+		v[s + "_HipFlex"] = clampf(hip / 1.57, 0.0, 1.0)               # 앞으로 90° 에서 최대
+		var ua := _gdir(full + "UpperArm", full + "LowerArm", false)
+		var ua0 := _gdir(full + "UpperArm", full + "LowerArm", true)
+		var a0 := ua0.angle_to(Vector3.DOWN)
+		var a := ua.angle_to(Vector3.DOWN)
+		v[s + "_ChestLift"] = clampf((a - a0) / maxf(PI * 0.5 - a0, 0.2), 0.0, 1.0)   # 수평까지
+		v[s + "_ChestOverhead"] = clampf((a - PI * 0.5) / (PI * 0.5), 0.0, 1.0)       # 수평 위로
+	for e in _corr:
+		var mi: MeshInstance3D = e[0]
+		if not mi.visible:
+			continue
+		for nm: String in e[1]:
+			mi.set_blend_shape_value(e[1][nm], v.get(nm, 0.0))
 
 
 ## 고정 자세 (확인용 T포즈·A포즈): 모든 뼈를 휴식 자세로 되돌린 뒤 위팔만 수평(T) 또는 45° 아래(A)로
