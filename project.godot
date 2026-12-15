@@ -14,6 +14,7 @@ config/windows_native_icon="res://icons/icon.ico"
 [autoload]
 
 UpdateBoot="*res://scripts/update/boot.gd"
+ShaderGlobals="*res://scripts/world/shader_globals.gd"
 Updater="*res://scripts/update/updater.gd"
 
 [display]
@@ -38,26 +39,9 @@ lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3
 anti_aliasing/quality/msaa_3d=2
 textures/vram_compression/import_etc2_astc=true
 
-[shader_globals]
-
-camera_position={
-"type": "vec3",
-"value": Vector3(0, 0, 0)
-}
-
-shadow_fill={
-"type": "float",
-"value": 1.0
-}
-
-player_position={
-"type": "vec3",
-"value": Vector3(0, 0, 0)
-}
-
 [editor_plugins]
 
-enabled=PackedStringArray("res://addons/vrm_import/plugin.cfg")
+enabled=PackedStringArray("res://addons/vrm_import/plugin.cfg", "res://addons/bs_shader_globals/plugin.cfg")
 
 [gui]
 
