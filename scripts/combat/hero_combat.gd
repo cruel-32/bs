@@ -4,8 +4,9 @@ extends Node
 ##
 ## 캔슬: 기술마다 recover(후딜레이 시작) 이후에 좌클릭·홀드 링크·가드를 넣으면 남은 후딜레이를 끊고 바로 다음 동작.
 ##       그 전에 넣은 입력은 기억해 뒀다가(입력 버퍼) 후딜레이가 시작되는 순간 낸다.
-## 홀드 링크: 좌클릭을 누르고 있는 동안 W A S D 는 이동이 아니라 커맨드. 키 그대로 읽음(W 위, S 아래, A 왼쪽, D 오른쪽).
-##       방향키 없이 0.6초 누르고 있으면 차지 기술.
+## 홀드 링크: 공격을 누르고 있는 동안 방향 입력을 넘패드 8방향+중립(5)으로 기록해 커맨드(moves.SKILLS)를 읽음.
+##       키 그대로(W=8 위, S=2 아래, A=4 왼쪽, D=6 오른쪽, 같이 누르면 7·9·1·3). 방향 하나만 눌러선 아무 기술도 안 나감.
+## 평타: 누를 때 방향을 넣고 있으면(같이 누름·누르고 있음) 그 방향(카메라 기준)으로 돌아서 참.
 ## 가드 링크: Space 유지 = 가드(정면 피해 80% 감소), 맞기 직전 0.15초 안에 누름 = 퍼펙트 가드, 따닥 = 점프, 누른 채 방향 = 돌진.
 
 const Moves := preload("res://scripts/combat/moves.gd")
@@ -13,7 +14,6 @@ const HitFx := preload("res://scripts/combat/hit_fx.gd")
 const Trail := preload("res://scripts/combat/trail.gd")
 
 const BUFFER := 0.12          ## 선입력: 캔슬 창이 열리기 이만큼 전부터 누른 것은 기억했다가 창이 열리면 냄
-const CHARGE_TIME := 0.6
 
 const GUARD_TAP := 0.25       ## 가드 따닥 점프 간격 (모바일 0.3)
 const AIM_ANGLE := deg_to_rad(45.0)
@@ -21,8 +21,9 @@ const AIM_RANGE := 6.0
 const MARK_TIME := 4.0
 const MARK_RANGE := 15.0
 const MAX_HP := 300.0
-## 홀드 링크 스킬·돌진 켜기. 12-16 사용자 지시로 꺼 둠 (입력 시간·스킬별 선딜/후딜/캔슬 규칙을 다시 정한 뒤 켬)
-const SKILLS_ENABLED := false
+## 홀드 링크 스킬 켜기 (12-16 다시 켬, 커맨드 입력). 가드 누른 채 방향 돌진은 아직 꺼 둠
+const SKILLS_ENABLED := true
+const DASH_ENABLED := false
 
 signal hp_changed(hp: float, max_hp: float)
 signal hurt(strong: bool)
@@ -47,8 +48,9 @@ var _act := {}                ## {name, def, t, len, hit: {적: 맞힌 횟수}, 
 var _combo := 0               ## 다음 평타 번호
 var _buffer := {}             ## 선입력 {kind: attack|link, skill, t}
 var _attack_held_t := 0.0
-var _attack_used_cmd := false
-var _attack_src := "" ## 이번 누름에서 커맨드를 냈는지 (차지 판정)
+var _attack_src := ""
+var _dir_num := 5             ## 지금 방향 (넘패드 번호, 5 = 중립)
+var _cmd_hist: Array = []     ## 공격을 누른 뒤의 방향 기록 [[번호, 시각], ...]
 var _guard_press_t := -10.0   ## 마지막 가드 누른 시각
 var _guard_prev_press := -10.0
 var _guard_t := 0.0           ## 가드 남은 시간 (> 0 이면 가드 중)
@@ -106,8 +108,7 @@ func is_stunned() -> bool:
 	return not _cc.is_empty() and _cc.type in ["stun", "knockback", "airborne"]
 
 
-func cooldown_ratio(slot: String) -> float:
-	var n: String = Moves.SLOTS.get(slot, slot)
+func cooldown_ratio(n: String) -> float:
 	var d: Dictionary = Moves.MOVES[n]
 	return clampf(float(cooldowns.get(n, 0.0)) / maxf(float(d.get("cd", 1.0)), 0.01), 0.0, 1.0)
 
@@ -118,7 +119,8 @@ func press_attack(source := "") -> void:
 	_attack_src = source
 	attack_held = true
 	_attack_held_t = 0.0
-	_attack_used_cmd = false
+	_dir_num = _numpad(player.command_vec())
+	_cmd_hist = [[_dir_num, _now]]      # 누를 때 넣고 있던 방향도 커맨드 첫 입력으로 침
 	_input_attack()
 
 
@@ -126,15 +128,42 @@ func release_attack() -> void:
 	attack_held = false
 
 
-## 방향 커맨드: 키 그대로 W/A/S/D. 좌클릭을 누르고 있으면 홀드 링크, Space 를 누르고 있으면 돌진
-func press_dir(slot: String, cam_dir: Vector3) -> void:
-	if not SKILLS_ENABLED:
+## 화면 기준 방향 벡터(x 오른쪽, y 아래=뒤) → 넘패드 번호. 짧으면 5(중립)
+static func _numpad(v: Vector2) -> int:
+	if v.length() < 0.35:
+		return 5
+	var a := fposmod(atan2(-v.y, v.x), TAU)      # 0 = 오른쪽, 반시계
+	var k := int(round(a / (PI / 4.0))) % 8
+	return [6, 9, 8, 7, 4, 1, 2, 3][k]
+
+
+## 방향이 바뀔 때마다 기록하고 커맨드가 완성되면 홀드 링크 기술을 냄
+func _read_command() -> void:
+	var num := _numpad(player.command_vec())
+	if num == _dir_num:
 		return
-	if attack_held:
-		_attack_used_cmd = true
-		_input_link(slot)
-	elif guard_held and player.is_on_floor():
-		_input_dash(cam_dir)
+	_dir_num = num
+	if not attack_held or not SKILLS_ENABLED:
+		return
+	_cmd_hist.append([num, _now])
+	if _cmd_hist.size() > 8:
+		_cmd_hist.pop_front()
+	for sk in Moves.SKILLS:
+		var cmd: String = sk.cmd
+		var n := cmd.length()
+		if _cmd_hist.size() < n:
+			continue
+		var tail := _cmd_hist.slice(_cmd_hist.size() - n)
+		var ok := _now - float(tail[0][1]) <= Moves.CMD_TIME
+		for i in n:
+			if ok and str(tail[i][0]) != cmd[i]:
+				ok = false
+		if ok:
+			if OS.get_environment("COMBAT_LOG") != "":
+				print("[cmd] %s -> %s at %.2f" % [cmd, sk.skill, _now])
+			_cmd_hist = [[num, _now]]
+			_input_link(sk.skill)
+			return
 
 
 ## 가드 누름. 따닥이면 true (player 가 점프). 누르고 있어도 가드는 GUARD.active 초 뒤 강제로 풀림
@@ -186,6 +215,8 @@ func _window_soon(kind: String) -> bool:
 
 
 func _input_attack() -> void:
+	if OS.get_environment("COMBAT_LOG") != "":
+		print("[press] at %.2f act=%s t=%.2f rec=%.2f stag=%.2f cc=%s" % [_now, _act.get("name", "-"), _act.get("t", 0.0), _act.get("rec_at", 0.0), _stagger, str(_cc)])
 	if not _can_act():
 		return
 	if _guard_t > 0.0 and _counter_t <= 0.0:
@@ -210,19 +241,23 @@ func _start_attack(i: int) -> void:
 		return
 	if not player.is_on_floor():
 		return
-	_start(Moves.COMBO[i])
+	# 방향을 넣고 있으면 그쪽으로 돌아서 참 (자동 겨누기보다 우선)
+	var v: Vector2 = player.command_vec()
+	if v.length() >= 0.35:
+		var w: Vector3 = player.cam_dir(v)
+		model.rotation.y = atan2(-w.x, -w.z)
+		_start(Moves.COMBO[i], false)
+	else:
+		_start(Moves.COMBO[i])
 	_combo = i + 1 if i + 1 < Moves.COMBO.size() else Moves.COMBO.size()   # 4타 뒤엔 공격 창 없음 → 다시 1타
 
 
-func _input_link(slot: String) -> void:
+func _input_link(n: String) -> void:
 	if not _can_act():
 		return
-	var n: String = Moves.SLOTS.get(slot, "")
-	if n == "" or float(cooldowns.get(n, 0.0)) > 0.0:
+	if not Moves.MOVES.has(n) or float(cooldowns.get(n, 0.0)) > 0.0:
 		return
 	var def: Dictionary = Moves.MOVES[n]
-	if def.get("single", false) and not _mark_valid():
-		return
 	if _guard_t > 0.0:
 		_end_guard(false)
 		_fire_skill(n)
@@ -249,6 +284,8 @@ func _fire_skill(n: String) -> void:
 
 
 func _input_dash(cam_dir: Vector3) -> void:
+	if not DASH_ENABLED:
+		return
 	if float(cooldowns.get("dash", 0.0)) > 0.0 or not _can_act():
 		return
 	if not (_guard_t > 0.0 or _act.is_empty() or _act.get("done", false)):
@@ -283,7 +320,7 @@ func _end_guard(with_recovery := true) -> void:
 
 
 func _start(name_: String, aim := true) -> void:
-	var def: Dictionary = Moves.MOVES[name_]
+	var def: Dictionary = _scaled(Moves.MOVES[name_])
 	if not _act.is_empty():
 		_end_action()
 	_buffer = {}
@@ -309,6 +346,21 @@ func _start(name_: String, aim := true) -> void:
 		full_invuln = maxf(full_invuln, float(def.full_invuln))
 	if def.get("aura", false):
 		_show_aura(true)
+
+
+## 공격 속도(Moves.SPEED)만큼 시간 값을 늘린 복사본. 비율 값(anim_hit·dist·chase)은 그대로
+static func _scaled(src: Dictionary) -> Dictionary:
+	var k := 1.0 / Moves.SPEED
+	var d := src.duplicate(true)
+	for key in ["startup", "active", "recovery", "interval"]:
+		if d.has(key):
+			d[key] = float(d[key]) * k
+	if d.has("chain"):
+		for key in d.chain.keys():
+			var w = d.chain[key]
+			if w is Array and w.size() == 2 and (w[0] is float or w[0] is int):
+				d.chain[key] = [float(w[0]) * k, float(w[1]) * k]
+	return d
 
 
 func _end_action() -> void:
@@ -365,6 +417,7 @@ func tick(delta: float) -> void:
 	_counter_t = maxf(0.0, _counter_t - delta)
 	_mark_t = maxf(0.0, _mark_t - delta)
 	_update_mark_icon()
+	_read_command()       # 히트스톱 중에도 방향 기록은 계속 (짧은 중립을 놓치지 않게)
 	if hitstop > 0.0:
 		hitstop -= delta
 		return
@@ -374,9 +427,6 @@ func tick(delta: float) -> void:
 		attack_held = false
 	if attack_held:
 		_attack_held_t += delta
-		if SKILLS_ENABLED and _attack_held_t >= CHARGE_TIME and not _attack_used_cmd:
-			_attack_used_cmd = true
-			_input_link("C")
 	# 가드: 정해진 시간이 지나면 강제로 풀림
 	if _guard_t > 0.0:
 		_guard_t -= delta
@@ -518,7 +568,7 @@ func _check_hits(def: Dictionary, u: float) -> void:
 			continue
 		if n > 0 and _act.t < float(_act.next_hit.get(e, 0.0)):
 			continue
-		if def.get("single", false) and e != mark:
+		if def.get("single", false) and _mark_valid() and e != mark:
 			continue
 		var c: Vector3 = e.global_position
 		var h: float = e.get("hurt_height") if e.get("hurt_height") != null else 1.2

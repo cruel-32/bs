@@ -101,6 +101,7 @@ func _input(event: InputEvent) -> void:
 				_cam_id = -1
 			elif event.index == _attack_id:
 				_attack_id = -1
+				player.cmd_drag = Vector2.ZERO
 				player.release_attack()
 			elif event.index == _guard_id:
 				_guard_id = -1
@@ -133,19 +134,15 @@ func _input(event: InputEvent) -> void:
 			player.rotate_camera(d * CAM_SENS)
 
 
-## 버튼을 누른 채 밀기: 누른 곳에서 40px 넘게 밀면 그 방향 칸. 다른 방향으로 다시 밀면 다음 기술(캔슬 체인)
+## 공격 버튼을 누른 채 끌기 = 방향 입력 (홀드 링크 커맨드). 누른 곳에서 40px 안 = 중립(5), 밖 = 8방향.
+## 위로 끌었다 가운데로 돌아와 다시 위 = 858 같은 식
 func _drag_command(index: int, p: Vector2) -> void:
+	if index != _attack_id:
+		return
 	var start: Vector2 = _down[index][1] if _down.has(index) else p
 	var d := p - start
-	var slot := ""
-	if d.length() > DRAG_CMD:
-		if absf(d.x) > absf(d.y):
-			slot = "D" if d.x > 0.0 else "A"
-		else:
-			slot = "S" if d.y > 0.0 else "W"
-	if slot != _drag_slot.get(index, "") and slot != "":
-		player.press_dir(slot)
-	_drag_slot[index] = slot
+	player.cmd_drag = d.normalized() if d.length() > DRAG_CMD else Vector2.ZERO
+	_drag_slot[index] = "" if d.length() <= DRAG_CMD else "dir"
 	queue_redraw()
 
 

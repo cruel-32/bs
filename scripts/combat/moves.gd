@@ -47,26 +47,27 @@ const MOVES := {
 		"chain": {"link": [0.22, 0.42], "guard": [0.22, 0.42], "cancel_into": ["skill_w", "skill_d"]},
 		"dmg": 20, "hitstop": 0.13, "push": 0.2, "strong": true, "cc": {"type": "airborne", "height": 1.6, "dur": 0.8},
 		"ring": 1.6},
-	# ---------------------------------------------------------------- 홀드 링크 (좌클릭 누른 채 방향키 / 0.6초 차지)
+	# ---------------------------------------------------------------- 홀드 링크 (공격을 누른 채 커맨드, 아래 SKILLS)
+	# 선딜/후딜/피해: 1 돌진 빠름·중간 / 2 찍기 느림·김·강함 / 3 후리기 빠름·짧음·약함 / 4 추적 가장 느림·강함 / 5 회오리 다단·후딜 김
 	"skill_w": {"name": "이단 옆차기 돌진", "clip": "skill_w", "anim_hit": [0.24, 0.55], "link_type": "instant", "cd": 6.0,
-		"startup": 0.12, "active": 0.2, "recovery": 0.35, "chain": {"attack": [0.15, 0.45]},
+		"startup": 0.1, "active": 0.2, "recovery": 0.3, "chain": {"attack": [0.15, 0.45]},
 		"dmg": 22, "hitstop": 0.1, "push": 0.3, "strong": true, "cc": {"type": "knockback", "dist": 2.5, "dur": 0.4},
 		"reach": {"fwd": 0.6, "up": 1.0, "r": 0.9}, "dist": [0.05, 0.6, 5.0]},
 	"skill_s": {"name": "내려찍기", "clip": "skill_s", "anim_hit": [0.58, 0.72], "link_type": "queued", "cd": 5.0,
-		"startup": 0.28, "active": 0.08, "recovery": 0.32, "chain": {"attack": [0.15, 0.4]},
-		"dmg": 24, "hitstop": 0.12, "push": 0.1, "strong": true, "cc": {"type": "stun", "dur": 0.8},
+		"startup": 0.3, "active": 0.08, "recovery": 0.5, "chain": {"attack": [0.3, 0.6]},
+		"dmg": 28, "hitstop": 0.12, "push": 0.1, "strong": true, "cc": {"type": "stun", "dur": 0.8},
 		"reach": {"fwd": 1.0, "up": 0.3, "r": 1.0}, "ring_fx": 2.5, "shock": 2.5},
 	"skill_a": {"name": "다리 후리기", "clip": "skill_a", "anim_hit": [0.43, 0.68], "link_type": "instant", "cd": 7.0,
-		"startup": 0.22, "active": 0.14, "recovery": 0.34, "chain": {"attack": [0.15, 0.4]},
-		"dmg": 18, "hitstop": 0.1, "push": 0.2, "strong": true, "cc": {"type": "airborne", "height": 1.2, "dur": 0.6},
+		"startup": 0.18, "active": 0.14, "recovery": 0.24, "chain": {"attack": [0.1, 0.35]},
+		"dmg": 16, "hitstop": 0.1, "push": 0.2, "strong": true, "cc": {"type": "airborne", "height": 1.2, "dur": 0.6},
 		"ring": 2.2},
 	"skill_d": {"name": "추적 날아차기", "clip": "skill_d", "anim_hit": [0.57, 0.85], "link_type": "queued", "cd": 8.0,
-		"startup": 0.36, "active": 0.16, "recovery": 0.3, "chain": {"attack": [0.15, 0.4]},
-		"dmg": 26, "hitstop": 0.12, "push": 0.3, "strong": true, "single": true, "chase": [0.0, 0.45],
+		"startup": 0.4, "active": 0.16, "recovery": 0.42, "chain": {"attack": [0.25, 0.5]},
+		"dmg": 32, "hitstop": 0.12, "push": 0.3, "strong": true, "single": true, "chase": [0.0, 0.45],
 		"cc": {"type": "knockback", "dist": 2.0, "dur": 0.4}, "reach": {"fwd": 0.8, "up": 1.1, "r": 0.9}},
 	"skill_c": {"name": "검은 비단 회오리", "clip": "skill_c", "anim_hit": [0.15, 0.8], "link_type": "queued", "cd": 12.0,
-		"startup": 0.15, "active": 0.62, "recovery": 0.3, "unstoppable": true,
-		"dmg": 8, "hits": 5, "interval": 0.11, "hitstop": 0.05, "push": 0.0,
+		"startup": 0.25, "active": 0.62, "recovery": 0.6, "unstoppable": true,
+		"dmg": 9, "hits": 5, "interval": 0.11, "hitstop": 0.05, "push": 0.0,
 		"strong": true, "cc": {"type": "pull", "dist": 1.0}, "ring": 2.6, "aura": true},
 	# ---------------------------------------------------------------- 가드 링크 돌진 (Space 누른 채 방향키)
 	"dash": {"name": "철벽 비단 돌진", "clip": "", "startup": 0.0, "active": 0.32, "recovery": 0.1, "cd": 4.0,
@@ -83,5 +84,17 @@ const MOVES := {
 ## 가드 중에도 홀드 링크·따닥 점프 가능
 const GUARD := {"active": 0.4, "perfect": 0.15, "recovery": 0.12, "reduce": 0.8}
 
-## 홀드 링크 칸 → 기술 (나중에 스킬 트리에서 바꿔 끼움)
-const SLOTS := {"W": "skill_w", "S": "skill_s", "A": "skill_a", "D": "skill_d", "C": "skill_c"}
+## 공격 속도: 프레임 데이터의 모든 시간(선딜·판정·후딜·캔슬 창)을 1/SPEED 배로 늘려 씀. 12-16 사용자: 30% 느리게 → 0.7
+const SPEED := 0.7
+
+## 홀드 링크 커맨드 (12-16 사용자, 철권식 넘패드 표기): 공격을 누른 채 방향 입력.
+## 7 8 9 = ↖ ↑ ↗ / 4 5 6 = ← 중립 → / 1 2 3 = ↙ ↓ ↘. 5(중립)는 방향키를 모두 뗀 상태. 게임 안에선 화살표로 보임
+## 순서 = 스킬 번호 (스킬1~5). 나중에 스킬 트리에서 skill 을 바꿔 끼움
+const SKILLS := [
+	{"skill": "skill_w", "cmd": "858"},
+	{"skill": "skill_s", "cmd": "252"},
+	{"skill": "skill_a", "cmd": "454"},
+	{"skill": "skill_d", "cmd": "656"},
+	{"skill": "skill_c", "cmd": "236"},
+]
+const CMD_TIME := 0.5     ## 커맨드 첫 입력부터 마지막 입력까지 이 시간 안이어야 함

@@ -1,7 +1,7 @@
 extends SceneTree
 ## 개발용 전투 시험: 고블린 앞에서 평타 4타 · 홀드 링크 · 가드를 자동으로 넣고 스크린샷·로그를 남긴다.
 ## 사용: xvfb-run godot --path . -s tools/combat_shot.gd -- <저장 폴더>   (SHOTS=0 이면 로그만)
-## 각 줄: [프레임, 할 일]. 할 일 = attack/release/guard/unguard/cmd:W/shot:이름/log
+## 각 줄: [프레임, 할 일]. 할 일 = attack/release/guard/unguard/dir:x,y(공격 버튼 끌기 방향)/shot:이름/log
 
 var out_dir := "user://combat_shots"
 var frame := 0
@@ -9,11 +9,13 @@ var field: Node
 var plan := [
 	[20, "guard"], [23, "unguard"], [30, "guard"], [33, "unguard"], [36, "shot:gjump0"], [44, "log"],
 	[50, "setup"], [70, "face"],
-	[90, "attack"], [92, "release"], [108, "attack"], [110, "release"], [127, "attack"], [129, "release"], [148, "attack"], [150, "release"],
-	[96, "shot:c1"], [114, "shot:c2"], [134, "shot:c3"], [162, "shot:c4"], [200, "log"],
-	[240, "attack"], [242, "release"], [300, "attack"], [302, "release"], [330, "log"],
-	[360, "guard"], [364, "shot:guard"], [366, "unguard"], [420, "guard"], [424, "unguard"], [430, "guard"], [438, "shot:gjump"], [446, "log"], [440, "unguard"],
-	[640, "log"], [470, "end"],
+	[100, "attack"], [102, "release"], [124, "attack"], [126, "release"], [150, "attack"], [152, "release"], [178, "attack"], [180, "release"],
+	[108, "shot:c1"], [134, "shot:c2"], [160, "shot:c3"], [195, "shot:c4"], [235, "log"],
+	[258, "log"], [260, "dir:1,0"], [262, "attack"], [264, "release"], [266, "dir:0,0"], [300, "log"],
+	[330, "attack"], [336, "dir:0,-1"], [340, "dir:0,0"], [344, "dir:0,-1"], [348, "dir:0,0"], [352, "release"], [356, "shot:skill1"],
+	[430, "attack"], [433, "dir:0,1"], [437, "dir:1,1"], [441, "dir:1,0"], [446, "dir:0,0"], [450, "release"], [462, "shot:skill5"], [500, "log"],
+	[560, "guard"], [564, "shot:guard"], [566, "unguard"], [600, "guard"], [604, "unguard"], [610, "guard"], [618, "shot:gjump"], [626, "log"], [620, "unguard"],
+	[650, "end"],
 ]
 
 
@@ -51,12 +53,13 @@ func _process(_delta: float) -> bool:
 			p.press_guard(true)
 		elif what == "unguard":
 			p.press_guard(false)
-		elif what.begins_with("cmd:"):
-			p.press_dir(what.substr(4))
+		elif what.begins_with("dir:"):
+			var xy := what.substr(4).split(",")
+			p.cmd_drag = Vector2(float(xy[0]), float(xy[1]))
 		elif what.begins_with("shot:") and OS.get_environment("SHOTS") != "0":
 			root.get_texture().get_image().save_png(out_dir.path_join(what.substr(5) + ".png"))
 		elif what == "log":
-			var line := "[combat] f%d hp=%d y=%.2f" % [frame, int(p.combat.hp), p.global_position.y]
+			var line := "[combat] f%d hp=%d y=%.2f rot=%.0f" % [frame, int(p.combat.hp), p.global_position.y, rad_to_deg(p.model.rotation.y)]
 			for g in root.get_tree().get_nodes_in_group("enemy"):
 				line += " goblin(hp=%d %s)" % [int(g.hp), g._state]
 			line += " cd=" + str(p.combat.cooldowns)

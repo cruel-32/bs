@@ -39,8 +39,6 @@ const JUMP_SQUAT := 0.08         ## 점프 전 웅크리는 시간
 const GUARD_SPEED := 0.45        ## 가드 중 이동 속도 (걷기 대비)
 const MOVE_ACTIONS := [&"move_forward", &"move_back", &"move_left", &"move_right"]
 ## 홀드 링크 커맨드는 키 그대로: W 위, S 아래, A 왼쪽, D 오른쪽
-const DIR_SLOT := {&"move_forward": "W", &"move_back": "S", &"move_left": "A", &"move_right": "D"}
-const DIR_VEC := {"W": Vector2(0, -1), "S": Vector2(0, 1), "A": Vector2(-1, 0), "D": Vector2(1, 0)}
 ## 감정표현: 키 번호 → [말풍선 표정 그림, 몸동작 클립]
 const EMOTES := [["laugh", "joy"], ["smile", "wave"], ["angry", "angry"], ["sad", "sad"],
 	["rage", "angry"], ["panic", "panic"], ["surprise", "surprise"], ["touched", "touched"]]
@@ -54,6 +52,8 @@ var spring: SpringArm3D
 var camera: Camera3D
 ## 자동 조작 (스크린샷·테스트 도구용): sim_move 가 0 이 아니면 키 입력 대신 씀
 var sim_move := Vector2.ZERO
+## 터치: 공격 버튼을 누른 채 끈 방향 (홀드 링크 커맨드용, touch_controls 가 넣음)
+var cmd_drag := Vector2.ZERO
 var sim_run := false
 var sim_jump := false
 var _run_latched := false
@@ -186,10 +186,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.physical_keycode == KEY_G:
 			spawn_goblin()
 		for act in MOVE_ACTIONS:
-			if event.is_action(act) and combat.SKILLS_ENABLED and (combat.attack_held or combat.guard_held):
-				# 좌클릭을 누른 채 = 홀드 링크 커맨드, Space 를 누른 채 = 돌진 (달리기 판정엔 안 씀)
-				press_dir(DIR_SLOT[act])
-			elif event.is_action(act):
+			# 공격을 누른 채 = 홀드 링크 커맨드 입력 중 (hero_combat 가 매 틱 방향을 읽음). 달리기 판정엔 안 씀
+			if event.is_action(act) and not combat.attack_held:
 				var now := Time.get_ticks_msec() / 1000.0
 				if now - float(_last_tap.get(act, -10.0)) < DOUBLE_TAP:
 					_run_latched = true
@@ -360,10 +358,19 @@ func press_guard(pressed: bool) -> void:
 		_guard_jump_req = true
 
 
-## 방향 커맨드 (키 그대로 W/A/S/D). 돌진 방향은 이동처럼 카메라 기준
-func press_dir(slot: String) -> void:
-	var v: Vector2 = DIR_VEC[slot]
-	combat.press_dir(slot, Basis(Vector3.UP, cam_yaw.rotation.y) * Vector3(v.x, 0.0, v.y))
+## 지금 넣고 있는 방향 (x 오른쪽, y 아래=뒤). 공격 버튼 끌기 > 키보드 > 이동 스틱 순
+func command_vec() -> Vector2:
+	if cmd_drag != Vector2.ZERO:
+		return cmd_drag
+	var v := Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back")
+	if v != Vector2.ZERO:
+		return v
+	return sim_move
+
+
+## 방향 벡터를 카메라 기준 월드 방향으로
+func cam_dir(v: Vector2) -> Vector3:
+	return Basis(Vector3.UP, cam_yaw.rotation.y) * Vector3(v.x, 0.0, v.y).normalized()
 
 
 ## 시험용 고블린 한 마리를 앞쪽 3m 에 소환 (G 키·화면 왼쪽 위 버튼)
