@@ -20,6 +20,7 @@ var _cam_id := -1
 var _cam_last := Vector2.ZERO
 var _attack_id := -1
 var _guard_id := -1
+var _jump_id := -1
 var _pinch_id := -1          # 오른쪽 두 번째 손가락 (줌)
 var _pinch_dist := 0.0
 var _pinch_other := -1       # 줌 짝 손가락 (_cam_id 또는 조이스틱이던 손가락)
@@ -48,6 +49,13 @@ func _stick_home() -> Vector2:
 	return Vector2(70.0 + STICK_R, s.y - 60.0 - STICK_R)
 
 
+## 점프 버튼: 공격 버튼 바로 위
+func _jump_rect() -> Rect2:
+	var r := 44.0
+	var c := _attack_rect().get_center() + Vector2(-6.0, -140.0)
+	return Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0)
+
+
 func _guard_rect() -> Rect2:
 	# 공격 버튼 왼쪽 위에 붙여 둔다 (두 그림 테두리 사이 약 10px)
 	var jr := _attack_rect()
@@ -61,10 +69,14 @@ func _input(event: InputEvent) -> void:
 		if event.pressed:
 			_pos[event.index] = event.position
 			_down[event.index] = [Time.get_ticks_msec(), event.position]
-			var on_button := _guard_rect().grow(16.0).has_point(event.position) or _attack_rect().grow(20.0).has_point(event.position)
+			var on_button := _guard_rect().grow(16.0).has_point(event.position) or _attack_rect().grow(20.0).has_point(event.position) \
+				or _jump_rect().grow(12.0).has_point(event.position)
 			var mate := -1 if on_button else _pinch_mate(event.index)
 			if _pinch_id < 0 and mate >= 0:
 				_start_pinch(event.index, mate)
+			elif _jump_rect().grow(12.0).has_point(event.position):
+				_jump_id = event.index
+				player.press_jump()
 			elif _guard_rect().grow(16.0).has_point(event.position):
 				_guard_id = event.index
 				_drag_slot[event.index] = ""
@@ -105,6 +117,8 @@ func _input(event: InputEvent) -> void:
 				_attack_id = -1
 				player.cmd_drag = Vector2.ZERO
 				player.release_attack()
+			elif event.index == _jump_id:
+				_jump_id = -1
 			elif event.index == _guard_id:
 				_guard_id = -1
 				player.press_guard(false)
@@ -196,6 +210,10 @@ func _draw() -> void:
 	draw_texture_rect(_t("btn_defense_pressed" if _guard_id >= 0 else "btn_defense_normal"), dr.grow(dr.size.x * 0.06), false)
 	draw_string_outline(f, Vector2(dr.position.x, dr.end.y - 14), "방어", HORIZONTAL_ALIGNMENT_CENTER, dr.size.x, 15, 4, Color(0.02, 0.05, 0.15, 0.9))
 	draw_string(f, Vector2(dr.position.x, dr.end.y - 14), "방어", HORIZONTAL_ALIGNMENT_CENTER, dr.size.x, 15, Color(0.9, 0.95, 1.0))
+	var jp := _jump_rect()
+	draw_texture_rect(_t("btn_jump_pressed" if _jump_id >= 0 else "btn_jump_normal"), jp.grow(jp.size.x * 0.06), false)
+	draw_string_outline(f, Vector2(jp.position.x, jp.end.y - 12), "점프", HORIZONTAL_ALIGNMENT_CENTER, jp.size.x, 14, 4, Color(0.02, 0.05, 0.15, 0.9))
+	draw_string(f, Vector2(jp.position.x, jp.end.y - 12), "점프", HORIZONTAL_ALIGNMENT_CENTER, jp.size.x, 14, Color(1.0, 0.95, 0.8))
 	var base := _stick_origin if _stick_id >= 0 else _stick_home()
 	var br := STICK_R * 1.15
 	draw_texture_rect(_t("joystick_base"), Rect2(base - Vector2(br, br), Vector2(br, br) * 2.0), false, Color(1, 1, 1, 0.9 if _stick_id >= 0 else 0.6))

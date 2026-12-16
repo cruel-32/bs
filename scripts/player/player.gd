@@ -38,7 +38,7 @@ const DOUBLE_TAP := 0.3          ## 같은 방향을 이 시간 안에 두 번 �
 const JUMP_SQUAT := 0.08         ## 점프 전 웅크리는 시간
 const GUARD_SPEED := 0.45        ## 가드 중 이동 속도 (걷기 대비)
 ## 달리다 가드: 그 자리에 서지 않고 달리던 방향으로 미끄러지며 이만큼(m/s²)씩 느려짐 (12-16 사용자).
-## 가드 따닥 점프는 가드에 들어올 때 속도를 그대로 이어받아 '달리다 점프'처럼 멀리 뜀
+## 가드 중 점프(Shift)는 가드에 들어올 때 속도를 그대로 이어받아 '달리다 점프'처럼 멀리 뜀
 const GUARD_SLIDE_DECEL := 3.5
 const MOVE_ACTIONS := [&"move_forward", &"move_back", &"move_left", &"move_right"]
 ## 홀드 링크 커맨드는 키 그대로: W 위, S 아래, A 왼쪽, D 오른쪽
@@ -268,6 +268,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			release_attack()
 	elif event.is_action(&"guard") and not event.is_echo():
 		press_guard(event.is_pressed())
+	elif event.is_action_pressed(&"jump") and not event.is_echo():
+		press_jump()
 	elif event.is_action_pressed(&"ui_cancel"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -294,6 +296,8 @@ func _keyboard_mode_input(event: InputEvent) -> void:
 			release_attack()
 	elif event.physical_keycode == KEY_K:
 		press_guard(event.pressed)
+	elif event.pressed and event.is_action(&"jump"):
+		press_jump()
 
 
 ## 카메라 줌: 거리에 ratio 를 곱함 (1 보다 작으면 가까이)
@@ -442,6 +446,15 @@ func release_attack() -> void:
 
 
 ## 방어(Space·터치 버튼) 누름·뗌. 빠르게 두 번 = 숙인 가드에서 바로 점프
+## 점프 (PC Shift, 모바일 점프 버튼). 가드 중이면 가드를 풀고 숙인 자세에서 바로 뜀(가드 들어올 때 속도 이어받음)
+func press_jump() -> void:
+	if combat.guarding() and is_on_floor():
+		if combat.jump_from_guard():
+			_guard_jump_req = true
+		return
+	sim_jump = true
+
+
 func press_guard(pressed: bool) -> void:
 	if not pressed:
 		combat.release_guard()
