@@ -7,14 +7,13 @@ var out_dir := "user://combat_shots"
 var frame := 0
 var field: Node
 var plan := [
-	[30, "setup"], [70, "face"],
-	[90, "attack"], [92, "release"], [98, "attack"], [100, "release"], [106, "attack"], [108, "release"], [114, "attack"], [116, "release"],
-	[96, "shot:c1"], [106, "shot:c2"], [118, "shot:c3"], [132, "shot:c4"], [150, "log"],
-	[160, "attack"], [168, "cmd:S"], [172, "release"], [176, "shot:s"], [190, "shot:s2"], [210, "log"],
-	[240, "attack"], [246, "cmd:A"], [250, "release"], [262, "shot:a"], [290, "log"],
-	[320, "attack"], [400, "release"], [370, "shot:charge"], [420, "log"],
-	[440, "guard"], [500, "shot:guard"], [560, "unguard"], [562, "guard"], [565, "unguard"], [567, "guard"], [575, "shot:gjump"], [600, "unguard"],
-	[640, "log"], [700, "end"],
+	[20, "guard"], [23, "unguard"], [30, "guard"], [33, "unguard"], [36, "shot:gjump0"], [44, "log"],
+	[50, "setup"], [70, "face"],
+	[90, "attack"], [92, "release"], [108, "attack"], [110, "release"], [127, "attack"], [129, "release"], [148, "attack"], [150, "release"],
+	[96, "shot:c1"], [114, "shot:c2"], [134, "shot:c3"], [162, "shot:c4"], [200, "log"],
+	[240, "attack"], [242, "release"], [300, "attack"], [302, "release"], [330, "log"],
+	[360, "guard"], [364, "shot:guard"], [366, "unguard"], [420, "guard"], [424, "unguard"], [430, "guard"], [438, "shot:gjump"], [446, "log"], [440, "unguard"],
+	[640, "log"], [470, "end"],
 ]
 
 
@@ -57,7 +56,7 @@ func _process(_delta: float) -> bool:
 		elif what.begins_with("shot:") and OS.get_environment("SHOTS") != "0":
 			root.get_texture().get_image().save_png(out_dir.path_join(what.substr(5) + ".png"))
 		elif what == "log":
-			var line := "[combat] f%d hp=%d" % [frame, int(p.combat.hp)]
+			var line := "[combat] f%d hp=%d y=%.2f" % [frame, int(p.combat.hp), p.global_position.y]
 			for g in root.get_tree().get_nodes_in_group("enemy"):
 				line += " goblin(hp=%d %s)" % [int(g.hp), g._state]
 			line += " cd=" + str(p.combat.cooldowns)

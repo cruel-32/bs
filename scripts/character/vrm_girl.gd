@@ -446,15 +446,18 @@ func move_info(name_: String) -> Dictionary:
 
 
 ## 모션캡처 동작 재생 (킥 등). speed 배속. 하던 동작은 빠르게 사라짐. 실제 길이(초)를 돌려줌
-func play_move(name_: String, speed := 1.0) -> float:
+## time_map = [[게임 시각, 모션 비율], ...]: 구간마다 모션 빠르기를 바꿔 선딜·판정·후딜 시간에 맞춤 (전투 프레임 데이터)
+func play_move(name_: String, speed := 1.0, time_map: Array = []) -> float:
 	var c := _move_clip(name_)
 	if c.is_empty():
 		return 0.0
 	for m in _moves:
 		if not m.has("out"):
 			m.out = 0.0
-	_moves.append({"name": name_, "t": 0.0, "speed": speed})
+	_moves.append({"name": name_, "t": 0.0, "speed": speed, "map": time_map})
 	_clips = _clips.filter(func(x): return x.name not in ["glasses", "hair"])
+	if not time_map.is_empty():
+		return float(time_map[-1][0])
 	return float(c.len) / speed
 
 
@@ -499,6 +502,18 @@ func _move_sample(c: Dictionary, t: float, looped := false) -> Array:
 	return [out, hp]
 
 
+static func _map_time(map: Array, t: float) -> float:
+	if t <= float(map[0][0]):
+		return float(map[0][1])
+	for i in range(1, map.size()):
+		var t1 := float(map[i][0])
+		if t <= t1:
+			var t0 := float(map[i - 1][0])
+			var k := (t - t0) / maxf(t1 - t0, 0.0001)
+			return lerpf(float(map[i - 1][1]), float(map[i][1]), k)
+	return float(map[-1][1])
+
+
 func _ov_put(q: Dictionary, hp: Vector3, w: float, keys) -> void:
 	if w <= 0.001:
 		return
@@ -537,6 +552,11 @@ func _update_moves(moving: bool, delta: float) -> void:
 		var c := _move_clip(m.name)
 		m.t += delta * float(m.get("speed", 1.0))
 		var L: float = c.len
+		var map: Array = m.get("map", [])
+		var at: float = m.t          # 모션 안의 시각
+		if not map.is_empty():
+			L = float(map[-1][0])
+			at = _map_time(map, m.t) * float(c.len)
 		var w := clampf(m.t / MOVE_FADE_IN, 0.0, 1.0) * clampf((L - m.t) / MOVE_FADE_OUT, 0.0, 1.0)
 		if m.has("out"):
 			m.out += delta
@@ -544,7 +564,7 @@ func _update_moves(moving: bool, delta: float) -> void:
 		if m.t >= L or (m.has("out") and m.out >= MOVE_FADE_IN):
 			continue
 		keep.append(m)
-		var r := _move_sample(c, m.t)
+		var r := _move_sample(c, at)
 		_ov_put(r[0], r[1], w * w * (3.0 - 2.0 * w), null)
 	_moves = keep
 

@@ -12,18 +12,15 @@ const Moves := preload("res://scripts/combat/moves.gd")
 const HitFx := preload("res://scripts/combat/hit_fx.gd")
 const Trail := preload("res://scripts/combat/trail.gd")
 
-const BUFFER := 0.35          ## 입력 기억 시간
+const BUFFER := 0.12          ## 선입력: 캔슬 창이 열리기 이만큼 전부터 누른 것은 기억했다가 창이 열리면 냄
 const CHARGE_TIME := 0.6
-const COMBO_RESET := 1.0
-const PERFECT_WINDOW := 0.15
+
 const GUARD_TAP := 0.25       ## 가드 따닥 점프 간격 (모바일 0.3)
-const GUARD_REDUCE := 0.8
 const AIM_ANGLE := deg_to_rad(45.0)
 const AIM_RANGE := 6.0
 const MARK_TIME := 4.0
 const MARK_RANGE := 15.0
 const MAX_HP := 300.0
-const ATTACK_SPEED := 2.0     ## 공격 동작 배속 (12-16 사용자: 지금의 두 배)
 ## 홀드 링크 스킬·돌진 켜기. 12-16 사용자 지시로 꺼 둠 (입력 시간·스킬별 선딜/후딜/캔슬 규칙을 다시 정한 뒤 켬)
 const SKILLS_ENABLED := false
 
@@ -48,13 +45,16 @@ var _mark_icon: Label3D
 # 지금 동작
 var _act := {}                ## {name, def, t, len, hit: {적: 맞힌 횟수}, next_hit}
 var _combo := 0               ## 다음 평타 번호
-var _combo_idle := 0.0
-var _buffer := {}             ## {kind: attack|skill|guard, slot, t}
+var _buffer := {}             ## 선입력 {kind: attack|link, skill, t}
 var _attack_held_t := 0.0
 var _attack_used_cmd := false
 var _attack_src := "" ## 이번 누름에서 커맨드를 냈는지 (차지 판정)
 var _guard_press_t := -10.0   ## 마지막 가드 누른 시각
 var _guard_prev_press := -10.0
+var _guard_t := 0.0           ## 가드 남은 시간 (> 0 이면 가드 중)
+var _guard_start := -10.0
+var _guard_rec := 0.0         ## 가드가 풀린 뒤 잠깐 못 움직임
+var _guard_fx: MeshInstance3D
 var _counter_t := 0.0         ## 퍼펙트 가드 직후 반격 가능 시간
 var _stagger := 0.0           ## 피격 경직
 var _cc := {}                 ## {type, t} 주인공에게 걸린 CC
@@ -84,21 +84,22 @@ func _ready() -> void:
 
 
 # ================================================================ 상태 질문 (player 가 씀)
+## 동작(선딜·판정·후딜) 중이거나 경직·CC 중이면 true → 이동·다른 행동 불가
 func busy() -> bool:
-	return not _act.is_empty() or _stagger > 0.0 or not _cc.is_empty()
+	return (not _act.is_empty() and not _act.get("done", false)) or _stagger > 0.0 or not _cc.is_empty() or _guard_t > 0.0
 
 
 func frozen() -> bool:
 	return hitstop > 0.0
 
 
+## 가드 이펙트가 떠 있는 동안만 가드
 func guarding() -> bool:
-	return guard_held and _act.is_empty() and _stagger <= 0.0 and _cc.is_empty() and player.is_on_floor()
+	return _guard_t > 0.0
 
 
-## 좌클릭을 누르고 있으면 방향키는 커맨드라 발이 고정됨 (스킬을 꺼 둔 동안은 동작 중에만)
 func move_locked() -> bool:
-	return (attack_held and SKILLS_ENABLED) or busy()
+	return busy() or _guard_rec > 0.0
 
 
 func is_stunned() -> bool:
@@ -118,7 +119,7 @@ func press_attack(source := "") -> void:
 	attack_held = true
 	_attack_held_t = 0.0
 	_attack_used_cmd = false
-	_request({"kind": "attack"})
+	_input_attack()
 
 
 func release_attack() -> void:
@@ -131,22 +132,22 @@ func press_dir(slot: String, cam_dir: Vector3) -> void:
 		return
 	if attack_held:
 		_attack_used_cmd = true
-		_request({"kind": "skill", "slot": slot})
+		_input_link(slot)
 	elif guard_held and player.is_on_floor():
-		_request({"kind": "dash", "dir": cam_dir})
+		_input_dash(cam_dir)
 
 
-## 가드 누름. 따닥이면 true (player 가 점프)
+## 가드 누름. 따닥이면 true (player 가 점프). 누르고 있어도 가드는 GUARD.active 초 뒤 강제로 풀림
 func press_guard() -> bool:
 	guard_held = true
 	_guard_prev_press = _guard_press_t
 	_guard_press_t = _now
-	if not _act.is_empty():
-		_request({"kind": "guard"})
-	if _now - _guard_prev_press < GUARD_TAP and _act.is_empty() and _cc.is_empty() and _stagger <= 0.0:
+	if _now - _guard_prev_press < GUARD_TAP and _guard_t > 0.0 and _cc.is_empty() and _stagger <= 0.0:
+		# 따닥: 숙인 가드 자세에서 바로 점프
 		_guard_press_t = -10.0
-		guard_held = false
+		_end_guard(false)
 		return true
+	_input_guard()
 	return false
 
 
@@ -154,74 +155,156 @@ func release_guard() -> void:
 	guard_held = false
 
 
-func _request(b: Dictionary) -> void:
-	b.t = _now
-	if _cc.size() > 0 or _stagger > 0.0:
+func _can_act() -> bool:
+	return _cc.is_empty() and _stagger <= 0.0
+
+
+## 캔슬 창이 지금 열려 있는지 (kind = attack | link | guard). 후딜레이 시작 기준 시간으로 봄
+func _window_open(kind: String) -> bool:
+	if _act.is_empty():
+		return false
+	var def: Dictionary = _act.def
+	var ch: Dictionary = def.get("chain", {})
+	if not ch.has(kind):
+		return false
+	if def.get("confirm", false) and _act.hit.is_empty():
+		return false     # 헛치면 캔슬 불가
+	var w: Array = ch[kind]
+	var r: float = _act.t - _act.rec_at
+	return r >= float(w[0]) and r <= float(w[1])
+
+
+## 창이 곧 열리는지 (선입력 받아 줄 만큼 가까움)
+func _window_soon(kind: String) -> bool:
+	if _act.is_empty() or _act.get("done", false):
+		return false
+	var ch: Dictionary = _act.def.get("chain", {})
+	if not ch.has(kind):
+		return false
+	var r: float = _act.t - _act.rec_at
+	return r < float(ch[kind][0]) and r >= float(ch[kind][0]) - BUFFER
+
+
+func _input_attack() -> void:
+	if not _can_act():
+		return
+	if _guard_t > 0.0 and _counter_t <= 0.0:
 		return
 	if _act.is_empty():
-		_execute(b)
+		_start_attack(0)
+	elif _window_open("attack"):
+		_start_attack(_combo)
+	elif _window_soon("attack"):
+		_buffer = {"kind": "attack", "t": _now}
+	elif _act.get("done", false):
+		_start_attack(0)         # 입력 가능 시간이 지난 뒤 = 다시 1타
+	# 그 밖(선딜·판정·창 밖 후딜) 은 무시
+
+
+func _start_attack(i: int) -> void:
+	if _counter_t > 0.0:
+		_counter_t = 0.0
+		_end_guard(false)
+		_start("counter")
+		_combo = 0
 		return
-	var def: Dictionary = _act.def
-	var u: float = _act.t / _act.len
-	if u >= float(def.recover) and _can_cancel(def, b):
-		_execute(b)
-	else:
-		_buffer = b
+	if not player.is_on_floor():
+		return
+	_start(Moves.COMBO[i])
+	_combo = i + 1 if i + 1 < Moves.COMBO.size() else Moves.COMBO.size()   # 4타 뒤엔 공격 창 없음 → 다시 1타
 
 
-func _can_cancel(def: Dictionary, b: Dictionary) -> bool:
-	if def.get("cancel", true) == false:
-		return false
-	if b.kind == "guard":
-		return def.get("guard_cancel", true)
-	return true
+func _input_link(slot: String) -> void:
+	if not _can_act():
+		return
+	var n: String = Moves.SLOTS.get(slot, "")
+	if n == "" or float(cooldowns.get(n, 0.0)) > 0.0:
+		return
+	var def: Dictionary = Moves.MOVES[n]
+	if def.get("single", false) and not _mark_valid():
+		return
+	if _guard_t > 0.0:
+		_end_guard(false)
+		_fire_skill(n)
+		return
+	if _act.is_empty() or _act.get("done", false):
+		return       # 홀드 링크는 공격·가드 뒤에 이어 넣는 입력
+	var allowed: Array = _act.def.get("chain", {}).get("cancel_into", [])
+	if not allowed.is_empty() and n not in allowed:
+		return
+	if _window_open("link"):
+		_fire_skill(n)
+	elif def.get("link_type", "queued") == "instant" and _act.t < _act.def.startup and not _act.def.get("confirm", false):
+		_fire_skill(n)        # 앞 공격 판정이 나오기 전에 끊고 바로
+	elif _act.t < _act.rec_at + float(_act.def.get("chain", {}).get("link", [0.0, -1.0])[0]):
+		_buffer = {"kind": "link", "skill": n, "t": _now}   # 선입력: link 창이 열리면 나감
 
 
-func _execute(b: Dictionary) -> void:
-	_buffer = {}
-	match b.kind:
-		"attack":
-			if _counter_t > 0.0:
-				_counter_t = 0.0
-				_start("counter")
-			elif player.is_on_floor():
-				_start(Moves.COMBO[_combo])
-				_combo = (_combo + 1) % Moves.COMBO.size()
-		"skill":
-			var n: String = Moves.SLOTS.get(b.slot, "")
-			if n == "" or float(cooldowns.get(n, 0.0)) > 0.0 or not player.is_on_floor():
-				return
-			var def: Dictionary = Moves.MOVES[n]
-			if def.get("single", false) and not _mark_valid():
-				return
-			_start(n)
-			cooldowns[n] = float(def.cd)
-		"dash":
-			if float(cooldowns.get("dash", 0.0)) > 0.0:
-				return
-			var d: Vector3 = b.dir
-			if d.length() > 0.1:
-				model.rotation.y = atan2(-d.x, -d.z)
-			_start("dash", false)
-			cooldowns["dash"] = float(Moves.MOVES.dash.cd)
-		"guard":
-			_end_action()
+func _fire_skill(n: String) -> void:
+	if not player.is_on_floor():
+		return
+	_start(n)
+	cooldowns[n] = float(Moves.MOVES[n].get("cd", 0.0))
+	_combo = 0
+
+
+func _input_dash(cam_dir: Vector3) -> void:
+	if float(cooldowns.get("dash", 0.0)) > 0.0 or not _can_act():
+		return
+	if not (_guard_t > 0.0 or _act.is_empty() or _act.get("done", false)):
+		return
+	_end_guard(false)
+	if cam_dir.length() > 0.1:
+		model.rotation.y = atan2(-cam_dir.x, -cam_dir.z)
+	_start("dash", false)
+	cooldowns["dash"] = float(Moves.MOVES.dash.cd)
+
+
+func _input_guard() -> void:
+	if not _can_act() or _guard_rec > 0.0 or _guard_t > 0.0 or not player.is_on_floor():
+		return
+	if not _act.is_empty() and not _act.get("done", false):
+		if not _window_open("guard"):
+			return
+	_end_action()
+	_guard_t = float(Moves.GUARD.active)
+	_guard_start = _now
+	_show_guard_fx()
+
+
+func _end_guard(with_recovery := true) -> void:
+	if _guard_t <= 0.0:
+		return
+	_guard_t = 0.0
+	if with_recovery:
+		_guard_rec = float(Moves.GUARD.recovery)
+	if _guard_fx:
+		_guard_fx.visible = false
 
 
 func _start(name_: String, aim := true) -> void:
 	var def: Dictionary = Moves.MOVES[name_]
 	if not _act.is_empty():
 		_end_action()
+	_buffer = {}
 	if aim:
 		_aim(def)
-	var L := float(def.get("len", 0.5))
-	var spd := ATTACK_SPEED if def.get("dmg", 0) > 0 else 1.0
-	L /= spd
+	var s := float(def.get("startup", 0.0))
+	var a := float(def.get("active", 0.1))
+	var r := float(def.get("recovery", 0.3))
+	var total := s + a + r
+	# 캔슬 창이 후딜레이보다 길면 끝난 뒤에도 그만큼 기다려 줌 (그동안은 자유롭게 움직임)
+	var linger := 0.0
+	for w in def.get("chain", {}).values():
+		if w is Array and w.size() == 2 and (w[0] is float or w[0] is int):
+			linger = maxf(linger, s + a + float(w[1]))
 	if def.clip != "" and model.has_method("play_move"):
-		var l2: float = model.play_move(def.clip, spd)
-		if l2 > 0.0:
-			L = l2
-	_act = {"name": name_, "def": def, "t": 0.0, "len": L, "hit": {}, "next_hit": {}, "start_pos": player.global_position}
+		var ah: Array = def.get("anim_hit", [0.3, 0.6])
+		model.play_move(def.clip, 1.0, [[0.0, 0.0], [s, float(ah[0])], [s + a, float(ah[1])], [total, 1.0]])
+	if OS.get_environment("COMBAT_LOG") != "":
+		print("[start] %s at %.2f" % [name_, _now])
+	_act = {"name": name_, "def": def, "t": 0.0, "len": total, "rec_at": s + a, "linger": maxf(linger, total),
+		"active": [[s / total, (s + a) / total]], "hit": {}, "next_hit": {}}
 	if def.get("full_invuln", 0.0) > 0.0:
 		full_invuln = maxf(full_invuln, float(def.full_invuln))
 	if def.get("aura", false):
@@ -236,7 +319,6 @@ func _end_action() -> void:
 	if _act.t < _act.len and model.has_method("stop_moves"):
 		model.stop_moves()
 	_act = {}
-	_combo_idle = 0.0
 
 
 ## 겨누기: ① 단일 기술은 표식 대상 ② 방금 맞힌 적 ③ 카메라 정면 45°·6m 안 가장 가까운 적 ④ 그대로
@@ -294,34 +376,50 @@ func tick(delta: float) -> void:
 		_attack_held_t += delta
 		if SKILLS_ENABLED and _attack_held_t >= CHARGE_TIME and not _attack_used_cmd:
 			_attack_used_cmd = true
-			_request({"kind": "skill", "slot": "C"})
+			_input_link("C")
+	# 가드: 정해진 시간이 지나면 강제로 풀림
+	if _guard_t > 0.0:
+		_guard_t -= delta
+		_update_guard_fx()
+		if _guard_t <= 0.0:
+			_guard_t = 0.0001
+			_end_guard(true)
+	_guard_rec = maxf(0.0, _guard_rec - delta)
 	# CC·경직
 	if not _cc.is_empty():
 		_cc.t -= delta
 		if _cc.t <= 0.0 and (player.is_on_floor() or _cc.type != "airborne"):
 			_cc = {}
-			if model.has_method("set_down"):
-				model.set_down(false)
 	_stagger = maxf(0.0, _stagger - delta)
 	if _act.is_empty():
-		_combo_idle += delta
-		if _combo_idle > COMBO_RESET:
-			_combo = 0
-		if not _buffer.is_empty() and _now - float(_buffer.t) < BUFFER and _cc.is_empty() and _stagger <= 0.0:
-			_execute(_buffer)
 		return
 	var def: Dictionary = _act.def
 	_act.t += delta
 	var u: float = _act.t / _act.len
-	_update_trails(def, u)
-	_check_hits(def, u)
-	if u >= float(def.recover) and not _buffer.is_empty():
-		if _now - float(_buffer.t) < BUFFER + float(def.recover) * float(_act.len) and _can_cancel(def, _buffer):
-			_execute(_buffer)
+	if not _act.get("done", false):
+		_update_trails(u)
+		_check_hits(def, u)
+	# 선입력: 창이 열리는 순간 냄
+	if not _buffer.is_empty():
+		if _now - float(_buffer.t) > BUFFER + 0.5:
+			_buffer = {}
+		elif _buffer.kind == "attack" and _window_open("attack"):
+			_buffer = {}
+			_start_attack(_combo)
 			return
-		_buffer = {}
-	if _act.t >= _act.len:
-		_end_action()
+		elif _buffer.kind == "link" and _window_open("link"):
+			var n: String = _buffer.skill
+			_buffer = {}
+			if attack_held or true:
+				_fire_skill(n)
+			return
+	if _act.t >= _act.len and not _act.get("done", false):
+		_act.done = true          # 후딜레이 끝: 움직일 수 있음 (캔슬 창은 linger 까지 남음)
+		if def.get("aura", false):
+			_show_aura(false)
+	if _act.t >= float(_act.linger):
+		_act = {}
+		_combo = 0
 
 
 ## 동작 중 몸을 옮기는 속도 (dist 구간 / 추적 / 그 밖엔 모션캡처 이동량 / CC 밀림)
@@ -332,7 +430,7 @@ func body_velocity() -> Vector3:
 		return _cc_vel
 	if _stagger > 0.0:
 		return _cc_vel
-	if _act.is_empty():
+	if _act.is_empty() or _act.get("done", false):
 		return Vector3.ZERO
 	var def: Dictionary = _act.def
 	var u: float = _act.t / _act.len
@@ -372,10 +470,10 @@ func _foot_points() -> Array:
 	return pts
 
 
-func _update_trails(def: Dictionary, u: float) -> void:
+func _update_trails(u: float) -> void:
 	if not model.has_method("bone_world"):
 		return
-	var on := _in_active(def, u, 0.08)
+	var on := _in_active(u, 0.08)
 	var sides := [["leftToes", "leftLowerLeg"], ["rightToes", "rightLowerLeg"]]
 	for i in 2:
 		if not on:
@@ -386,15 +484,15 @@ func _update_trails(def: Dictionary, u: float) -> void:
 			_trails[i].add_point(tip, knee)
 
 
-func _in_active(def: Dictionary, u: float, pad := 0.0) -> bool:
-	for w in def.active:
+func _in_active(u: float, pad := 0.0) -> bool:
+	for w in _act.active:
 		if u >= float(w[0]) - pad and u <= float(w[1]) + pad:
 			return true
 	return false
 
 
 func _check_hits(def: Dictionary, u: float) -> void:
-	if not _in_active(def, u):
+	if not _in_active(u):
 		return
 	var pos := player.global_position
 	var face := model.rotation.y
@@ -439,14 +537,14 @@ func _check_hits(def: Dictionary, u: float) -> void:
 			var d := _flat(c - pos).length()
 			if d < ring + rad and absf(c.y - pos.y) < 1.6:
 				hit = true
-		if not hit and shock > 0.0 and u >= float(def.active[0][0]):
+		if not hit and shock > 0.0 and u >= float(_act.active[0][0]):
 			if _flat(c - pos - fwd).length() < shock + rad and absf(c.y - pos.y) < 0.8:
 				hit = true
 		if hit:
 			_act.hit[e] = n + 1
 			_act.next_hit[e] = _act.t + float(def.get("interval", 0.1))
 			_deal(e, def, at)
-	if shock > 0.0 and not _act.has("shocked") and u >= float(def.active[0][0]):
+	if shock > 0.0 and not _act.has("shocked") and u >= float(_act.active[0][0]):
 		_act.shocked = true
 		HitFx.ring(player.get_parent(), pos + fwd, float(def.get("ring_fx", 2.5)))
 		player.shake(0.25)
@@ -515,6 +613,42 @@ func _show_aura(on: bool) -> void:
 		_aura.visible = false
 
 
+## 가드 이펙트: 몸 앞의 반투명 방패 (누르는 순간 번쩍 커졌다가 시간이 다 되면 사라짐)
+func _show_guard_fx() -> void:
+	if _guard_fx == null:
+		_guard_fx = MeshInstance3D.new()
+		var sp := TorusMesh.new()      # 몸 앞에 세운 빛 고리
+		sp.inner_radius = 0.5
+		sp.outer_radius = 0.58
+		sp.rings = 40
+		sp.ring_segments = 8
+		_guard_fx.mesh = sp
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mat.albedo_color = Color(0.45, 0.7, 1.0, 0.6)
+		_guard_fx.material_override = mat
+		_guard_fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		model.add_child(_guard_fx)
+		_guard_fx.position = Vector3(0, 1.05, -0.4)
+		_guard_fx.rotation.x = PI * 0.5
+	_guard_fx.visible = true
+	_update_guard_fx()
+
+
+func _update_guard_fx() -> void:
+	if _guard_fx == null:
+		return
+	var k := clampf(_guard_t / float(Moves.GUARD.active), 0.0, 1.0)
+	var since := _now - _guard_start
+	var pop := 1.0 + 0.25 * clampf(1.0 - since / 0.08, 0.0, 1.0)
+	_guard_fx.scale = Vector3(pop, 1.0, pop)
+	var mat: StandardMaterial3D = _guard_fx.material_override
+	var perfect := since <= float(Moves.GUARD.perfect)
+	mat.albedo_color = Color(0.85, 0.95, 1.0, 0.9) if perfect else Color(0.45, 0.7, 1.0, 0.25 + 0.45 * k)
+
+
 func _process(delta: float) -> void:
 	if _aura and _aura.visible and hitstop <= 0.0:
 		_aura.rotate_y(delta * 14.0)
@@ -534,7 +668,8 @@ func take_hit(info: Dictionary) -> Dictionary:
 	var scene := player.get_parent()
 	var at := player.global_position + Vector3.UP * 1.1
 	# 퍼펙트 가드: 맞기 직전 0.15초 안에 Space
-	if front and _now - _guard_press_t <= PERFECT_WINDOW and not info.get("heavy", false) and _cc.is_empty():
+	# 퍼펙트 가드: 가드를 누른 직후 GUARD.perfect 초 안에 맞음
+	if front and _guard_t > 0.0 and _now - _guard_start <= float(Moves.GUARD.perfect) and not info.get("heavy", false):
 		full_invuln = 0.3
 		_counter_t = 1.0
 		hitstop = 0.1
@@ -546,7 +681,7 @@ func take_hit(info: Dictionary) -> Dictionary:
 				"strong": true, "from": player, "at": from.global_position + Vector3.UP, "parry": true})
 		return {"perfect": true}
 	if guarding() and front and not info.get("heavy", false):
-		var d := float(info.dmg) * (1.0 - GUARD_REDUCE)
+		var d := float(info.dmg) * (1.0 - float(Moves.GUARD.reduce))
 		_apply_damage(d)
 		hitstop = maxf(hitstop, float(info.get("hitstop", 0.06)) * 0.7)
 		_cc_vel = -to_attacker * 2.0
@@ -555,7 +690,8 @@ func take_hit(info: Dictionary) -> Dictionary:
 		HitFx.number(scene, at + Vector3.UP * 0.4, int(d), Color(0.7, 0.8, 1.0))
 		player.shake(0.05)
 		return {"guard": true, "dmg": d}
-	if guard_held and info.get("heavy", false):
+	if _guard_t > 0.0 and info.get("heavy", false):
+		_end_guard(true)
 		HitFx.tag(scene, at + Vector3.UP * 0.8, "가드 깨짐", Color(1, 0.5, 0.2))
 	# 맞음: 하던 동작이 끊김 (저지불가 기술 중이면 CC 만 무시하고 동작은 이어감)
 	var unstoppable: bool = unstoppable_t > 0.0 or (not _act.is_empty() and _act.def.get("unstoppable", false))

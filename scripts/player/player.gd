@@ -283,7 +283,7 @@ func _physics_process(delta: float) -> void:
 
 	# 전투: 히트스톱이면 멈춤, 동작·경직·CC 중엔 전투가 정한 속도로, 좌클릭을 누르고 있으면 발 고정
 	combat.tick(delta)
-	var guard: bool = combat.guarding() and _jump_delay < 0.0
+	var guard: bool = combat.guarding()
 	if "guarding" in model:
 		model.guarding = guard
 	if combat.frozen():
