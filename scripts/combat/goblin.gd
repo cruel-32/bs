@@ -10,6 +10,9 @@ extends CharacterBody3D
 
 const HitFx := preload("res://scripts/combat/hit_fx.gd")
 const EnemyDirector := preload("res://scripts/combat/enemy_director.gd")
+const Toon := preload("res://scripts/world/toon.gd")
+const TOON_CHAR := preload("res://shaders/toon_char.gdshader")   # 주인공과 같은 텍스처 캐릭터용 셀 명암
+const OUTLINE_COLOR := Color(0.16, 0.22, 0.1)                   # 짙은 풀색 외곽선
 const MODEL := "res://assets/enemies/goblin/goblin.glb"
 const MODEL_YAW := PI          ## Meshy 모델은 +Z 가 앞이라 돌려서 -Z 를 앞으로
 const LOOPS := ["idle", "walk", "run"]
@@ -24,20 +27,21 @@ const STRAFE_SPEED := 0.8
 const APPROACH_GIVE_UP := 2.5  ## 공격권 받고 이 초 안에 못 다가가면 돌려줌
 ## 공격 박자 (초). 난이도·공격 순번(토큰) 작업 때 여기 값과 windup_scale 만 바꾸면 됨
 const ATK := {
-	"windup": 1.1,         ## 준비 동작: 플레이어가 보고 가드·회피를 고를 시간
-	"windup_heavy": 1.9,   ## 강공격(가드 불가)은 더 길게 (웅크려 힘 모으기)
-	"raise": 0.7,          ## 준비 동작 중 팔이 꼭대기에 닿는 비율 (나머지는 치켜든 채 부들부들)
 	"lock": 0.35,          ## 준비 끝 이 초 동안은 몸을 안 돌림 → 옆으로 피하면 빗나감
-	"flash": 0.25,         ## 내려치기 직전 번쩍 = 가드 누를 신호 (퍼펙트 가드 0.15초 창보다 조금 길게)
-	"strike": 0.16,        ## 내려치기 (빠름)
-	"hit_from": 0.1, "hit_to": 0.22,   ## 판정 구간 (내려치기 시작부터)
-	"recover": 0.9,        ## 후딜: 망치를 바닥에 박은 채 멍하니
+	"flash": 0.25,         ## 휘두르기 직전 번쩍 = 가드 누를 신호 (퍼펙트 가드 0.15초 창보다 조금 길게)
+	"hit_from": 0.07, "hit_to": 0.22,   ## 판정 구간 (휘두르기 시작부터)
 }
-## 공격 동작에서 쓰는 구간 (초). attack = Meshy 128 망치 내려치기(두 손으로 머리 위까지 듦),
-## heavy = Meshy 237 기 모아 도끼 찍기(웅크려 힘을 모았다가 일어나며 찍음 → 강공격 예고)
-const CLIPS := {
-	"attack": {"raise_from": 0.25, "raise_to": 1.2, "strike_to": 1.66, "recover_to": 1.85},
-	"heavy": {"raise_from": 0.6, "raise_to": 4.05, "strike_to": 4.5, "recover_to": 5.6},
+## 공격 종류별 박자와 동작 구간 (초)
+## windup = 준비 동작(플레이어가 보고 가드·회피를 고를 시간), raise = 준비 중 꼭대기에 닿는 비율(나머지는 든 채 부들부들),
+## strike = 휘두르기, recover = 후딜(반격 기회). anim 의 raise_from~raise_to 를 준비 동안, ~strike_to 를 휘두르기, ~recover_to 를 후딜 동안 재생
+## quick = 일반 공격: Meshy 219 한 손 휘두르기 (망치를 뒤로 뺐다가 옆으로 후림)
+## heavy = 강공격(가드 불가): Meshy 237 의 웅크려 힘 모으기(pre_*) → Meshy 128 두 손 망치 내려치기
+const KINDS := {
+	"quick": {"anim": "quick", "windup": 0.8, "raise": 0.65, "strike": 0.14, "recover": 0.6,
+		"raise_from": 0.05, "raise_to": 0.4, "strike_to": 0.68, "recover_to": 1.4},
+	"heavy": {"anim": "attack", "windup": 2.0, "raise": 0.85, "strike": 0.18, "recover": 1.0,
+		"pre_anim": "heavy", "pre_from": 0.6, "pre_to": 2.45, "pre_frac": 0.45,
+		"raise_from": 0.25, "raise_to": 1.2, "strike_to": 1.66, "recover_to": 1.85},
 }
 ## 나무 망치 (손에 붙임). 두 손이 가까우면 두 손을 잇는 방향으로 자루를 둠
 const MALLET := {"handle": 0.78, "head": Vector3(0.3, 0.17, 0.17), "grip": 0.22}
@@ -80,7 +84,8 @@ var _dir: Node                     ## EnemyDirector
 var _strafe := 1.0                 ## 옆걸음 방향 (+1/-1)
 var _strafe_t := 0.0
 var _approach_t := 0.0
-var _clip := "attack"              ## 이번 공격 동작 (attack / heavy)
+var _clip := "quick"               ## 이번 공격 종류 (KINDS 키)
+var _pre_done := true
 var _skel: Skeleton3D
 var _rh := -1
 var _lh := -1
@@ -123,6 +128,7 @@ func _make_visual() -> void:
 		_visual.add_child(m)
 		_anim = _find_anim(m)
 		_prepare_anims()
+		_apply_toon(m)
 		var aabb := _visual_aabb(_visual)
 		hurt_height = clampf(aabb.size.y, 0.8, 1.8)
 		_make_mallet(m)
@@ -130,6 +136,29 @@ func _make_visual() -> void:
 		_visual = _placeholder()
 		add_child(_visual)
 	_play("idle")
+
+
+## 주인공·배경처럼 툰 셰이더 (3단 셀 명암 + 외곽선)
+func _apply_toon(n: Node) -> void:
+	if n is MeshInstance3D:
+		var mi := n as MeshInstance3D
+		for si in mi.mesh.get_surface_count():
+			var src := mi.get_active_material(si)
+			if not src is BaseMaterial3D:
+				continue
+			var b := src as BaseMaterial3D
+			var mat := ShaderMaterial.new()
+			mat.shader = TOON_CHAR
+			mat.set_shader_parameter("albedo", b.albedo_color)
+			if b.albedo_texture:
+				mat.set_shader_parameter("albedo_tex", b.albedo_texture)
+			mat.set_shader_parameter("saturation", 1.15)
+			if Toon.outline_enabled:
+				mat.next_pass = Toon.outline(OUTLINE_COLOR, 1.3)
+				mat.next_pass.set_shader_parameter("depth_push", 0.02)
+			mi.set_surface_override_material(si, mat)
+	for c in n.get_children():
+		_apply_toon(c)
 
 
 func _make_mallet(m: Node) -> void:
@@ -148,12 +177,8 @@ func _make_mallet(m: Node) -> void:
 	_mallet = Node3D.new()
 	_mallet.top_level = true
 	add_child(_mallet)
-	var wood := StandardMaterial3D.new()
-	wood.albedo_color = Color(0.45, 0.29, 0.16)
-	wood.roughness = 0.9
-	var dark := StandardMaterial3D.new()
-	dark.albedo_color = Color(0.36, 0.22, 0.12)
-	dark.roughness = 0.9
+	var wood := Toon.make(Color(0.52, 0.34, 0.19), {"outline": 1.6})
+	var dark := Toon.make(Color(0.4, 0.25, 0.13), {"outline": 1.6})
 	var handle := MeshInstance3D.new()
 	var cy := CylinderMesh.new()
 	cy.top_radius = 0.028
@@ -397,7 +422,7 @@ func _zone_mat(c: Color) -> StandardMaterial3D:
 
 
 func _show_warning(on: bool, k := 0.0) -> void:
-	_bang.visible = on
+	_bang.visible = false          # 사용자: '!' 도 쓰지 않음 (동작으로만 알아보게)
 	_zone.visible = false          # 사용자: 바닥 빨간 범위 표시는 쓰지 않음 (동작으로 알아보게)
 	if not on:
 		return
@@ -424,7 +449,7 @@ func _bar_mat(c: Color, prio: int) -> StandardMaterial3D:
 	return m
 
 
-func _play(name_: String, restart := false) -> void:
+func _play(name_: String, restart := false, blend := 0.12) -> void:
 	if _anim == null:
 		return
 	if not _anim.has_animation(name_):
@@ -432,7 +457,7 @@ func _play(name_: String, restart := false) -> void:
 	if _cur_anim == name_ and not restart:
 		return
 	_cur_anim = name_
-	_anim.play(name_, 0.12)
+	_anim.play(name_, blend)
 	_anim_speed = 1.0
 	if restart:
 		_anim.seek(0.0, true)
@@ -493,13 +518,18 @@ func _physics_process(delta: float) -> void:
 			var left := _windup - _t
 			if left > float(ATK.lock):
 				_face(to_t, delta, 5.0)
-			var k := _t / _windup
-			_show_warning(true, k)
+			var kd: Dictionary = KINDS[_clip]
 			if _heavy:
 				if int(_t * 12.0) % 2 == 0:
 					HitFx.flash(_visual, Color(1, 0.1, 0.05), 0.05)
-			# 팔이 꼭대기에 닿으면 치켜든 채 부들부들 (거의 멈춤)
-			if _t >= _windup * float(ATK.raise):
+			# 강공격: 웅크려 힘 모으기가 끝나면 일어나며 망치를 치켜듦
+			if not _pre_done and _t >= _windup * float(kd.pre_frac):
+				_pre_done = true
+				_play(kd.anim, false, 0.3)
+				_anim.seek(float(kd.raise_from), true)
+				_set_clip(kd.raise_from, kd.raise_to, _windup * (float(kd.raise) - float(kd.pre_frac)))
+			# 꼭대기에 닿으면 든 채 부들부들 (거의 멈춤)
+			if _pre_done and _t >= _windup * float(kd.raise):
 				_anim_speed = 0.04 * sin(_t * 40.0)
 			if left <= float(ATK.flash) and not _flashed:
 				_flashed = true
@@ -508,17 +538,17 @@ func _physics_process(delta: float) -> void:
 				_state = "attack"
 				_t = 0.0
 				_attack_hit = false
-				_set_clip(CLIPS[_clip].raise_to, CLIPS[_clip].strike_to, float(ATK.strike))
+				_set_clip(KINDS[_clip].raise_to, KINDS[_clip].strike_to, float(KINDS[_clip].strike))
 		"attack":
-			hv = _fwd() * (1.5 if _t < float(ATK.strike) else 0.0)
+			hv = _fwd() * (1.5 if _t < float(KINDS[_clip].strike) else 0.0)
 			if not _attack_hit and _t >= float(ATK.hit_from) and _t <= float(ATK.hit_to):
 				_try_hit_target(to_t)
-			if _t >= float(ATK.strike):
+			if _t >= float(KINDS[_clip].strike):
 				_state = "recover"
 				_t = 0.0
-				_set_clip(CLIPS[_clip].strike_to, CLIPS[_clip].recover_to, float(ATK.recover))
+				_set_clip(KINDS[_clip].strike_to, KINDS[_clip].recover_to, float(KINDS[_clip].recover))
 		"recover":
-			if _t >= float(ATK.recover):
+			if _t >= float(KINDS[_clip].recover):
 				_dir.release(self)
 				_play("idle")
 				_state = "chase"
@@ -567,13 +597,15 @@ func _update_lean(delta: float) -> void:
 	var rate := 6.0
 	match _state:
 		"windup":
-			want = 0.22 * smoothstep(0.0, float(ATK.raise), _t / _windup)
+			var kd: Dictionary = KINDS[_clip]
+			var from := float(kd.get("pre_frac", 0.0))
+			want = 0.0 if not _pre_done else 0.22 * smoothstep(from, float(kd.raise), _t / _windup)
 			rate = 10.0
 		"attack":
 			want = -0.2
 			rate = 30.0
 		"recover":
-			want = -0.2 * (1.0 - clampf(_t / float(ATK.recover), 0.0, 1.0))
+			want = -0.2 * (1.0 - clampf(_t / float(KINDS[_clip].recover), 0.0, 1.0))
 	_visual.rotation.x = lerpf(_visual.rotation.x, want, 1.0 - exp(-rate * delta))
 
 
@@ -622,15 +654,21 @@ func _begin_attack() -> void:
 	_state = "windup"
 	_t = 0.0
 	_flashed = false
-	_windup = float(ATK.windup_heavy if _heavy else ATK.windup) * windup_scale * _dir.setting("windup")
-	_clip = "heavy" if _heavy and _anim and _anim.has_animation("heavy") else "attack"
-	_play(_clip, true)
-	_set_clip(CLIPS[_clip].raise_from, CLIPS[_clip].raise_to, _windup * float(ATK.raise))
+	_clip = "heavy" if _heavy else "quick"
+	var kd: Dictionary = KINDS[_clip]
+	_windup = float(kd.windup) * windup_scale * _dir.setting("windup")
+	_pre_done = not kd.has("pre_anim") or _anim == null or not _anim.has_animation(kd.pre_anim)
+	if _pre_done:
+		_play(kd.anim, true)
+		_set_clip(kd.raise_from, kd.raise_to, _windup * float(kd.raise))
+	else:
+		_play(kd.pre_anim, true)
+		_set_clip(kd.pre_from, kd.pre_to, _windup * float(kd.pre_frac))
 
 
-## attack 동작의 a~b 초 구간을 dur 초에 걸쳐 재생
+## 지금 동작의 a~b 초 구간을 dur 초에 걸쳐 재생
 func _set_clip(a: float, b: float, dur: float) -> void:
-	if _anim == null or _cur_anim != _clip:
+	if _anim == null or _cur_anim == "":
 		return
 	if absf(_anim.current_animation_position - a) > 0.02:
 		_anim.seek(a, true)
@@ -745,7 +783,7 @@ func _update_placeholder_pose() -> void:
 		"windup":
 			club.rotation.x = lerpf(-0.6, -2.4, clampf(_t / _windup, 0.0, 1.0))
 		"attack":
-			club.rotation.x = lerpf(-2.4, 0.9, clampf(_t / float(ATK.strike), 0.0, 1.0))
+			club.rotation.x = lerpf(-2.4, 0.9, clampf(_t / float(KINDS[_clip].strike), 0.0, 1.0))
 		_:
 			club.rotation.x = lerpf(club.rotation.x, -0.6, 0.15)
 	_visual.rotation.x = -0.25 if _state in ["hit", "cc"] else (0.0 if _state != "dead" else _visual.rotation.x)
