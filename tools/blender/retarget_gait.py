@@ -64,10 +64,11 @@ def sample(fr):
 		rot[k] = rm.to_quaternion().normalized()
 	hp = K @ ((Mw @ arm.pose.bones["Hips"].head) - hips_rest)
 	lf = Mw @ arm.pose.bones["LeftFoot"].head
+	lf.y -= (Mw @ arm.pose.bones["Hips"].head).y   # 골반 기준 앞뒤 (제자리가 아닌 클립도 앞으로 나간 만큼 뺌)
 	return rot, hp, lf
 
 
-# --- 주기 찾기: 원본 프레임마다 왼발 앞뒤 위치(Meshy 앞 = -Y → 앞으로 나올수록 -y)
+# --- 주기 찾기: 원본 프레임마다 골반 기준 왼발 앞뒤 위치(Meshy 앞 = -Y → 앞으로 나올수록 -y)
 frames = []
 fr = f0
 while fr <= f1 + 1e-4:

@@ -17,8 +17,8 @@ const WardrobePanel := preload("res://scripts/ui/wardrobe_panel.gd")
 ## 기본 캐릭터: 사용자 제공 모델 3벌(오피스룩·나시+돌핀팬츠·흰티+레깅스). 없으면 예전 오피스룩 모델
 const DEFAULT_CHARACTER := "res://assets/characters/office_girl.glb"   # 12-16 삭제됨(사용자 지시) → 없으면 임시 캐릭터
 
-@export var walk_speed := 1.3   ## 모델 워킹 모션캡처의 자연스러운 속도 근처 (보폭이 맞아 발이 안 미끄러짐)
-@export var run_speed := 3.4    ## 조깅 속도
+@export var walk_speed := 1.4   ## Quick Walk 모션캡처의 자연스러운 속도 (보폭이 맞아 발이 안 미끄러짐)
+@export var run_speed := 3.0    ## 조깅 모션캡처(Run_03 폭 75%)의 자연스러운 속도
 @export var accel := 14.0
 @export var air_accel := 4.0
 @export var jump_velocity := 5.2

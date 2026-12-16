@@ -74,14 +74,14 @@ var _weight_in := 5.0
 var _air_t := 0.0
 
 ## ---- 걷기·달리기 = 모션캡처 (Meshy 동작을 우리 뼈로 옮긴 표, gait_data.gd)
-## 걷기 = 모델 워킹(Red Carpet Walk 하체·골반 125% + Walking Woman 팔·상체), 달리기 = 조깅(Run_03 폭 75%).
+## 걷기 = Quick Walk(빠른 걷기) 그대로, 달리기 = 조깅(Run_03 폭 75%).
 ## 60fps 로 구운 한 주기를 걸음 위상에 맞춰 재생하고
 ## 걷기↔달리기는 같은 위상(왼발이 가장 앞에 나온 순간 = 0)끼리 섞는다. 기울기(가속·회전)는 코드로 위에 얹음
-var gait_walk := "runway"
+var gait_walk := "quick_walk"
 var gait_run := "jog"
 ## 실제 이동 속도(m/s). 플레이어가 매 물리 틱 넣어 준다. 음수면 move01/run01 과 아래 기준 속도로 짐작
 var move_speed := -1.0
-var walk_speed_ref := 1.0
+var walk_speed_ref := 1.4
 var run_speed_ref := 3.0
 static var _gait_cache := {}    # 이름 → {n, period, speed, q: {키: Array[Quaternion]}, hips: Array[Vector3]}
 var _gait_phase := 0.0          # 0~1 한 주기

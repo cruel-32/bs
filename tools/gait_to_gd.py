@@ -1,8 +1,9 @@
 """retarget_gait.py 가 만든 json 들을 GDScript 상수 파일로 묶는다 (내보내기에 json 이 안 들어가도 되게).
 
 사용: python3 tools/gait_to_gd.py <출력 .gd> 이름=조합 [이름=조합 ...]
-  조합 = 기본.json[@크기][+다른.json:뼈,뼈,...]
+  조합 = 기본.json[@크기][+다른.json:뼈,뼈,...][!속도]
   - @크기: 동작 폭 배율 (평균 자세를 중심으로 회전·골반 흔들림을 키우거나 줄임). 보폭도 같은 비율로 바뀐다고 보고 speed 에 곱함
+  - !속도: 원본 속도(m/s)를 직접 정함. tools/gait_sheet.gd MEASURE=1 로 디딘 발이 미끄러지면 고쳐 넣음
   - +다른.json:뼈들: 그 뼈들만 다른 클립에서 가져옴 (위상 0 = 왼발이 가장 앞, 두 클립 위상을 맞춰 다시 뽑음)
   예) walk=red.json@1.25+woman.json:upperChest,neck,head,leftShoulder,leftUpperArm,...
 """
@@ -91,6 +92,9 @@ def resample(flat_q, n_src, n_dst):
 
 
 def build(recipe):
+	fix = None
+	if "!" in recipe:
+		recipe, fix = recipe.split("!"); fix = float(fix)
 	parts = recipe.split("+")
 	base = parts[0]
 	sc = 1.0
@@ -107,6 +111,8 @@ def build(recipe):
 			d["bones"][k] = resample(o["bones"][k], o["frames"], d["frames"])
 		src.append("%s:%s" % (o["source"], keys))
 	d["source"] = " + ".join(src)
+	if fix:
+		d["speed"] = fix
 	return d
 
 
