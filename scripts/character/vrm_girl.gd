@@ -535,7 +535,9 @@ func _ov_put(q: Dictionary, hp: Vector3, w: float, keys) -> void:
 		_ov_q[k] = prev.slerp(q[k], w) if pw > 0.0 else q[k]
 		_ov_w[k] = pw + (1.0 - pw) * w
 	if keys == null:
-		_ov_hips = _ov_hips.lerp(hp, w) if _ov_hips_w > 0.0 else hp * 1.0
+		# 덮는 골반 위치는 비율을 곱해 쌓음 (= 앞의 값과 w 로 섞기). 예전엔 처음 덮을 때 비율 없이 통째로 넣어서
+		# 가드·킥이 사라지는 동안 비율이 0 에 가까워도 골반만 0.1m 내려가 발이 땅에 파묻혔음
+		_ov_hips = _ov_hips.lerp(hp, w)
 		_ov_hips_w = _ov_hips_w + (1.0 - _ov_hips_w) * w
 		_ov_all = _ov_all + (1.0 - _ov_all) * w
 

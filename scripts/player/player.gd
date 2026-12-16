@@ -198,7 +198,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		zoom_camera(1.0 / maxf(event.factor, 0.01))
 	elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED \
 			and not DisplayServer.is_touchscreen_available():
+		# 마우스를 잠그면서 그 클릭도 공격으로 씀 (예전엔 잠그기만 하고 공격은 버려서, 시작·Esc 뒤 첫 클릭 평타가 안 나갔음)
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			press_attack("mouse")
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT \
 			and not DisplayServer.is_touchscreen_available():
 		# 터치 화면은 손가락이 마우스 클릭으로도 들어오므로 무시 (공격은 화면 버튼으로만)
@@ -341,6 +344,11 @@ func set_outfit(i: int) -> void:
 
 
 ## 공격 버튼 누름·뗌 (마우스 왼쪽·J·터치 버튼)
+## 땅에 있다고 봄: 바닥에 닿아 있거나, 방금(코요테 시간) 닿아 있었고 올라가는 중이 아님 (경사·턱에서 잠깐 뜨는 것 무시)
+func grounded_for_attack() -> bool:
+	return is_on_floor() or (_coyote > 0.0 and velocity.y <= 0.5)
+
+
 func press_attack(source := "touch") -> void:
 	combat.press_attack(source)
 

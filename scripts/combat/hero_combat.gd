@@ -133,7 +133,7 @@ func press_attack(source := "") -> void:
 	_attack_src = source
 	attack_held = true
 	_attack_held_t = 0.0
-	if source == "touch" and _now < _cmd_open and _cmd_pending():
+	if source == "touch" and _now < _cmd_open and _cmd_pending() and not _act.is_empty() and not _act.get("done", false):
 		# 모바일: 커맨드 중간에 다시 누름 = 공격이 아니라 커맨드 이어 넣기 (뗌 = 중립)
 		_cmd_open = 0.0
 		return
@@ -248,6 +248,9 @@ func _input_attack() -> void:
 	if not _can_act():
 		return
 	if _guard_t > 0.0 and _counter_t <= 0.0:
+		# 가드 중에도 걸을 수 있으니 평타도 나가야 함: 가드를 풀고 1타 (12-16 사용자 "이동이 되는데 평타가 안 나가면 안 됨")
+		_end_guard(false)
+		_start_attack(0)
 		return
 	if _act.is_empty():
 		_start_attack(0)
@@ -267,7 +270,7 @@ func _start_attack(i: int) -> void:
 		_start("counter")
 		_combo = 0
 		return
-	if not player.is_on_floor():
+	if not player.grounded_for_attack():
 		# 점프 공격: 점프 한 번에 한 번
 		if not _air_used and (_act.is_empty() or _act.get("done", false)):
 			_air_used = true
@@ -316,7 +319,7 @@ func _input_link(n: String) -> void:
 
 
 func _fire_skill(n: String) -> void:
-	if player.is_on_floor() == bool(Moves.MOVES[n].get("air", false)):
+	if player.grounded_for_attack() == bool(Moves.MOVES[n].get("air", false)):
 		return
 	_start(n)
 	cooldowns[n] = float(Moves.MOVES[n].get("cd", 0.0))
@@ -338,7 +341,7 @@ func _input_dash(cam_dir: Vector3) -> void:
 
 
 func _input_guard() -> void:
-	if not _can_act() or _guard_rec > 0.0 or _guard_t > 0.0 or not player.is_on_floor():
+	if not _can_act() or _guard_rec > 0.0 or _guard_t > 0.0 or not player.grounded_for_attack():
 		return
 	if not _act.is_empty() and not _act.get("done", false):
 		if not _window_open("guard"):
