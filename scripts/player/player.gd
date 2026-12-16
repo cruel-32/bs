@@ -1,7 +1,8 @@
 extends CharacterBody3D
 ## 플레이어: 3인칭 카메라 + 걷기/달리기/점프
-## 조작: 방향키·WASD 걷기, 같은 방향을 빠르게 두 번 누르면 달리기, Shift 회피(시선 고정, 누른 방향으로 짧은 대시),
-##       Space 점프, 1~8 감정표현(말풍선 표정), T 대화 손동작 켜고 끄기, O 복장 바꾸기(왼쪽 위 복장 패널에서 옷만 보기·파츠별 보기도), 마우스 회전 (클릭하면 마우스 잠금, Esc 로 풀기)
+## 조작: 방향키·WASD 걷기, 같은 방향을 빠르게 두 번 누르면 달리기,
+##       공격 = 마우스 왼쪽·J (연타하면 태권도 킥 4연속 콤보), 방어 = 마우스 오른쪽·K (누르는 동안 가드, 빠르게 두 번 = 가드 자세에서 바로 점프),
+##       Space 점프, 1~8 감정표현(말풍선 표정), T 대화 손동작 켜고 끄기, O 복장 바꾸기, 마우스 회전 (클릭하면 마우스 잠금, Esc 로 풀기)
 ##       마우스 휠·트랙패드 핀치·터치 두 손가락 = 카메라 줌 (가까울수록 얼굴 높이를 봄)
 ## 겉모습: res://characters/ 에 VRoid 모델(.vrm/.glb)이 있으면 그것을, 없으면 사용자 제공 캐릭터(assets/characters/hero/,
 ##         scripts/character/atelier_girl.gd)를, 그것도 없으면 예전 기본 캐릭터(assets/characters/office_girl.glb:
@@ -13,7 +14,6 @@ const PlaceholderGirl := preload("res://scripts/character/placeholder_girl.gd")
 const VrmGirl := preload("res://scripts/character/vrm_girl.gd")
 const CHARACTER_DIR := "res://characters/"
 const AtelierGirl := preload("res://scripts/character/atelier_girl.gd")
-const WardrobePanel := preload("res://scripts/ui/wardrobe_panel.gd")
 ## 기본 캐릭터: 사용자 제공 모델 3벌(오피스룩·나시+돌핀팬츠·흰티+레깅스). 없으면 예전 오피스룩 모델
 const DEFAULT_CHARACTER := "res://assets/characters/office_girl.glb"   # 12-16 삭제됨(사용자 지시) → 없으면 임시 캐릭터
 
@@ -34,9 +34,16 @@ const COYOTE := 0.1
 const JUMP_BUFFER := 0.12
 const DOUBLE_TAP := 0.3          ## 같은 방향을 이 시간 안에 두 번 누르면 달리기
 const JUMP_SQUAT := 0.08         ## 점프 전 웅크리는 시간
-const DODGE_TIME := 0.3
-const DODGE_SPEED := 9.0
-const DODGE_COOLDOWN := 0.5
+const GUARD_SPEED := 0.45        ## 가드 중 이동 속도 (걷기 대비)
+const GUARD_JUMP_TAP := 0.3      ## 방어를 이 시간 안에 두 번 누르면 가드 점프
+## 킥 콤보 (모델의 play_move 동작 이름). chain = 이 시각(초)부터 다음 킥으로 넘어감 (그 전에 누른 것은 기억해 둠)
+## 몸 이동·회전은 모션캡처 동작이 끝까지 나아가는 거리·도는 각도(move_info)를 시간에 나눠 옮김
+const COMBO := [
+	{"move": "kick_1", "chain": 0.42},
+	{"move": "kick_2", "chain": 0.42},
+	{"move": "kick_3", "chain": 0.5},
+	{"move": "kick_4", "chain": 99.0},
+]
 const MOVE_ACTIONS := [&"move_forward", &"move_back", &"move_left", &"move_right"]
 ## 감정표현: 키 번호 → [말풍선 표정 그림, 몸동작 클립]
 const EMOTES := [["laugh", "joy"], ["smile", "wave"], ["angry", "angry"], ["sad", "sad"],
@@ -53,13 +60,20 @@ var camera: Camera3D
 var sim_move := Vector2.ZERO
 var sim_run := false
 var sim_jump := false
-var sim_dodge := false
+var sim_attack := false
+var sim_guard := false               ## 방어 버튼을 누르고 있는지 (터치·테스트 도구)
 var _run_latched := false
 var _last_tap := {}
 var _jump_delay := -1.0
-var _dodge_t := 0.0
-var _dodge_cd := 0.0
-var _dodge_vel := Vector3.ZERO
+var _guarding := false
+var _guard_last_press := -10.0
+var _guard_jump_req := false
+var _combo := -1                     ## 지금 차는 킥 번호 (-1 = 공격 안 함)
+var _combo_t := 0.0                  ## 지금 킥 경과 시간
+var _combo_len := 0.0                ## 지금 킥 길이
+var _combo_queued := false           ## 다음 킥 눌러 둠
+var _kick_vel := Vector3.ZERO        ## 킥 동작이 몸을 옮기는 속도 (모델 기준)
+var _kick_turn := 0.0                ## 킥 동작이 몸을 돌리는 속도 (라디안/초)
 var _was_on_floor := true
 var _last_vy := 0.0
 var outfit := 0
@@ -116,8 +130,6 @@ func _ready() -> void:
 	camera.position.z = cam_distance
 	camera.current = true
 	cam_yaw.global_position = global_position + Vector3.UP * cam_height
-
-	_make_outfit_panel()
 
 	# 터치 화면(폰·태블릿·터치 웹)이면 화면 조작 버튼
 	if DisplayServer.is_touchscreen_available():
@@ -182,6 +194,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED \
 			and not DisplayServer.is_touchscreen_available():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		press_attack()
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
+		press_guard(event.pressed)
+	elif event.is_action(&"attack") and event.is_pressed() and not event.is_echo():
+		press_attack()
+	elif event.is_action(&"guard") and not event.is_echo():
+		press_guard(event.is_pressed())
 	elif event.is_action_pressed(&"ui_cancel"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -218,7 +238,17 @@ func _physics_process(delta: float) -> void:
 	# 점프: 누르면 잠깐 웅크렸다가 뛰어오름
 	_jump_buf = JUMP_BUFFER if (Input.is_action_just_pressed(&"jump") or sim_jump) else _jump_buf - delta
 	sim_jump = false
-	if _jump_buf > 0.0 and _coyote > 0.0 and _jump_delay < 0.0 and _dodge_t <= 0.0:
+	# 가드 점프: 가드로 이미 숙인 자세라 웅크리는 준비 없이 바로 뛰어오름
+	if _guard_jump_req:
+		_guard_jump_req = false
+		if _coyote > 0.0 and _jump_delay < 0.0 and _combo < 0:
+			velocity.y = jump_velocity
+			_coyote = 0.0
+			_jump_buf = 0.0
+			_guarding = false
+			if model.has_method("guard_jump"):
+				model.guard_jump()
+	if _jump_buf > 0.0 and _coyote > 0.0 and _jump_delay < 0.0 and _combo < 0:
 		_jump_delay = JUMP_SQUAT
 		_jump_buf = 0.0
 		if model.has_method("jump_start"):
@@ -239,37 +269,43 @@ func _physics_process(delta: float) -> void:
 	var dir := basis_y * Vector3(input.x, 0.0, input.y)
 	var running := _run_latched or sim_run
 
-	# 회피: 시선은 그대로, 누른 방향(없으면 뒤)으로 짧은 대시
-	_dodge_cd -= delta
-	if (Input.is_action_just_pressed(&"dodge") or sim_dodge) and on_floor and _dodge_cd <= 0.0 and _jump_delay < 0.0:
-		var face := model.rotation.y
-		var fwd := Vector3(-sin(face), 0.0, -cos(face))
-		var right := Vector3(cos(face), 0.0, -sin(face))
-		var d := dir.normalized() if dir.length() > 0.1 else -fwd
-		_dodge_vel = d * DODGE_SPEED
-		_dodge_t = DODGE_TIME
-		_dodge_cd = DODGE_COOLDOWN
-		if model.has_method("dodge"):
-			model.dodge(Vector2(d.dot(right), d.dot(fwd)))
-	sim_dodge = false
+	# 가드: 누르는 동안 (공중·킥 중엔 안 됨)
+	var guard := (_guarding or sim_guard) and on_floor and _combo < 0 and _jump_delay < 0.0
+	if "guarding" in model:
+		model.guarding = guard
+
+	# 킥 콤보
+	if sim_attack:
+		sim_attack = false
+		press_attack()
+	var kick_v := Vector3.ZERO
+	if _combo >= 0:
+		_combo_t += delta
+		var st: Dictionary = COMBO[_combo]
+		if _combo_queued and _combo_t >= float(st.chain) and _combo + 1 < COMBO.size():
+			_start_kick(_combo + 1, dir)
+		elif _combo_t >= _combo_len:
+			_combo = -1
+			_combo_queued = false
+		if _combo >= 0:
+			model.rotation.y += _kick_turn * delta
+			kick_v = Basis(Vector3.UP, model.rotation.y) * _kick_vel
 
 	var hv: Vector2
-	if _dodge_t > 0.0:
-		_dodge_t -= delta
-		var k := clampf(_dodge_t / DODGE_TIME, 0.0, 1.0)
-		var v := _dodge_vel * (0.25 + 0.75 * k * k)     # 처음엔 빠르고 끝에서 감속
-		hv = Vector2(v.x, v.z)
+	if _combo >= 0:
+		hv = Vector2(kick_v.x, kick_v.z)
 	else:
 		var target := dir * (run_speed if running else walk_speed)
+		if guard:
+			target = dir.limit_length(1.0) * walk_speed * GUARD_SPEED
 		var a := accel if on_floor else air_accel
 		hv = Vector2(velocity.x, velocity.z).move_toward(Vector2(target.x, target.z), a * delta * maxf(run_speed, 1.0))
 	velocity.x = hv.x
 	velocity.z = hv.y
 	move_and_slide()
 
-	# 누른 방향으로 몸 돌리기 (모델 앞 = -Z). 회피 중엔 시선 고정.
-	# 실제 속도(hv)로 돌리면 회피가 끝난 뒤 남은 뒤쪽 속도 때문에 뒤를 돌아봄 → 입력 방향으로만 돌림
-	if dir.length() > 0.1 and hv.length() > 0.2 and _dodge_t <= 0.0:
+	# 누른 방향으로 몸 돌리기 (모델 앞 = -Z). 킥 중엔 시선 고정(킥을 시작할 때만 입력 방향으로 돎), 가드 중엔 천천히.
+	if dir.length() > 0.1 and hv.length() > 0.2 and _combo < 0 and not guard:
 		var want := atan2(-dir.x, -dir.z)
 		model.rotation.y = lerp_angle(model.rotation.y, want, 1.0 - exp(-turn_speed * delta))
 
@@ -285,7 +321,7 @@ func _physics_process(delta: float) -> void:
 		model.talking = not model.talking
 
 	# 동작 값만 정해 두고 실제 포즈는 _process 에서 화면 프레임마다 갱신 (물리 틱보다 촘촘해서 부드러움)
-	var speed := hv.length() if _dodge_t <= 0.0 else 0.0
+	var speed := hv.length() if _combo < 0 else 0.0
 	if "move_speed" in model:
 		model.move_speed = speed      # 모션캡처 걸음 위상을 실제 속도에 맞춤 (발 미끄러짐 방지)
 	_anim_move = clampf(speed / walk_speed, 0.0, 1.0)
@@ -295,26 +331,6 @@ func _physics_process(delta: float) -> void:
 	RenderingServer.global_shader_parameter_set(&"player_position", global_position)
 
 
-## 왼쪽 위 복장 패널: 복장 · 전체/옷만 · 안경 · 파츠별 보기 (scripts/ui/wardrobe_panel.gd)
-var outfit_panel: Control
-var _wardrobe: WardrobePanel
-
-
-func _make_outfit_panel() -> void:
-	if atelier == null:
-		return
-	var layer := CanvasLayer.new()
-	layer.layer = 5
-	add_child(layer)
-	_wardrobe = WardrobePanel.new()
-	_wardrobe.atelier = atelier
-	_wardrobe.on_outfit = set_outfit
-	_wardrobe.model = model
-	_wardrobe.position = Vector2(16, 14)
-	layer.add_child(_wardrobe)
-	outfit_panel = _wardrobe
-
-
 ## 복장 바꾸기: 같은 뼈에 붙은 옷 메시만 켜고 끔 (모델은 그대로)
 func set_outfit(i: int) -> void:
 	if atelier == null:
@@ -322,9 +338,52 @@ func set_outfit(i: int) -> void:
 	outfit = i
 	atelier.outfit = i
 	atelier.apply()
-	if _wardrobe:
-		_wardrobe.refresh()
 	print("[player] 복장: ", AtelierGirl.OUTFITS[i][0])
+
+
+## 공격 버튼: 쉬고 있으면 첫 킥, 차는 중이면 다음 킥을 눌러 둠 (마지막 킥이 끝나면 처음부터)
+func press_attack() -> void:
+	if not is_on_floor() and _combo < 0:
+		return
+	if _combo < 0:
+		var input := Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back")
+		if sim_move != Vector2.ZERO:
+			input = sim_move
+		_start_kick(0, Basis(Vector3.UP, cam_yaw.rotation.y) * Vector3(input.x, 0.0, input.y))
+	elif _combo + 1 < COMBO.size():
+		_combo_queued = true
+
+
+## 방어 버튼 누름(true)·뗌(false). 빠르게 두 번 누르면 가드 점프
+func press_guard(pressed: bool) -> void:
+	_guarding = pressed
+	sim_guard = pressed
+	if not pressed:
+		return
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _guard_last_press < GUARD_JUMP_TAP:
+		_guard_jump_req = true
+		_guard_last_press = -10.0
+	else:
+		_guard_last_press = now
+
+
+func _start_kick(i: int, dir: Vector3) -> void:
+	_combo = i
+	_combo_t = 0.0
+	_combo_queued = false
+	if dir.length() > 0.1:      # 누르고 있는 방향으로 돌아서서 참
+		model.rotation.y = atan2(-dir.x, -dir.z)
+	_combo_len = 0.6
+	_kick_vel = Vector3.ZERO
+	_kick_turn = 0.0
+	if model.has_method("play_move"):
+		_combo_len = maxf(model.play_move(COMBO[i].move), 0.1)
+		var info: Dictionary = model.move_info(COMBO[i].move)
+		if not info.is_empty():
+			var tr: Vector2 = info.travel
+			_kick_vel = Vector3(tr.x, 0.0, tr.y) / _combo_len
+			_kick_turn = float(info.turn) / _combo_len
 
 
 ## 감정표현 i (0~7): 머리 위 말풍선에 표정 + 몸동작

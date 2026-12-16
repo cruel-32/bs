@@ -17,6 +17,7 @@ const OUTLINE_COLOR := Color(0.36, 0.22, 0.22)
 const NO_OUTLINE := ["frame", "hinge", "lash", "brow", "sclera", "iris", "complexion"]
 const MotionClips := preload("res://scripts/character/motion_clips.gd")
 const GaitData := preload("res://scripts/character/gait_data.gd")
+const MoveData := preload("res://scripts/character/move_data.gd")
 
 ## 이 뼈들만 움직인다 (VRM 휴머노이드 이름 → VRoid 기본 뼈 이름)
 const BONES := {
@@ -88,6 +89,23 @@ var _gait_phase := 0.0          # 0~1 한 주기
 var _gait_w := 0.0              # 모션캡처 섞는 비율 (0 = 코드 자세)
 var _gait_q := {}               # 이번 프레임 뼈별 모션캡처 회전
 var _gait_hips := Vector3.ZERO
+
+## ---- 킥·가드 = 모션캡처 한 번짜리 동작 (move_data.gd, tools/blender/retarget_move.py)
+## 걷기·코드 자세 위에 뼈별로 덮는다. 킥은 play_move, 가드는 guarding 을 켜 두는 동안 반복
+var guarding := false
+const UPPER := ["spine", "chest", "upperChest", "neck", "head", "leftShoulder", "leftUpperArm", "leftLowerArm", "leftHand",
+	"rightShoulder", "rightUpperArm", "rightLowerArm", "rightHand"]
+const MOVE_FADE_IN := 0.07
+const MOVE_FADE_OUT := 0.16
+static var _move_cache := {}
+var _moves: Array = []          # [{name, t, out}] 재생 중인 동작 (out = 다음 동작에 밀려 사라지는 중)
+var _guard_w := 0.0
+var _guard_t := 0.0
+var _ov_q := {}                 # 이번 프레임 뼈별 덮을 회전
+var _ov_w := {}                 # 뼈별 덮는 비율
+var _ov_hips := Vector3.ZERO    # 덮을 골반 위치 (비율 곱한 값)
+var _ov_hips_w := 0.0
+var _ov_all := 0.0              # 몸 전체를 덮는 비율 (주먹 쥐기·코드 다리 높이 조절에 씀)
 
 
 func setup(scene_root: Node) -> void:
@@ -295,6 +313,8 @@ func _rot(key: String, rm: Basis) -> void:
 		if key == "spine":   # 가속하면 앞으로, 돌면 안쪽으로 기울기 (모션캡처 위에 얹음)
 			var f := -_fwd
 			rm = Basis(Vector3.RIGHT, -_accel_lean * f * _gait_w) * Basis(Vector3.BACK, _turn_lean * f * _gait_w) * rm
+	if static_pose == "" and _ov_q.has(key):
+		rm = Basis(rm.get_rotation_quaternion().slerp(_ov_q[key], _ov_w[key]))
 	var i: int = _idx[key]
 	var g: Basis = _rest_global[i]
 	var rest := skel.get_bone_rest(i).basis
@@ -371,6 +391,8 @@ func _update_gait(move01: float, run01: float, on_floor: bool, delta: float) -> 
 	for c in _clips:
 		if c.name.begins_with("dodge_") or c.name in ["jump_squat", "land"]:
 			block = true
+	if not _moves.is_empty():
+		block = true
 	var target := smoothstep(0.04, 0.45, move01) if on_floor and not block else 0.0
 	_gait_w = lerpf(_gait_w, target, 1.0 - exp(-(10.0 if target > _gait_w else 7.0) * delta))
 	if _gait_w < 0.001:
@@ -390,6 +412,135 @@ func _update_gait(move01: float, run01: float, on_floor: bool, delta: float) -> 
 	var hp: Vector3 = (a[1] as Vector3).lerp(b[1], run01)
 	_gait_hips = Vector3(hp.x, hp.y, 0.0)
 	return _gait_w
+
+
+## 한 번짜리 모션캡처 표 읽기
+static func _move_clip(name_: String) -> Dictionary:
+	if _move_cache.has(name_):
+		return _move_cache[name_]
+	var d: Dictionary = MoveData.CLIPS.get(name_, {})
+	if d.is_empty():
+		return {}
+	var n: int = d.frames
+	var q := {}
+	for k: String in d.bones:
+		var a: Array = d.bones[k]
+		var arr: Array[Quaternion] = []
+		for i in n:
+			arr.append(Quaternion(a[i * 4], a[i * 4 + 1], a[i * 4 + 2], a[i * 4 + 3]).normalized())
+		q[k] = arr
+	var h: Array = d.hips
+	var hips: Array[Vector3] = []
+	for i in n:
+		hips.append(Vector3(h[i * 3], h[i * 3 + 1], h[i * 3 + 2]))
+	var tr: Array = d.travel
+	var c := {"n": n, "len": float(d.len), "q": q, "hips": hips, "travel": Vector2(tr[0], tr[1]), "turn": float(d.turn)}
+	_move_cache[name_] = c
+	return c
+
+
+## 동작 정보: {len 길이(초), travel 끝까지 나아가는 거리(스켈레톤 x 오른쪽, z 뒤), turn 끝까지 도는 각도}
+func move_info(name_: String) -> Dictionary:
+	return _move_clip(name_)
+
+
+## 모션캡처 동작 재생 (킥 등). 하던 동작은 빠르게 사라짐. 길이(초)를 돌려줌
+func play_move(name_: String) -> float:
+	var c := _move_clip(name_)
+	if c.is_empty():
+		return 0.0
+	for m in _moves:
+		if not m.has("out"):
+			m.out = 0.0
+	_moves.append({"name": name_, "t": 0.0})
+	_clips = _clips.filter(func(x): return x.name not in ["glasses", "hair"])
+	return float(c.len)
+
+
+func guard_jump() -> void:
+	guarding = false
+	_guard_w = minf(_guard_w, 0.6)   # 숙인 가드 자세에서 공중 자세로 빠르게 넘어감
+
+
+## 시각 t 의 자세: [뼈별 회전, 골반 위치(앞뒤 이동·회전은 끝까지 시간 비례로 뺌)]
+func _move_sample(c: Dictionary, t: float, looped := false) -> Array:
+	var n: int = c.n
+	var L: float = c.len
+	var u := t / maxf(L, 0.001)
+	if looped:
+		u = pingpong(u, 1.0)
+	u = clampf(u, 0.0, 1.0)
+	var x := u * (n - 1)
+	var i0 := mini(int(floor(x)), n - 1)
+	var i1 := mini(i0 + 1, n - 1)
+	var f: float = x - floor(x)
+	var out := {}
+	for k: String in c.q:
+		var a: Array = c.q[k]
+		out[k] = (a[i0] as Quaternion).slerp(a[i1], f)
+	var hp: Vector3 = (c.hips[i0] as Vector3).lerp(c.hips[i1], f)
+	if not looped:
+		var tr: Vector2 = c.travel
+		hp -= Vector3(tr.x, 0.0, tr.y) * u
+		var turn: float = c.turn
+		if absf(turn) > 0.001 and out.has("hips"):
+			out["hips"] = Quaternion(Vector3.UP, -turn * u) * out["hips"]
+			hp = Quaternion(Vector3.UP, -turn * u) * hp
+	return [out, hp]
+
+
+func _ov_put(q: Dictionary, hp: Vector3, w: float, keys) -> void:
+	if w <= 0.001:
+		return
+	for k: String in q:
+		if keys != null and k not in keys:
+			continue
+		var prev: Quaternion = _ov_q.get(k, q[k])
+		var pw: float = _ov_w.get(k, 0.0)
+		_ov_q[k] = prev.slerp(q[k], w) if pw > 0.0 else q[k]
+		_ov_w[k] = pw + (1.0 - pw) * w
+	if keys == null:
+		_ov_hips = _ov_hips.lerp(hp, w) if _ov_hips_w > 0.0 else hp * 1.0
+		_ov_hips_w = _ov_hips_w + (1.0 - _ov_hips_w) * w
+		_ov_all = _ov_all + (1.0 - _ov_all) * w
+
+
+## 이번 프레임 덮을 자세(_ov_*)를 정함: 가드(반복) → 그 위에 킥
+func _update_moves(moving: bool, delta: float) -> void:
+	_ov_q.clear()
+	_ov_w.clear()
+	_ov_hips = Vector3.ZERO
+	_ov_hips_w = 0.0
+	_ov_all = 0.0
+	# 가드: 움직이면 윗몸만 (다리는 걸음)
+	_guard_w = lerpf(_guard_w, 1.0 if guarding else 0.0, 1.0 - exp(-(16.0 if guarding else 9.0) * delta))
+	var cg := _move_clip("guard")
+	if _guard_w > 0.001 and not cg.is_empty():
+		_guard_t += delta
+		var g := _move_sample(cg, _guard_t, true)
+		_ov_put(g[0], g[1], _guard_w * smoothstep(0.0, 1.0, 1.0 - _gait_w), null)
+		_ov_put(g[0], g[1], _guard_w, UPPER)
+	else:
+		_guard_t = 0.0
+	var keep: Array = []
+	for m in _moves:
+		var c := _move_clip(m.name)
+		m.t += delta
+		var L: float = c.len
+		var w := clampf(m.t / MOVE_FADE_IN, 0.0, 1.0) * clampf((L - m.t) / MOVE_FADE_OUT, 0.0, 1.0)
+		if m.has("out"):
+			m.out += delta
+			w *= clampf(1.0 - m.out / MOVE_FADE_IN, 0.0, 1.0)
+		if m.t >= L or (m.has("out") and m.out >= MOVE_FADE_IN):
+			continue
+		keep.append(m)
+		var r := _move_sample(c, m.t)
+		_ov_put(r[0], r[1], w * w * (3.0 - 2.0 * w), null)
+	_moves = keep
+
+
+func is_moving_clip() -> bool:
+	return not _moves.is_empty()
 
 
 ## 동작 클립 재생 (motion_clips.gd 의 이름). strength 는 섞는 세기(착지 충격 등)
@@ -522,6 +673,7 @@ func animate(move01: float, run01: float, on_floor: bool, vy: float, delta: floa
 
 	# --- 모션캡처 걷기·달리기. 섞는 만큼 아래 코드 걸음은 줄여서(대기 자세 쪽으로) 둘이 겹치지 않게 함
 	var gw := _update_gait(move01, run01, on_floor, delta)
+	_update_moves(moving, delta)
 	var grip_run := run01
 	move01 *= 1.0 - gw
 	run01 *= 1.0 - gw
@@ -653,6 +805,10 @@ func animate(move01: float, run01: float, on_floor: bool, vy: float, delta: floa
 	if grip_override >= 0.0:
 		P["lgrip"] = grip_override
 		P["rgrip"] = grip_override
+	var fist := maxf(_ov_all, _guard_w)   # 킥·가드 중엔 주먹
+	if fist > 0.0:
+		P["lgrip"] = lerpf(float(P.get("lgrip", 0.0)), 0.9, fist)
+		P["rgrip"] = lerpf(float(P.get("rgrip", 0.0)), 0.9, fist)
 
 	# ---------------- 부드럽게 따라가기 (채널마다 감쇠)
 	var rate := 22.0 if on_floor else 12.0
@@ -756,7 +912,8 @@ func _apply_pose(P: Dictionary) -> void:
 	var g := func(k: String) -> float: return float(P.get(k, 0.0))
 	if _idx.has("hips"):
 		_rot("hips", Basis(Vector3.UP, g.call("hips_y")) * Basis(Vector3.BACK, g.call("hips_z") * f) * Basis(Vector3.RIGHT, -g.call("hips_x") * f))
-		skel.set_bone_pose_position(_idx.hips, _hips_rest_pos + _hips_parent_inv * (Vector3.UP * g.call("hips_h") + _gait_hips * _gait_w))
+		var hp: Vector3 = (Vector3.UP * g.call("hips_h") + _gait_hips * _gait_w) * (1.0 - _ov_hips_w) + _ov_hips
+		skel.set_bone_pose_position(_idx.hips, _hips_rest_pos + _hips_parent_inv * hp)
 	_rot("spine", Basis(Vector3.RIGHT, -g.call("spine_x") * f) * Basis(Vector3.UP, g.call("spine_y")) * Basis(Vector3.BACK, g.call("spine_z") * f))
 	_rot("upperChest", Basis(Vector3.RIGHT, -g.call("chest_x") * f) * Basis(Vector3.UP, g.call("chest_y")) * Basis(Vector3.BACK, g.call("chest_z") * f))
 	_rot("neck", Basis(Vector3.RIGHT, -g.call("neck_x") * f))
