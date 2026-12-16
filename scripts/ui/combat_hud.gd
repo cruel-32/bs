@@ -1,6 +1,7 @@
 extends Control
 ## 전투 화면 표시: 왼쪽 위 HP, 오른쪽 아래 W·A·S·D 십자 쿨타임 (기획서 5.3), 맞으면 화면 가장자리가 잠깐 붉게.
-## 터치 화면에선 십자를 공격 버튼 위에 둔다.
+## 터치 화면에선 십자를 공격 버튼 위에 둔다. 스킬을 꺼 둔 동안은 십자를 숨김.
+## 시험용: HP 아래 '고블린 소환' 버튼 (PC 는 G 키, 마우스가 잠겨 있으면 Esc 로 풀고 누름)
 
 var player: Node
 var _hurt := 0.0
@@ -16,6 +17,13 @@ func _ready() -> void:
 	var c: Node = player.combat
 	c.hp_changed.connect(func(hp: float, mx: float): _hp = hp / mx)
 	c.hurt.connect(func(strong: bool): _hurt = 1.0 if strong else 0.6)
+	var b := Button.new()
+	b.text = "고블린 소환 (G)"
+	b.position = Vector2(16, 44)
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", 16)
+	b.pressed.connect(func(): player.spawn_goblin())
+	add_child(b)
 
 
 func _process(delta: float) -> void:
@@ -34,6 +42,9 @@ func _draw() -> void:
 	draw_rect(Rect2(r.position, Vector2(r.size.x * _hp, r.size.y)), Color(0.85, 0.15, 0.2))
 	draw_string(f, r.position + Vector2(6, 15), "HP %d / %d" % [int(player.combat.hp), int(player.combat.MAX_HP)], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.WHITE)
 	# 쿨타임 십자
+	if not player.combat.SKILLS_ENABLED:
+		_draw_hurt(s)
+		return
 	var touch := DisplayServer.is_touchscreen_available()
 	var center := Vector2(s.x - 120, s.y - 130) if not touch else Vector2(s.x - 210, s.y - 330)
 	var cell := 44.0
@@ -54,7 +65,11 @@ func _draw() -> void:
 		var key: String = slot if slot != "C" else "차지"
 		draw_string(f, rr.position + Vector2(0, 17), key, HORIZONTAL_ALIGNMENT_CENTER, cell, 14, Color(1, 1, 1, 0.9))
 		draw_string(f, rr.position + Vector2(0, 36), SLOT_NAME[slot], HORIZONTAL_ALIGNMENT_CENTER, cell, 11, Color(1, 0.9, 0.7, 0.85))
-	# 맞았을 때 화면 가장자리 붉게
+	_draw_hurt(s)
+
+
+## 맞았을 때 화면 가장자리 붉게
+func _draw_hurt(s: Vector2) -> void:
 	if _hurt > 0.0:
 		var c := Color(0.85, 0.05, 0.05, 0.45 * _hurt)
 		var w := 70.0

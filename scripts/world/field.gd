@@ -468,14 +468,12 @@ func _spawn_player() -> void:
 	player.name = "Player"
 	player.position = _ground_point(0.0, 6.0) + Vector3.UP * 0.1
 	add_child(player)
-	_spawn_goblins()
 
 
-## 전투 시험용 고블린 3마리: 시작 지점 앞쪽에 (쓰러지면 잠시 뒤 제자리에서 다시 나옴)
-func _spawn_goblins() -> void:
-	for p in [Vector2(-2.5, -1.0), Vector2(0.5, -3.5), Vector2(3.0, -1.5)]:
-		var g: CharacterBody3D = GOBLIN_SCRIPT.new()
-		g.name = "Goblin"
-		g.position = _ground_point(p.x, p.y) + Vector3.UP * 0.1
-		g.target = player
-		add_child(g)
+## 전투 시험용 고블린 한 마리 (플레이어의 소환 버튼·G 키). 쓰러지면 사라짐
+func spawn_goblin(at: Vector3) -> void:
+	var g: CharacterBody3D = GOBLIN_SCRIPT.new()
+	g.name = "Goblin"
+	g.position = _ground_point(at.x, at.z) + Vector3.UP * 0.1
+	g.target = player
+	add_child(g)

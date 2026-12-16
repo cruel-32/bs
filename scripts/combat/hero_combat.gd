@@ -23,6 +23,9 @@ const AIM_RANGE := 6.0
 const MARK_TIME := 4.0
 const MARK_RANGE := 15.0
 const MAX_HP := 300.0
+const ATTACK_SPEED := 2.0     ## 공격 동작 배속 (12-16 사용자: 지금의 두 배)
+## 홀드 링크 스킬·돌진 켜기. 12-16 사용자 지시로 꺼 둠 (입력 시간·스킬별 선딜/후딜/캔슬 규칙을 다시 정한 뒤 켬)
+const SKILLS_ENABLED := false
 
 signal hp_changed(hp: float, max_hp: float)
 signal hurt(strong: bool)
@@ -48,7 +51,8 @@ var _combo := 0               ## 다음 평타 번호
 var _combo_idle := 0.0
 var _buffer := {}             ## {kind: attack|skill|guard, slot, t}
 var _attack_held_t := 0.0
-var _attack_used_cmd := false ## 이번 누름에서 커맨드를 냈는지 (차지 판정)
+var _attack_used_cmd := false
+var _attack_src := "" ## 이번 누름에서 커맨드를 냈는지 (차지 판정)
 var _guard_press_t := -10.0   ## 마지막 가드 누른 시각
 var _guard_prev_press := -10.0
 var _counter_t := 0.0         ## 퍼펙트 가드 직후 반격 가능 시간
@@ -92,9 +96,9 @@ func guarding() -> bool:
 	return guard_held and _act.is_empty() and _stagger <= 0.0 and _cc.is_empty() and player.is_on_floor()
 
 
-## 좌클릭을 누르고 있으면 방향키는 커맨드라 발이 고정됨
+## 좌클릭을 누르고 있으면 방향키는 커맨드라 발이 고정됨 (스킬을 꺼 둔 동안은 동작 중에만)
 func move_locked() -> bool:
-	return attack_held or busy()
+	return (attack_held and SKILLS_ENABLED) or busy()
 
 
 func is_stunned() -> bool:
@@ -108,7 +112,9 @@ func cooldown_ratio(slot: String) -> float:
 
 
 # ================================================================ 입력
-func press_attack() -> void:
+## source: "mouse" | "key" | "touch" (누르고 있는지를 매 틱 실제 입력으로 다시 확인해 눌림이 남는 일을 막음)
+func press_attack(source := "") -> void:
+	_attack_src = source
 	attack_held = true
 	_attack_held_t = 0.0
 	_attack_used_cmd = false
@@ -121,6 +127,8 @@ func release_attack() -> void:
 
 ## 방향 커맨드: 키 그대로 W/A/S/D. 좌클릭을 누르고 있으면 홀드 링크, Space 를 누르고 있으면 돌진
 func press_dir(slot: String, cam_dir: Vector3) -> void:
+	if not SKILLS_ENABLED:
+		return
 	if attack_held:
 		_attack_used_cmd = true
 		_request({"kind": "skill", "slot": slot})
@@ -207,8 +215,10 @@ func _start(name_: String, aim := true) -> void:
 	if aim:
 		_aim(def)
 	var L := float(def.get("len", 0.5))
+	var spd := ATTACK_SPEED if def.get("dmg", 0) > 0 else 1.0
+	L /= spd
 	if def.clip != "" and model.has_method("play_move"):
-		var l2: float = model.play_move(def.clip)
+		var l2: float = model.play_move(def.clip, spd)
 		if l2 > 0.0:
 			L = l2
 	_act = {"name": name_, "def": def, "t": 0.0, "len": L, "hit": {}, "next_hit": {}, "start_pos": player.global_position}
@@ -276,9 +286,13 @@ func tick(delta: float) -> void:
 	if hitstop > 0.0:
 		hitstop -= delta
 		return
+	if attack_held and _attack_src == "mouse" and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		attack_held = false
+	elif attack_held and _attack_src == "key" and not Input.is_action_pressed(&"attack"):
+		attack_held = false
 	if attack_held:
 		_attack_held_t += delta
-		if _attack_held_t >= CHARGE_TIME and not _attack_used_cmd:
+		if SKILLS_ENABLED and _attack_held_t >= CHARGE_TIME and not _attack_used_cmd:
 			_attack_used_cmd = true
 			_request({"kind": "skill", "slot": "C"})
 	# CC·경직
@@ -343,7 +357,7 @@ func body_velocity() -> Vector3:
 		var info: Dictionary = model.move_info(def.clip)
 		if not info.is_empty():
 			var tr: Vector2 = info.travel
-			return Basis(Vector3.UP, face) * Vector3(tr.x, 0.0, tr.y) / maxf(float(info.len), 0.05)
+			return Basis(Vector3.UP, face) * Vector3(tr.x, 0.0, tr.y) / maxf(float(_act.len), 0.05)
 	return Vector3.ZERO
 
 

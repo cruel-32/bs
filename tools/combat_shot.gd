@@ -7,9 +7,9 @@ var out_dir := "user://combat_shots"
 var frame := 0
 var field: Node
 var plan := [
-	[40, "setup"],
-	[60, "attack"], [62, "release"], [72, "attack"], [74, "release"], [84, "attack"], [86, "release"], [96, "attack"], [98, "release"],
-	[66, "shot:c1"], [80, "shot:c2"], [92, "shot:c3"], [108, "shot:c4"], [130, "log"],
+	[30, "setup"], [70, "face"],
+	[90, "attack"], [92, "release"], [98, "attack"], [100, "release"], [106, "attack"], [108, "release"], [114, "attack"], [116, "release"],
+	[96, "shot:c1"], [106, "shot:c2"], [118, "shot:c3"], [132, "shot:c4"], [150, "log"],
 	[160, "attack"], [168, "cmd:S"], [172, "release"], [176, "shot:s"], [190, "shot:s2"], [210, "log"],
 	[240, "attack"], [246, "cmd:A"], [250, "release"], [262, "shot:a"], [290, "log"],
 	[320, "attack"], [400, "release"], [370, "shot:charge"], [420, "log"],
@@ -37,16 +37,13 @@ func _process(_delta: float) -> bool:
 			continue
 		var what: String = step[1]
 		if what == "setup":
-			var gs := root.get_tree().get_nodes_in_group("enemy")
-			var g: Node3D = gs[1]
+			p.spawn_goblin()
+		elif what == "face":
+			var g: Node3D = root.get_tree().get_nodes_in_group("enemy")[0]
 			var d: Vector3 = g.global_position - p.global_position
 			d.y = 0
-			p.global_position = g.global_position - d.normalized() * 1.3 + Vector3.UP * 0.2
 			p.model.rotation.y = atan2(-d.x, -d.z)
 			p.cam_yaw.rotation.y = atan2(d.x, d.z) + PI + 0.9
-			for o in gs:
-				if o != g:
-					o.set_physics_process(false)
 		elif what == "attack":
 			p.press_attack()
 		elif what == "release":

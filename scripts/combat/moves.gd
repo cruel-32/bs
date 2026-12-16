@@ -19,7 +19,7 @@ const COMBO := ["kick_1", "kick_2", "kick_3", "kick_4"]
 
 const MOVES := {
 	# ---------------------------------------------------------------- 평타 4타
-	"kick_1": {"name": "몸통 돌려차기", "clip": "kick_1", "grit": true, "active": [[0.42, 0.67]], "recover": 0.7,
+	"kick_1": {"name": "몸통 돌려차기", "clip": "kick_1", "grit": true, "active": [[0.22, 0.57]], "recover": 0.62,
 		"dmg": 10, "hitstop": 0.06, "push": 0.2, "reach": {"fwd": 0.9, "up": 0.9, "r": 0.75}},
 	"kick_2": {"name": "얼굴 돌려차기", "clip": "kick_2", "grit": true, "active": [[0.3, 0.61]], "recover": 0.66,
 		"dmg": 12, "hitstop": 0.06, "push": 0.25, "reach": {"fwd": 0.9, "up": 1.3, "r": 0.8}},

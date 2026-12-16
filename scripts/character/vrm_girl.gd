@@ -445,17 +445,17 @@ func move_info(name_: String) -> Dictionary:
 	return _move_clip(name_)
 
 
-## 모션캡처 동작 재생 (킥 등). 하던 동작은 빠르게 사라짐. 길이(초)를 돌려줌
-func play_move(name_: String) -> float:
+## 모션캡처 동작 재생 (킥 등). speed 배속. 하던 동작은 빠르게 사라짐. 실제 길이(초)를 돌려줌
+func play_move(name_: String, speed := 1.0) -> float:
 	var c := _move_clip(name_)
 	if c.is_empty():
 		return 0.0
 	for m in _moves:
 		if not m.has("out"):
 			m.out = 0.0
-	_moves.append({"name": name_, "t": 0.0})
+	_moves.append({"name": name_, "t": 0.0, "speed": speed})
 	_clips = _clips.filter(func(x): return x.name not in ["glasses", "hair"])
-	return float(c.len)
+	return float(c.len) / speed
 
 
 ## 재생 중인 동작을 빠르게 지움 (캔슬·피격)
@@ -535,7 +535,7 @@ func _update_moves(moving: bool, delta: float) -> void:
 	var keep: Array = []
 	for m in _moves:
 		var c := _move_clip(m.name)
-		m.t += delta
+		m.t += delta * float(m.get("speed", 1.0))
 		var L: float = c.len
 		var w := clampf(m.t / MOVE_FADE_IN, 0.0, 1.0) * clampf((L - m.t) / MOVE_FADE_OUT, 0.0, 1.0)
 		if m.has("out"):

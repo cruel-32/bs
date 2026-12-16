@@ -183,8 +183,10 @@ func _find_character_file() -> String:
 func _unhandled_input(event: InputEvent) -> void:
 	# 같은 방향 두 번 누르기 → 달리기 (입력 이벤트 시각으로 판정)
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_G:
+			spawn_goblin()
 		for act in MOVE_ACTIONS:
-			if event.is_action(act) and (combat.attack_held or combat.guard_held):
+			if event.is_action(act) and combat.SKILLS_ENABLED and (combat.attack_held or combat.guard_held):
 				# 좌클릭을 누른 채 = 홀드 링크 커맨드, Space 를 누른 채 = 돌진 (달리기 판정엔 안 씀)
 				press_dir(DIR_SLOT[act])
 			elif event.is_action(act):
@@ -199,14 +201,16 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED \
 			and not DisplayServer.is_touchscreen_available():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT \
+			and not DisplayServer.is_touchscreen_available():
+		# 터치 화면은 손가락이 마우스 클릭으로도 들어오므로 무시 (공격은 화면 버튼으로만)
 		if event.pressed:
-			press_attack()
+			press_attack("mouse")
 		else:
 			release_attack()
 	elif event.is_action(&"attack") and not event.is_echo():
 		if event.is_pressed():
-			press_attack()
+			press_attack("key")
 		else:
 			release_attack()
 	elif event.is_action(&"guard") and not event.is_echo():
@@ -339,8 +343,8 @@ func set_outfit(i: int) -> void:
 
 
 ## 공격 버튼 누름·뗌 (마우스 왼쪽·J·터치 버튼)
-func press_attack() -> void:
-	combat.press_attack()
+func press_attack(source := "touch") -> void:
+	combat.press_attack(source)
 
 
 func release_attack() -> void:
@@ -360,6 +364,14 @@ func press_guard(pressed: bool) -> void:
 func press_dir(slot: String) -> void:
 	var v: Vector2 = DIR_VEC[slot]
 	combat.press_dir(slot, Basis(Vector3.UP, cam_yaw.rotation.y) * Vector3(v.x, 0.0, v.y))
+
+
+## 시험용 고블린 한 마리를 앞쪽 3m 에 소환 (G 키·화면 왼쪽 위 버튼)
+func spawn_goblin() -> void:
+	var f := get_parent()
+	if f and f.has_method("spawn_goblin"):
+		var face := model.rotation.y
+		f.spawn_goblin(global_position + Vector3(-sin(face), 0.0, -cos(face)) * 3.0)
 
 
 ## 적의 공격을 받음 (goblin.gd 가 부름)

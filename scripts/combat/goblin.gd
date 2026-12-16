@@ -1,7 +1,7 @@
 extends CharacterBody3D
 ## 전투 시험용 적: 고블린 (기획서 5.0 타격감 · 5.7 상태). 쫓아와서 예고 동작(빨갛게 깜빡임) 뒤 몽둥이로 친다.
 ## 4번째 공격마다 강공격(빨간 테두리, 가드 불가, 넉백). 맞으면 히트스톱·발광·밀림·피격 동작, CC(넉백·에어본·스턴·끌어당김).
-## 쓰러지면 잠시 뒤 처음 자리에서 다시 나온다.
+## 쓰러지면 사라진다 (소환 버튼·G 키로 한 마리씩 새로 부름).
 ## 겉모습: assets/enemies/goblin/goblin.glb (Meshy 로 만들고 리깅, 동작 idle/walk/attack/hit/knockdown/die 를 한 파일에 합침).
 ##         파일이 없으면 도형으로 만든 임시 고블린.
 
@@ -320,8 +320,8 @@ func _physics_process(delta: float) -> void:
 			if _dead_t > 2.6:
 				_visual.visible = false
 				collision_layer = 0
-			if _dead_t > 6.0:
-				_respawn()
+			if _dead_t > 3.0:
+				queue_free()       # 시험용: 다시 나오지 않음 (소환 버튼으로 새로)
 	velocity.x = hv.x
 	velocity.z = hv.z
 	move_and_slide()
