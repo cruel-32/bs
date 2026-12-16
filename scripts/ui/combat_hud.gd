@@ -63,7 +63,7 @@ func _ready() -> void:
 	_goblin_btn.add_theme_font_size_override("font_size", 13)
 	_goblin_btn.pressed.connect(func(): player.spawn_goblin())
 	add_child(_goblin_btn)
-	_goblin_btn.position = Vector2(18, 238)
+	_goblin_btn.position = Vector2(18, 254)
 	_top = Control.new()
 	_top.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -199,14 +199,21 @@ func _text(p: Vector2, t: String, size: int, col := Color.WHITE, outline := 4, a
 	_top.draw_string(_font, p, t, align, width, size, col)
 
 
+## 채움 그림 위아래의 흰·크림색 광택 줄은 칸 틀 위로 비쳐 보여서 빼고 색 있는 줄만 쓴다 (원본 픽셀 행 [시작, 끝))
+const FILL_ROWS := {"hp_fill": [12, 37], "sp_fill": [8, 24], "exp_fill": [4, 10], "boss_hp_fill": [10, 28]}
+
+
 func _bar(tex_name: String, pos: Vector2, size: Vector2, ratio: float, ghost := -1.0) -> void:
 	var t := tex(tex_name)
+	var rows: Array = FILL_ROWS.get(tex_name, [0, t.get_height()])
+	var sy := float(rows[0])
+	var sh := float(rows[1]) - sy
 	if ghost > ratio:
 		var gw := t.get_width() * ghost
-		_top.draw_texture_rect_region(t, Rect2(pos, Vector2(size.x * ghost, size.y)), Rect2(0, 0, gw, t.get_height()), Color(1, 0.9, 0.9, 0.55))
+		_top.draw_texture_rect_region(t, Rect2(pos, Vector2(size.x * ghost, size.y)), Rect2(0, sy, gw, sh), Color(1, 0.75, 0.75, 0.45))
 	if ratio <= 0.0:
 		return
-	_top.draw_texture_rect_region(t, Rect2(pos, Vector2(size.x * ratio, size.y)), Rect2(0, 0, t.get_width() * ratio, t.get_height()))
+	_top.draw_texture_rect_region(t, Rect2(pos, Vector2(size.x * ratio, size.y)), Rect2(0, sy, t.get_width() * ratio, sh))
 
 
 ## 왼쪽 위: 초상화 일러스트·틀·이름·HP·SP·EXP·레벨 (player_hud_frame 원본 좌표 × FRAME_SCALE)
@@ -214,7 +221,9 @@ func _draw_player_frame() -> void:
 	var o := FRAME_POS
 	var k := FRAME_SCALE
 	var pr := 168.0
-	_top.draw_texture_rect(tex("char_kimjinah_portrait_circle"), Rect2(o + (Vector2(248, 250) - Vector2(pr, pr)) * k, Vector2(pr, pr) * 2.0 * k), false)
+	# 받은 동그라미 그림은 위아래로 눌려 있어서 상반신 그림을 원래 비율로 잘라 둔 것을 쓴다 (char_kimjinah_portrait_round)
+	_top.draw_circle(o + Vector2(248, 250) * k, pr * k, Color(0.07, 0.09, 0.17))
+	_top.draw_texture_rect(tex("char_kimjinah_portrait_round"), Rect2(o + (Vector2(248, 250) - Vector2(pr, pr)) * k, Vector2(pr, pr) * 2.0 * k), false)
 	var ft := tex("player_hud_frame")
 	_top.draw_texture_rect(ft, Rect2(o, ft.get_size() * k), false)
 	var c: Node = player.combat
@@ -233,10 +242,10 @@ func _draw_player_frame() -> void:
 
 ## 퀘스트 판 (퀘스트 시스템 전까지는 시험 전투 처치 수)
 func _draw_quest() -> void:
-	var r := Rect2(16, 188, 300, 44)
+	var r := Rect2(16, 188, 300, 58)
 	_panel("panel_log_quest_9slice", r)
-	_text(r.position + Vector2(12, 17), "시험 전투", 11, GOLD, 3)
-	_text(r.position + Vector2(12, 36), "고블린을 물리쳐라  %d" % int(player.combat.kills), 15, Color.WHITE, 3)
+	_text(r.position + Vector2(20, 23), "시험 전투", 11, GOLD, 3)
+	_text(r.position + Vector2(20, 45), "고블린을 물리쳐라  %d" % int(player.combat.kills), 15, Color.WHITE, 3)
 
 
 func _panel(name_: String, r: Rect2, a := 0.82) -> void:
@@ -263,6 +272,9 @@ func _draw_log(s: Vector2) -> void:
 	if live.is_empty():
 		return
 	var lh := 19.0
+	var touch := DisplayServer.is_touchscreen_available() or OS.get_environment("BS_TOUCH") != ""
+	if touch and live.size() > 3:
+		live = live.slice(live.size() - 3)   # 터치 화면은 아래 아이템 칸에 닿지 않게 3줄까지
 	var r := Rect2(14, s.y * 0.42, 360, live.size() * lh + 12)
 	_panel("panel_log_quest_9slice", r, 0.7)
 	for i in live.size():
@@ -355,7 +367,7 @@ func _draw_skills(s: Vector2) -> void:
 	var gap := 12.0
 	var n := Moves.SKILLS.size()
 	var x0 := s.x * 0.5 - (n * cell + (n - 1) * gap) * 0.5
-	var y0 := s.y - cell - 40.0
+	var y0 := s.y - cell - 84.0   # 아래 커맨드 화살표가 화면 끝·브라우저 막대에 가리지 않게
 	for i in n:
 		var sk: Dictionary = Moves.SKILLS[i]
 		var r := Rect2(x0 + i * (cell + gap), y0, cell, cell)
@@ -383,22 +395,25 @@ func _draw_skills(s: Vector2) -> void:
 
 ## 왼쪽: 아이템 칸 (아직 아이템이 없어 잠긴 모습). PC 는 1~3 키
 func _draw_items(s: Vector2) -> void:
-	var cell := 58.0
+	# slot_item_frame = slot_item_normal 에서 왼쪽 떨어진 조각을 지우고 흰 안쪽을 남색으로 칠해 틀만 잘라 둔 것 (163×188)
+	var ch := 64.0
+	var cw := ch * 163.0 / 188.0
 	var touch := DisplayServer.is_touchscreen_available() or OS.get_environment("BS_TOUCH") != ""
-	var y0 := s.y - (300.0 if touch else 120.0)
+	# 터치: 조이스틱(반경 약 104) 위로 띄움
+	var y0 := s.y - (60.0 + 90.0 * 2.0 + 30.0 + ch + 34.0 if touch else 124.0)
 	for i in ITEMS.size():
-		var r := Rect2(40 + i * (cell + 14), y0, cell, cell)
-		_top.draw_texture_rect(tex("slot_item_disabled"), r, false)
-		# 칸 안쪽(밝은 면)은 남색으로 덮고 그 위에 아이콘 (아직 아이템이 없어 흐리게)
-		var inner := Rect2(r.get_center() - r.size * 0.36, r.size * 0.72)
-		_top.draw_rect(inner, Color(0.07, 0.09, 0.17, 0.95))
-		_top.draw_texture_rect(tex(ITEMS[i][0]), r.grow(-7), false, Color(1, 1, 1, 0.5))
-		_text(r.position + Vector2(-10, cell + 15), ITEMS[i][1], 11, Color(0.85, 0.85, 0.9), 3, HORIZONTAL_ALIGNMENT_CENTER, cell + 20)
+		var r := Rect2(40 + i * (cw + 18), y0, cw, ch)
+		_top.draw_texture_rect(tex("slot_item_frame"), r, false, Color(0.8, 0.8, 0.8))
+		# 안쪽 칸 (원본 x 22~140, y 25~162) 가운데에 아이콘. 아직 아이템이 없어 흐리게
+		var k := cw / 163.0
+		var inner := Rect2(r.position + Vector2(22, 25) * k, Vector2(118, 137) * k)
+		var side := inner.size.x * 1.02
+		_top.draw_texture_rect(tex(ITEMS[i][0]), Rect2(inner.get_center() - Vector2(side, side) * 0.5, Vector2(side, side)), false, Color(1, 1, 1, 0.6))
+		_text(r.position + Vector2(-12, ch + 15), ITEMS[i][1], 11, Color(0.85, 0.85, 0.9), 3, HORIZONTAL_ALIGNMENT_CENTER, cw + 24)
 		if not touch:
-			_text(r.position + Vector2(4, 13), str(i + 1), 10, Color(1, 1, 1, 0.7), 3)
+			_text(r.position + Vector2(6, 14), str(i + 1), 10, Color(1, 1, 1, 0.7), 3)
 
 
-## 커맨드를 화살표로 (5 = 점). center 는 줄 가운데
 func _draw_cmd(cmd: String, center: Vector2, alpha: float) -> void:
 	var w := 13.0
 	var x := center.x - w * (cmd.length() - 1) * 0.5

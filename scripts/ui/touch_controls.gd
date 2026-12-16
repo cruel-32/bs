@@ -49,9 +49,11 @@ func _stick_home() -> Vector2:
 
 
 func _guard_rect() -> Rect2:
+	# 공격 버튼 왼쪽 위에 붙여 둔다 (두 그림 테두리 사이 약 10px)
 	var jr := _attack_rect()
 	var r := 48.0
-	return Rect2(jr.position.x - r * 2.0 - 30.0, jr.position.y - r * 1.2, r * 2.0, r * 2.0)
+	var c := jr.get_center() + Vector2(-118.0, -62.0)
+	return Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0)
 
 
 func _input(event: InputEvent) -> void:
