@@ -23,6 +23,8 @@ extends RefCounted
 ## ring      몸 둘레 반지름 (주변 범위기), hits/interval 다단 히트
 ## dist      [시작, 끝, 거리]: 동작 전체 길이 비율 구간 동안 앞으로 이만큼 나아감 (모션캡처 이동 대신)
 ## chase     [시작, 끝]: 이 구간 동안 표식 대상에게 날아감
+## advance   전진성: 선딜~판정 동안 앞으로 더 나아가는 거리(m). 앞에 적이 붙어 있으면 멈춤
+## air       공중 기술 (점프 공격·공중 홀드 링크). clip_from/clip_to 모션의 이 구간만 씀
 ## grit      근성모드: 보통 공격에 맞아도 안 끊김 (CC·특수 공격엔 끊김). 저지불가보다 아래
 ## cd 쿨타임(초), single 단일 스킬(표식 대상에게만), unstoppable 쓰는 동안 저지불가(CC 안 걸림, 피해는 받음)
 ## full_invuln 시작부터 이 시간 동안 완전무적(피해·CC 둘 다 안 받음)
@@ -33,20 +35,27 @@ const MOVES := {
 	# ---------------------------------------------------------------- 평타 4타
 	"kick_1": {"name": "몸통 돌려차기", "clip": "kick_1", "anim_hit": [0.22, 0.57], "grit": true,
 		"startup": 0.05, "active": 0.09, "recovery": 0.36, "chain": {"attack": [0.0, 0.5], "link": [0.0, 0.2]},
-		"dmg": 10, "hitstop": 0.06, "push": 0.2, "reach": {"fwd": 0.9, "up": 0.9, "r": 0.75}},
+		"dmg": 10, "hitstop": 0.06, "push": 0.2, "reach": {"fwd": 0.9, "up": 0.9, "r": 0.75}, "advance": 0.45},
 	"kick_2": {"name": "얼굴 돌려차기", "clip": "kick_2", "anim_hit": [0.3, 0.61], "grit": true,
 		"startup": 0.07, "active": 0.1, "recovery": 0.38, "chain": {"attack": [0.0, 0.52], "link": [0.0, 0.2]},
-		"dmg": 12, "hitstop": 0.06, "push": 0.25, "reach": {"fwd": 0.9, "up": 1.3, "r": 0.8}},
+		"dmg": 12, "hitstop": 0.06, "push": 0.25, "reach": {"fwd": 0.9, "up": 1.3, "r": 0.8}, "advance": 0.4},
 	"kick_3": {"name": "뒤후려차기", "clip": "kick_3", "anim_hit": [0.38, 0.75], "grit": true,
 		"startup": 0.08, "active": 0.11, "recovery": 0.42, "chain": {"attack": [0.0, 0.55], "link": [0.0, 0.2]},
 		"dmg": 16, "hitstop": 0.11, "push": 0.3, "strong": true, "cc": {"type": "knockback", "dist": 1.6, "dur": 0.35},
-		"reach": {"fwd": 1.0, "up": 1.1, "r": 0.9}},
+		"reach": {"fwd": 1.0, "up": 1.1, "r": 0.9}, "advance": 0.5},
 	# 4타: 강한 공격이라 선딜이 조금 있고 후딜이 김. 맞혔을 때만 후딜 중간에 가드·정해진 기술로 캔슬
 	"kick_4": {"name": "회오리 차기", "clip": "kick_4", "anim_hit": [0.35, 0.68], "grit": true,
 		"startup": 0.2, "active": 0.16, "recovery": 0.75, "confirm": true,
 		"chain": {"link": [0.22, 0.42], "guard": [0.22, 0.42], "cancel_into": ["skill_w", "skill_d"]},
 		"dmg": 20, "hitstop": 0.13, "push": 0.2, "strong": true, "cc": {"type": "airborne", "height": 1.6, "dur": 0.8},
-		"ring": 1.6},
+		"ring": 1.6, "advance": 0.6},
+	# ---------------------------------------------------------------- 점프 공격 (공중에서 공격, 점프 한 번에 한 번)
+	# 판정 동안 떨어지는 빠르기가 줄어 잠깐 떠 있음. 착지하면 끝나고 land 초 착지 경직.
+	# chain.link 는 나중에 만들 공중 홀드 링크 기술(air: true)용 창 (지금은 그런 기술이 없어 아무것도 안 나감)
+	"air_kick": {"name": "공중 옆차기", "clip": "skill_w", "clip_from": 0.2, "clip_to": 0.62, "anim_hit": [0.3, 0.5], "air": true,
+		"startup": 0.08, "active": 0.14, "recovery": 0.3, "land": 0.1, "chain": {"link": [0.0, 0.2]},
+		"dmg": 14, "hitstop": 0.08, "push": 0.3, "strong": true, "cc": {"type": "knockback", "dist": 1.2, "dur": 0.3},
+		"reach": {"fwd": 0.8, "up": 0.4, "r": 0.85}, "advance": 0.8},
 	# ---------------------------------------------------------------- 홀드 링크 (공격을 누른 채 커맨드, 아래 SKILLS)
 	# 선딜/후딜/피해: 1 돌진 빠름·중간 / 2 찍기 느림·김·강함 / 3 후리기 빠름·짧음·약함 / 4 추적 가장 느림·강함 / 5 회오리 다단·후딜 김
 	"skill_w": {"name": "이단 옆차기 돌진", "clip": "skill_w", "anim_hit": [0.24, 0.55], "link_type": "instant", "cd": 6.0,
@@ -68,7 +77,7 @@ const MOVES := {
 	"skill_c": {"name": "검은 비단 회오리", "clip": "skill_c", "anim_hit": [0.15, 0.8], "link_type": "queued", "cd": 12.0,
 		"startup": 0.25, "active": 0.62, "recovery": 0.6, "unstoppable": true,
 		"dmg": 9, "hits": 5, "interval": 0.11, "hitstop": 0.05, "push": 0.0,
-		"strong": true, "cc": {"type": "pull", "dist": 1.0}, "ring": 2.6, "aura": true},
+		"strong": true, "cc": {"type": "pull", "dist": 1.0}, "ring": 2.6},
 	# ---------------------------------------------------------------- 가드 링크 돌진 (Space 누른 채 방향키)
 	"dash": {"name": "철벽 비단 돌진", "clip": "", "startup": 0.0, "active": 0.32, "recovery": 0.1, "cd": 4.0,
 		"dmg": 8, "hitstop": 0.06, "push": 0.3, "cc": {"type": "knockback", "dist": 2.0, "dur": 0.35},

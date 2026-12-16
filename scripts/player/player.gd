@@ -238,7 +238,7 @@ func _physics_process(delta: float) -> void:
 		_coyote = COYOTE
 	else:
 		_coyote -= delta
-		velocity.y -= gravity * delta
+		velocity.y -= gravity * delta * combat.gravity_scale()   # 점프 공격 판정 동안 잠깐 떠 있음
 
 	# 착지: 떨어지던 속도에 비례해 무릎을 굽힘
 	if on_floor and not _was_on_floor and _last_vy < -2.0 and model.has_method("land"):
@@ -292,7 +292,7 @@ func _physics_process(delta: float) -> void:
 	if combat.busy():
 		var cv: Vector3 = combat.body_velocity()
 		hv = Vector2(cv.x, cv.z)
-		if not on_floor and not combat.is_stunned():
+		if not on_floor and not combat.is_stunned() and not combat.in_air_move():
 			hv = Vector2(velocity.x, velocity.z)
 	elif combat.move_locked():
 		hv = Vector2(velocity.x, velocity.z).move_toward(Vector2.ZERO, accel * delta * 3.0)

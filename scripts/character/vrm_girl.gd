@@ -447,25 +447,35 @@ func move_info(name_: String) -> Dictionary:
 
 ## 모션캡처 동작 재생 (킥 등). speed 배속. 하던 동작은 빠르게 사라짐. 실제 길이(초)를 돌려줌
 ## time_map = [[게임 시각, 모션 비율], ...]: 구간마다 모션 빠르기를 바꿔 선딜·판정·후딜 시간에 맞춤 (전투 프레임 데이터)
-func play_move(name_: String, speed := 1.0, time_map: Array = []) -> float:
+## hips=false 면 골반 위치는 안 덮음 (공중 동작: 클립 안의 점프 높이를 쓰지 않음)
+func play_move(name_: String, speed := 1.0, time_map: Array = [], hips := true) -> float:
 	var c := _move_clip(name_)
 	if c.is_empty():
 		return 0.0
 	for m in _moves:
 		if not m.has("out"):
 			m.out = 0.0
-	_moves.append({"name": name_, "t": 0.0, "speed": speed, "map": time_map})
+			m.cut = true
+	_moves.append({"name": name_, "t": 0.0, "speed": speed, "map": time_map, "hips": hips})
 	_clips = _clips.filter(func(x): return x.name not in ["glasses", "hair"])
 	if not time_map.is_empty():
 		return float(time_map[-1][0])
 	return float(c.len) / speed
 
 
-## 재생 중인 동작을 빠르게 지움 (캔슬·피격)
-func stop_moves() -> void:
+## 재생 중인 동작을 빠르게 지움 (캔슬·피격).
+## 끊긴 동작의 골반 앞뒤·좌우 위치(모션 안에서 몸이 옮겨 간 만큼)는 바로 버리고, 그 양을 월드 이동량으로 돌려줌
+## → 부르는 쪽이 몸(CharacterBody)을 그만큼 옮기면 화면에선 이어져 보임 (예전엔 0.07초 만에 제자리로 튀어 순간이동처럼 보였음)
+func stop_moves() -> Vector3:
+	var off := Vector3.ZERO
+	if skel != null and _ov_hips_w > 0.0 and not _moves.is_empty():
+		off = skel.global_basis * Vector3(_ov_hips.x, 0.0, _ov_hips.z)
+		off.y = 0.0
 	for m in _moves:
 		if not m.has("out"):
 			m.out = 0.0
+			m.cut = true
+	return off
 
 
 func guard_jump() -> void:
@@ -543,6 +553,7 @@ func _update_moves(moving: bool, delta: float) -> void:
 	if _guard_w > 0.001 and not cg.is_empty():
 		_guard_t += delta
 		var g := _move_sample(cg, _guard_t, true)
+		g[1] = Vector3(0.0, g[1].y, 0.0)     # 가드는 제자리: 골반 앞뒤·좌우 흔들림은 버림
 		_ov_put(g[0], g[1], _guard_w * smoothstep(0.0, 1.0, 1.0 - _gait_w), null)
 		_ov_put(g[0], g[1], _guard_w, UPPER)
 	else:
@@ -565,6 +576,10 @@ func _update_moves(moving: bool, delta: float) -> void:
 			continue
 		keep.append(m)
 		var r := _move_sample(c, at)
+		if not m.get("hips", true):
+			r[1] = Vector3.ZERO
+		elif m.get("cut", false):
+			r[1] = Vector3(0.0, r[1].y, 0.0)
 		_ov_put(r[0], r[1], w * w * (3.0 - 2.0 * w), null)
 	_moves = keep
 

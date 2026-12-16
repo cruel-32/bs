@@ -6,6 +6,7 @@ extends SceneTree
 var out_dir := "user://combat_shots"
 var frame := 0
 var field: Node
+var _prev_hips := Vector3.ZERO
 var plan := [
 	[20, "guard"], [23, "unguard"], [30, "guard"], [33, "unguard"], [36, "shot:gjump0"], [44, "log"],
 	[50, "setup"], [70, "face"],
@@ -14,8 +15,10 @@ var plan := [
 	[258, "log"], [260, "dir:1,0"], [262, "attack"], [264, "release"], [266, "dir:0,0"], [300, "log"],
 	[330, "attack"], [336, "dir:0,-1"], [340, "dir:0,0"], [344, "dir:0,-1"], [348, "dir:0,0"], [352, "release"], [356, "shot:skill1"],
 	[430, "attack"], [433, "dir:0,1"], [437, "dir:1,1"], [441, "dir:1,0"], [446, "dir:0,0"], [450, "release"], [462, "shot:skill5"], [500, "log"],
-	[560, "guard"], [564, "shot:guard"], [566, "unguard"], [600, "guard"], [604, "unguard"], [610, "guard"], [618, "shot:gjump"], [626, "log"], [620, "unguard"],
-	[650, "end"],
+	[560, "guard"], [566, "shot:guard"], [568, "unguard"], [587, "shot:guard_out"],
+	[600, "guard"], [604, "unguard"], [610, "guard"], [618, "shot:gjump"], [626, "log"], [620, "unguard"],
+	[628, "attack"], [630, "release"], [636, "shot:air_kick"], [640, "log"], [680, "log"],
+	[690, "end"],
 ]
 
 
@@ -33,6 +36,12 @@ func _process(_delta: float) -> bool:
 	var p = field.get("player")
 	if p == null:
 		return false
+	# 순간이동 검사: 골반이 한 프레임에 크게 튀면 알림
+	var hb = p.model.bone_world("hips") if p.model.has_method("bone_world") else null
+	if hb != null:
+		if frame > 60 and (hb - _prev_hips).length() > 0.15:
+			print("[teleport] f%d hips moved %.2f" % [frame, (hb - _prev_hips).length()])
+		_prev_hips = hb
 	for step in plan:
 		if step[0] != frame:
 			continue
