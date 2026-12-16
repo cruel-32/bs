@@ -2,7 +2,7 @@ extends CharacterBody3D
 ## 플레이어: 3인칭 카메라 + 걷기/달리기/점프
 ## 조작: 방향키·WASD 걷기, 같은 방향을 빠르게 두 번 누르면 달리기,
 ##       공격 = 마우스 왼쪽·J (연타하면 태권도 킥 4연속 콤보), 방어 = Space (누르는 동안 가드, 빠르게 두 번 = 가드 자세에서 바로 점프, 점프 키는 따로 없음),
-##       마우스 오른쪽은 비워 둠(시야 조절용 예정), 4~8 감정표현(말풍선 표정, 1~3 은 아이템 칸 예정), T 대화 손동작 켜고 끄기, O 복장 바꾸기, 마우스 회전 (클릭하면 마우스 잠금, Esc 로 풀기)
+##       마우스 오른쪽은 비워 둠(시야 조절용 예정), 1~3 아이템 칸(예정), T 대화 손동작 켜고 끄기, O 복장 바꾸기, 마우스 회전 (클릭하면 마우스 잠금, Esc 로 풀기)
 ##       마우스 휠·트랙패드 핀치·터치 두 손가락 = 카메라 줌 (가까울수록 얼굴 높이를 봄)
 ## 겉모습: res://characters/ 에 VRoid 모델(.vrm/.glb)이 있으면 그것을, 없으면 사용자 제공 캐릭터(assets/characters/hero/,
 ##         scripts/character/atelier_girl.gd)를, 그것도 없으면 예전 기본 캐릭터(assets/characters/office_girl.glb:
@@ -10,6 +10,8 @@ extends CharacterBody3D
 ##         (이전 기본 캐릭터 bs_girl.glb 는 tools/blender/make_girl.py 로 코드 생성)
 
 const TouchControls := preload("res://scripts/ui/touch_controls.gd")
+const HeroCombat := preload("res://scripts/combat/hero_combat.gd")
+const CombatHud := preload("res://scripts/ui/combat_hud.gd")
 const PlaceholderGirl := preload("res://scripts/character/placeholder_girl.gd")
 const VrmGirl := preload("res://scripts/character/vrm_girl.gd")
 const CHARACTER_DIR := "res://characters/"
@@ -35,16 +37,10 @@ const JUMP_BUFFER := 0.12
 const DOUBLE_TAP := 0.3          ## 같은 방향을 이 시간 안에 두 번 누르면 달리기
 const JUMP_SQUAT := 0.08         ## 점프 전 웅크리는 시간
 const GUARD_SPEED := 0.45        ## 가드 중 이동 속도 (걷기 대비)
-const GUARD_JUMP_TAP := 0.3      ## 방어를 이 시간 안에 두 번 누르면 가드 점프
-## 킥 콤보 (모델의 play_move 동작 이름). chain = 이 시각(초)부터 다음 킥으로 넘어감 (그 전에 누른 것은 기억해 둠)
-## 몸 이동·회전은 모션캡처 동작이 끝까지 나아가는 거리·도는 각도(move_info)를 시간에 나눠 옮김
-const COMBO := [
-	{"move": "kick_1", "chain": 0.42},
-	{"move": "kick_2", "chain": 0.42},
-	{"move": "kick_3", "chain": 0.5},
-	{"move": "kick_4", "chain": 99.0},
-]
 const MOVE_ACTIONS := [&"move_forward", &"move_back", &"move_left", &"move_right"]
+## 홀드 링크 커맨드는 키 그대로: W 위, S 아래, A 왼쪽, D 오른쪽
+const DIR_SLOT := {&"move_forward": "W", &"move_back": "S", &"move_left": "A", &"move_right": "D"}
+const DIR_VEC := {"W": Vector2(0, -1), "S": Vector2(0, 1), "A": Vector2(-1, 0), "D": Vector2(1, 0)}
 ## 감정표현: 키 번호 → [말풍선 표정 그림, 몸동작 클립]
 const EMOTES := [["laugh", "joy"], ["smile", "wave"], ["angry", "angry"], ["sad", "sad"],
 	["rage", "angry"], ["panic", "panic"], ["surprise", "surprise"], ["touched", "touched"]]
@@ -60,20 +56,14 @@ var camera: Camera3D
 var sim_move := Vector2.ZERO
 var sim_run := false
 var sim_jump := false
-var sim_attack := false
-var sim_guard := false               ## 방어 버튼을 누르고 있는지 (터치·테스트 도구)
 var _run_latched := false
 var _last_tap := {}
 var _jump_delay := -1.0
-var _guarding := false
-var _guard_last_press := -10.0
+var combat: Node                     ## 전투 (scripts/combat/hero_combat.gd)
 var _guard_jump_req := false
-var _combo := -1                     ## 지금 차는 킥 번호 (-1 = 공격 안 함)
-var _combo_t := 0.0                  ## 지금 킥 경과 시간
-var _combo_len := 0.0                ## 지금 킥 길이
-var _combo_queued := false           ## 다음 킥 눌러 둠
-var _kick_vel := Vector3.ZERO        ## 킥 동작이 몸을 옮기는 속도 (모델 기준)
-var _kick_turn := 0.0                ## 킥 동작이 몸을 돌리는 속도 (라디안/초)
+var _shake := 0.0                    ## 카메라 흔들림 세기
+var _shake_zoom := 0.0               ## 강한 타격 순간 살짝 줌인
+var _slowmo_t := 0.0
 var _was_on_floor := true
 var _last_vy := 0.0
 var outfit := 0
@@ -84,6 +74,7 @@ var _anim_move := 0.0
 var _anim_run := 0.0
 var _anim_floor := true
 var _anim_vy := 0.0
+var _anim_frozen := false
 var _bubble_t := -1.0
 var _zoom_target := 0.0              ## 줌 목표 거리 (0 이면 cam_distance 로 시작)
 var _coyote := 0.0
@@ -100,7 +91,7 @@ func _ready() -> void:
 	add_child(col)
 	floor_snap_length = 0.4
 	floor_max_angle = deg_to_rad(50.0)
-	collision_mask = 1 | 2   # 지형·동굴 + 나무·바위 소품
+	collision_mask = 1 | 2 | 4   # 지형·동굴 + 나무·바위 소품 + 적
 
 	model = _make_model()
 	add_child(model)
@@ -130,6 +121,17 @@ func _ready() -> void:
 	camera.position.z = cam_distance
 	camera.current = true
 	cam_yaw.global_position = global_position + Vector3.UP * cam_height
+
+	combat = HeroCombat.new()
+	combat.player = self
+	combat.model = model
+	add_child(combat)
+	var hud_layer := CanvasLayer.new()
+	hud_layer.layer = 4
+	add_child(hud_layer)
+	var hud: Control = CombatHud.new()
+	hud.player = self
+	hud_layer.add_child(hud)
 
 	# 터치 화면(폰·태블릿·터치 웹)이면 화면 조작 버튼
 	if DisplayServer.is_touchscreen_available():
@@ -182,7 +184,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	# 같은 방향 두 번 누르기 → 달리기 (입력 이벤트 시각으로 판정)
 	if event is InputEventKey and event.pressed and not event.echo:
 		for act in MOVE_ACTIONS:
-			if event.is_action(act):
+			if event.is_action(act) and (combat.attack_held or combat.guard_held):
+				# 좌클릭을 누른 채 = 홀드 링크 커맨드, Space 를 누른 채 = 돌진 (달리기 판정엔 안 씀)
+				press_dir(DIR_SLOT[act])
+			elif event.is_action(act):
 				var now := Time.get_ticks_msec() / 1000.0
 				if now - float(_last_tap.get(act, -10.0)) < DOUBLE_TAP:
 					_run_latched = true
@@ -194,10 +199,16 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED \
 			and not DisplayServer.is_touchscreen_available():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-		press_attack()
-	elif event.is_action(&"attack") and event.is_pressed() and not event.is_echo():
-		press_attack()
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			press_attack()
+		else:
+			release_attack()
+	elif event.is_action(&"attack") and not event.is_echo():
+		if event.is_pressed():
+			press_attack()
+		else:
+			release_attack()
 	elif event.is_action(&"guard") and not event.is_echo():
 		press_guard(event.is_pressed())
 	elif event.is_action_pressed(&"ui_cancel"):
@@ -239,14 +250,13 @@ func _physics_process(delta: float) -> void:
 	# 가드 점프: 가드로 이미 숙인 자세라 웅크리는 준비 없이 바로 뛰어오름
 	if _guard_jump_req:
 		_guard_jump_req = false
-		if _coyote > 0.0 and _jump_delay < 0.0 and _combo < 0:
+		if _coyote > 0.0 and _jump_delay < 0.0 and not combat.busy():
 			velocity.y = jump_velocity
 			_coyote = 0.0
 			_jump_buf = 0.0
-			_guarding = false
 			if model.has_method("guard_jump"):
 				model.guard_jump()
-	if _jump_buf > 0.0 and _coyote > 0.0 and _jump_delay < 0.0 and _combo < 0:
+	if _jump_buf > 0.0 and _coyote > 0.0 and _jump_delay < 0.0 and not combat.busy():
 		_jump_delay = JUMP_SQUAT
 		_jump_buf = 0.0
 		if model.has_method("jump_start"):
@@ -267,31 +277,23 @@ func _physics_process(delta: float) -> void:
 	var dir := basis_y * Vector3(input.x, 0.0, input.y)
 	var running := _run_latched or sim_run
 
-	# 가드: 누르는 동안 (공중·킥 중엔 안 됨)
-	var guard := (_guarding or sim_guard) and on_floor and _combo < 0 and _jump_delay < 0.0
+	# 전투: 히트스톱이면 멈춤, 동작·경직·CC 중엔 전투가 정한 속도로, 좌클릭을 누르고 있으면 발 고정
+	combat.tick(delta)
+	var guard: bool = combat.guarding() and _jump_delay < 0.0
 	if "guarding" in model:
 		model.guarding = guard
-
-	# 킥 콤보
-	if sim_attack:
-		sim_attack = false
-		press_attack()
-	var kick_v := Vector3.ZERO
-	if _combo >= 0:
-		_combo_t += delta
-		var st: Dictionary = COMBO[_combo]
-		if _combo_queued and _combo_t >= float(st.chain) and _combo + 1 < COMBO.size():
-			_start_kick(_combo + 1, dir)
-		elif _combo_t >= _combo_len:
-			_combo = -1
-			_combo_queued = false
-		if _combo >= 0:
-			model.rotation.y += _kick_turn * delta
-			kick_v = Basis(Vector3.UP, model.rotation.y) * _kick_vel
-
+	if combat.frozen():
+		_anim_frozen = true
+		return
+	_anim_frozen = false
 	var hv: Vector2
-	if _combo >= 0:
-		hv = Vector2(kick_v.x, kick_v.z)
+	if combat.busy():
+		var cv: Vector3 = combat.body_velocity()
+		hv = Vector2(cv.x, cv.z)
+		if not on_floor and not combat.is_stunned():
+			hv = Vector2(velocity.x, velocity.z)
+	elif combat.move_locked():
+		hv = Vector2(velocity.x, velocity.z).move_toward(Vector2.ZERO, accel * delta * 3.0)
 	else:
 		var target := dir * (run_speed if running else walk_speed)
 		if guard:
@@ -303,14 +305,11 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 
 	# 누른 방향으로 몸 돌리기 (모델 앞 = -Z). 킥 중엔 시선 고정(킥을 시작할 때만 입력 방향으로 돎), 가드 중엔 천천히.
-	if dir.length() > 0.1 and hv.length() > 0.2 and _combo < 0 and not guard:
+	if dir.length() > 0.1 and hv.length() > 0.2 and not combat.move_locked() and not guard:
 		var want := atan2(-dir.x, -dir.z)
 		model.rotation.y = lerp_angle(model.rotation.y, want, 1.0 - exp(-turn_speed * delta))
 
 	# 감정표현·대화
-	for i in EMOTES.size():
-		if Input.is_action_just_pressed(StringName("emote_%d" % (i + 1))):
-			emote(i)
 	if Input.is_action_just_pressed(&"outfit") or sim_outfit:
 		sim_outfit = false
 		if atelier:
@@ -319,7 +318,7 @@ func _physics_process(delta: float) -> void:
 		model.talking = not model.talking
 
 	# 동작 값만 정해 두고 실제 포즈는 _process 에서 화면 프레임마다 갱신 (물리 틱보다 촘촘해서 부드러움)
-	var speed := hv.length() if _combo < 0 else 0.0
+	var speed := hv.length() if not combat.busy() else 0.0
 	if "move_speed" in model:
 		model.move_speed = speed      # 모션캡처 걸음 위상을 실제 속도에 맞춤 (발 미끄러짐 방지)
 	_anim_move = clampf(speed / walk_speed, 0.0, 1.0)
@@ -339,49 +338,46 @@ func set_outfit(i: int) -> void:
 	print("[player] 복장: ", AtelierGirl.OUTFITS[i][0])
 
 
-## 공격 버튼: 쉬고 있으면 첫 킥, 차는 중이면 다음 킥을 눌러 둠 (마지막 킥이 끝나면 처음부터)
+## 공격 버튼 누름·뗌 (마우스 왼쪽·J·터치 버튼)
 func press_attack() -> void:
-	if not is_on_floor() and _combo < 0:
-		return
-	if _combo < 0:
-		var input := Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back")
-		if sim_move != Vector2.ZERO:
-			input = sim_move
-		_start_kick(0, Basis(Vector3.UP, cam_yaw.rotation.y) * Vector3(input.x, 0.0, input.y))
-	elif _combo + 1 < COMBO.size():
-		_combo_queued = true
+	combat.press_attack()
 
 
-## 방어 버튼 누름(true)·뗌(false). 빠르게 두 번 누르면 가드 점프
+func release_attack() -> void:
+	combat.release_attack()
+
+
+## 방어(Space·터치 버튼) 누름·뗌. 빠르게 두 번 = 숙인 가드에서 바로 점프
 func press_guard(pressed: bool) -> void:
-	_guarding = pressed
-	sim_guard = pressed
 	if not pressed:
+		combat.release_guard()
 		return
-	var now := Time.get_ticks_msec() / 1000.0
-	if now - _guard_last_press < GUARD_JUMP_TAP:
+	if combat.press_guard() and is_on_floor():
 		_guard_jump_req = true
-		_guard_last_press = -10.0
-	else:
-		_guard_last_press = now
 
 
-func _start_kick(i: int, dir: Vector3) -> void:
-	_combo = i
-	_combo_t = 0.0
-	_combo_queued = false
-	if dir.length() > 0.1:      # 누르고 있는 방향으로 돌아서서 참
-		model.rotation.y = atan2(-dir.x, -dir.z)
-	_combo_len = 0.6
-	_kick_vel = Vector3.ZERO
-	_kick_turn = 0.0
-	if model.has_method("play_move"):
-		_combo_len = maxf(model.play_move(COMBO[i].move), 0.1)
-		var info: Dictionary = model.move_info(COMBO[i].move)
-		if not info.is_empty():
-			var tr: Vector2 = info.travel
-			_kick_vel = Vector3(tr.x, 0.0, tr.y) / _combo_len
-			_kick_turn = float(info.turn) / _combo_len
+## 방향 커맨드 (키 그대로 W/A/S/D). 돌진 방향은 이동처럼 카메라 기준
+func press_dir(slot: String) -> void:
+	var v: Vector2 = DIR_VEC[slot]
+	combat.press_dir(slot, Basis(Vector3.UP, cam_yaw.rotation.y) * Vector3(v.x, 0.0, v.y))
+
+
+## 적의 공격을 받음 (goblin.gd 가 부름)
+func receive_hit(info: Dictionary) -> Dictionary:
+	return combat.take_hit(info)
+
+
+## 카메라 흔들림 (strong 이면 살짝 줌인도)
+func shake(amount: float, strong := false) -> void:
+	_shake = maxf(_shake, amount)
+	if strong:
+		_shake_zoom = 0.25
+
+
+## 잠깐 느리게 (마무리 일격·퍼펙트 가드). 실제 시간 dur 초 동안 scale 배속
+func slow_motion(scale: float, dur: float) -> void:
+	Engine.time_scale = scale
+	_slowmo_t = dur
 
 
 ## 감정표현 i (0~7): 머리 위 말풍선에 표정 + 몸동작
@@ -432,7 +428,12 @@ func _update_bubble(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	_update_bubble(delta)
-	model.animate(_anim_move, _anim_run, _anim_floor, _anim_vy, delta)
+	if not _anim_frozen:
+		model.animate(_anim_move, _anim_run, _anim_floor, _anim_vy, delta)
+	if _slowmo_t > 0.0:
+		_slowmo_t -= delta / maxf(Engine.time_scale, 0.05)
+		if _slowmo_t <= 0.0:
+			Engine.time_scale = 1.0
 	# 카메라는 부드럽게 따라옴 (물리 틱 사이 떨림 방지)
 	if _zoom_target > 0.0:
 		cam_distance = lerpf(cam_distance, _zoom_target, 1.0 - exp(-12.0 * delta))
@@ -476,4 +477,11 @@ func _place_camera() -> void:
 	camera.global_position = pos
 	if pos.distance_to(pivot) > 0.05:
 		camera.look_at(pivot, Vector3.UP)
+	# 타격 흔들림·줌인
+	var dt := get_process_delta_time()
+	if _shake > 0.001 or _shake_zoom > 0.001:
+		camera.global_position += (camera.global_basis * Vector3(randf_range(-1, 1), randf_range(-1, 1), 0.0)) * _shake * 0.35 \
+			+ (pivot - camera.global_position).normalized() * _shake_zoom
+		_shake = move_toward(_shake, 0.0, dt * 1.2)
+		_shake_zoom = move_toward(_shake_zoom, 0.0, dt * 1.5)
 	RenderingServer.global_shader_parameter_set(&"camera_position", pos)

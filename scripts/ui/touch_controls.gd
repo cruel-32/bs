@@ -1,7 +1,8 @@
 extends Control
 ## 터치 조작 (모바일·태블릿·터치 웹): 왼쪽 아래 '이동' 원 근처 = 이동 조이스틱, 나머지 화면 드래그 = 카메라, 오른쪽 아래 큰 버튼 = 공격
 ## 조이스틱을 끝까지 밀면 달리기. 공격 왼쪽 위 '방어' 버튼 = 누르고 있으면 가드, 빠르게 두 번 누르면 가드 자세에서 바로 점프.
-## 공격 연타 = 킥 4연속 콤보. 두 손가락을 거의 동시에 대고 벌리거나 오므리면 카메라 줌 (화면 어디든).
+## 공격 연타 = 킥 4연속 콤보. 공격 버튼을 누른 채 위·아래·왼쪽·오른쪽으로 40px 밀면 홀드 링크 기술(PC 의 W·S·A·D),
+## 밀지 않고 0.6초 누르면 차지 기술. 방어 버튼을 누른 채 밀면 그쪽(카메라 기준)으로 돌진. 두 손가락을 거의 동시에 대고 벌리거나 오므리면 카메라 줌 (화면 어디든).
 ## 오른쪽으로 카메라를 돌리던 중 오른쪽에 두 번째 손가락을 대도 줌.
 ## player.gd 가 터치 화면일 때만 붙인다.
 
@@ -22,6 +23,8 @@ var _guard_id := -1
 var _pinch_id := -1          # 오른쪽 두 번째 손가락 (줌)
 var _pinch_dist := 0.0
 var _pinch_other := -1       # 줌 짝 손가락 (_cam_id 또는 조이스틱이던 손가락)
+var _drag_slot := {}         ## 손가락 index → 지금 밀고 있는 방향 칸 ("" = 가운데)
+const DRAG_CMD := 40.0
 var _pos := {}               # 손가락 index → 현재 위치
 var _down := {}              # 손가락 index → [누른 시각(ms), 누른 위치]
 
@@ -62,9 +65,11 @@ func _input(event: InputEvent) -> void:
 				_start_pinch(event.index, mate)
 			elif _guard_rect().grow(16.0).has_point(event.position):
 				_guard_id = event.index
+				_drag_slot[event.index] = ""
 				player.press_guard(true)
 			elif _attack_rect().grow(20.0).has_point(event.position):
 				_attack_id = event.index
+				_drag_slot[event.index] = ""
 				player.press_attack()
 			elif _stick_id < 0 and event.position.distance_to(_stick_home()) < STICK_ZONE:
 				_stick_id = event.index
@@ -96,12 +101,16 @@ func _input(event: InputEvent) -> void:
 				_cam_id = -1
 			elif event.index == _attack_id:
 				_attack_id = -1
+				player.release_attack()
 			elif event.index == _guard_id:
 				_guard_id = -1
 				player.press_guard(false)
 		queue_redraw()
 	elif event is InputEventScreenDrag:
 		_pos[event.index] = event.position
+		if event.index == _attack_id or event.index == _guard_id:
+			_drag_command(event.index, event.position)
+			return
 		if _pinch_id >= 0 and (event.index == _pinch_id or event.index == _pinch_other):
 			if _pos.has(_pinch_id) and _pos.has(_pinch_other):
 				var dist: float = _pos[_pinch_id].distance_to(_pos[_pinch_other])
@@ -122,6 +131,22 @@ func _input(event: InputEvent) -> void:
 			var d: Vector2 = event.position - _cam_last
 			_cam_last = event.position
 			player.rotate_camera(d * CAM_SENS)
+
+
+## 버튼을 누른 채 밀기: 누른 곳에서 40px 넘게 밀면 그 방향 칸. 다른 방향으로 다시 밀면 다음 기술(캔슬 체인)
+func _drag_command(index: int, p: Vector2) -> void:
+	var start: Vector2 = _down[index][1] if _down.has(index) else p
+	var d := p - start
+	var slot := ""
+	if d.length() > DRAG_CMD:
+		if absf(d.x) > absf(d.y):
+			slot = "D" if d.x > 0.0 else "A"
+		else:
+			slot = "S" if d.y > 0.0 else "W"
+	if slot != _drag_slot.get(index, "") and slot != "":
+		player.press_dir(slot)
+	_drag_slot[index] = slot
+	queue_redraw()
 
 
 ## 방금(PINCH_WINDOW_MS 안) 닿고 거의 안 움직인 다른 손가락 하나가 있으면 그 손가락 → 두 손가락 줌

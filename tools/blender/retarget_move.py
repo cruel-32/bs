@@ -20,6 +20,7 @@ src, out = argv[0], argv[1]
 FPS = int(argv[argv.index("--fps") + 1]) if "--fps" in argv else 60
 T0 = float(argv[argv.index("--from") + 1]) if "--from" in argv else None
 T1 = float(argv[argv.index("--to") + 1]) if "--to" in argv else None
+AIM = "--aim" in argv   # 차는 발이 가장 멀리 뻗은 순간의 방향이 캐릭터 앞(-Z)이 되게 클립 전체를 돌림
 
 # 우리 뼈 키(vrm_girl.BONES 키) → (Meshy 뼈, 부모 키)
 MAP = {
@@ -60,8 +61,10 @@ def sample(fr):
 	for k, (_, p) in MAP.items():
 		rm = D[k] if p is None else D[p].inverted() @ D[k]
 		rot[k] = rm.to_quaternion().normalized()
-	hp = K @ ((Mw @ arm.pose.bones["Hips"].head) - hips_rest)
-	return rot, hp
+	hw = Mw @ arm.pose.bones["Hips"].head
+	hp = K @ (hw - hips_rest)
+	toes = [K @ ((Mw @ arm.pose.bones[t].head) - hw) for t in ("LeftToeBase", "RightToeBase")]
+	return rot, hp, toes
 
 
 a = f0 + (T0 * src_fps if T0 is not None else 0.0)
@@ -69,6 +72,18 @@ b = f0 + T1 * src_fps if T1 is not None else f1
 length = (b - a) / src_fps
 N = max(2, round(length * FPS)) + 1
 S = [sample(a + (b - a) * i / (N - 1)) for i in range(N)]
+aim_deg = 0.0
+if AIM:
+	best, bv = -1.0, None
+	for s_ in S:
+		for t in s_[2]:
+			h = math.hypot(t.x, t.z) + 0.5 * t.y
+			if h > best:
+				best, bv = h, t
+	yaw = math.atan2(-bv.x, -bv.z)          # 그 방향의 rotation.y
+	Q = Quaternion((0, 1, 0), -yaw)         # 돌려서 앞으로
+	aim_deg = math.degrees(yaw)
+	S = [({k: (Q @ q) if k == "hips" else q for k, q in s_[0].items()}, Q @ s_[1], s_[2]) for s_ in S]
 out_bones = {}
 for k in MAP:
 	qs = [s[0][k] for s in S]
@@ -90,5 +105,6 @@ turn = (turn + math.pi) % (2 * math.pi) - math.pi
 d = S[-1][1] - h0
 json.dump({"source": act.name, "fps": FPS, "frames": N, "len": round(length, 4),
 	"travel": [round(d.x, 4), round(d.z, 4)], "turn": round(turn, 4), "bones": out_bones, "hips": hips}, open(out, "w"))
+print("aim %.0f°" % aim_deg) if AIM else None
 print("%s: %.2f초 (원본 %.2f~%.2f초 / 전체 %.2f초), %d프레임, 이동 x%.2f z%.2f m, 회전 %.0f°" % (
 	act.name, length, (a - f0) / src_fps, (b - f0) / src_fps, (f1 - f0) / src_fps, N, d.x, d.z, math.degrees(turn)))

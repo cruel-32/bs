@@ -1,0 +1,474 @@
+extends CharacterBody3D
+## 전투 시험용 적: 고블린 (기획서 5.0 타격감 · 5.7 상태). 쫓아와서 예고 동작(빨갛게 깜빡임) 뒤 몽둥이로 친다.
+## 4번째 공격마다 강공격(빨간 테두리, 가드 불가, 넉백). 맞으면 히트스톱·발광·밀림·피격 동작, CC(넉백·에어본·스턴·끌어당김).
+## 쓰러지면 잠시 뒤 처음 자리에서 다시 나온다.
+## 겉모습: assets/enemies/goblin/goblin.glb (Meshy 로 만들고 리깅, 동작 idle/walk/attack/hit/knockdown/die 를 한 파일에 합침).
+##         파일이 없으면 도형으로 만든 임시 고블린.
+
+const HitFx := preload("res://scripts/combat/hit_fx.gd")
+const MODEL := "res://assets/enemies/goblin/goblin.glb"
+const MODEL_YAW := PI          ## Meshy 모델은 +Z 가 앞이라 돌려서 -Z 를 앞으로
+const LOOPS := ["idle", "walk", "run"]
+static var _prepared := {}     ## 애니메이션 라이브러리를 한 번만 손봄
+const MAX_HP := 120.0
+const SPEED := 2.2
+const SIGHT := 14.0
+const ATTACK_RANGE := 1.45
+const WINDUP := 0.6
+const ATTACK_COOLDOWN := 1.3
+const GRAVITY := 9.8
+
+var hurt_height := 1.1
+var hurt_radius := 0.42
+var hp := MAX_HP
+var target: Node3D                 ## 주인공 (player)
+var spawn_pos := Vector3.ZERO
+
+var _state := "idle"               ## idle chase windup attack recover hit cc down dead
+var _t := 0.0
+var _hitstop := 0.0
+var _cc := {}
+var _push := Vector3.ZERO
+var _attack_n := 0
+var _cool := 0.0
+var _heavy := false
+var _attack_hit := false
+var _dead_t := 0.0
+var _visual: Node3D
+var _anim: AnimationPlayer
+var _hpbar: Node3D
+var _hpfill: MeshInstance3D
+var _hp_show := 0.0
+var _tele: MeshInstance3D          ## 강공격 빨간 테두리 / 예고 표시
+var _cur_anim := ""
+
+
+func _ready() -> void:
+	add_to_group("enemy")
+	spawn_pos = global_position
+	collision_layer = 4
+	collision_mask = 1 | 2 | 4   # 지형·소품 + 다른 고블린
+	var shape := CapsuleShape3D.new()
+	shape.radius = 0.32
+	shape.height = 1.1
+	var col := CollisionShape3D.new()
+	col.shape = shape
+	col.position.y = 0.55
+	add_child(col)
+	floor_snap_length = 0.3
+	_make_visual()
+	_make_hpbar()
+
+
+func alive() -> bool:
+	return _state != "dead"
+
+
+# ---------------------------------------------------------------- 겉모습
+func _make_visual() -> void:
+	if ResourceLoader.exists(MODEL):
+		var packed: PackedScene = load(MODEL)
+		_visual = Node3D.new()            # 몸 방향을 돌리는 마디 (모델 앞 = -Z 로 맞춤)
+		add_child(_visual)
+		var m: Node3D = packed.instantiate()
+		m.rotation.y = MODEL_YAW
+		_visual.add_child(m)
+		_anim = _find_anim(m)
+		_prepare_anims()
+		var aabb := _visual_aabb(_visual)
+		hurt_height = clampf(aabb.size.y, 0.8, 1.8)
+	else:
+		_visual = _placeholder()
+		add_child(_visual)
+	_play("idle")
+
+
+## 반복 동작 설정 + 골반 앞뒤·좌우 이동 지우기 (몸 이동은 CharacterBody3D 가 함, 위아래 출렁임은 남김)
+func _prepare_anims() -> void:
+	if _anim == null:
+		return
+	for lib_name in _anim.get_animation_library_list():
+		var lib := _anim.get_animation_library(lib_name)
+		if _prepared.has(lib):
+			continue
+		_prepared[lib] = true
+		for an in lib.get_animation_list():
+			var a := lib.get_animation(an)
+			if an in LOOPS:
+				a.loop_mode = Animation.LOOP_LINEAR
+			for ti in a.get_track_count():
+				if a.track_get_type(ti) != Animation.TYPE_POSITION_3D:
+					continue
+				var path := str(a.track_get_path(ti))
+				if not path.ends_with(":Hips"):
+					continue
+				if a.track_get_key_count(ti) == 0:
+					continue
+				var p0: Vector3 = a.track_get_key_value(ti, 0)
+				for k in a.track_get_key_count(ti):
+					var v: Vector3 = a.track_get_key_value(ti, k)
+					a.track_set_key_value(ti, k, Vector3(p0.x, v.y, p0.z) if an != "knockdown" and an != "die" else v)
+
+
+func _find_anim(n: Node) -> AnimationPlayer:
+	if n is AnimationPlayer:
+		return n
+	for c in n.get_children():
+		var a := _find_anim(c)
+		if a:
+			return a
+	return null
+
+
+func _visual_aabb(n: Node) -> AABB:
+	var box := AABB()
+	var first := true
+	for m in n.find_children("*", "MeshInstance3D", true, false):
+		var b: AABB = (m as MeshInstance3D).global_transform * (m as MeshInstance3D).get_aabb()
+		box = b if first else box.merge(b)
+		first = false
+	return box
+
+
+func _placeholder() -> Node3D:
+	var root := Node3D.new()
+	var skin := StandardMaterial3D.new()
+	skin.albedo_color = Color(0.42, 0.62, 0.25)
+	var cloth := StandardMaterial3D.new()
+	cloth.albedo_color = Color(0.45, 0.3, 0.18)
+	var body := MeshInstance3D.new()
+	var cap := CapsuleMesh.new()
+	cap.radius = 0.3
+	cap.height = 0.8
+	body.mesh = cap
+	body.material_override = cloth
+	body.position.y = 0.55
+	root.add_child(body)
+	var head := MeshInstance3D.new()
+	var sph := SphereMesh.new()
+	sph.radius = 0.24
+	sph.height = 0.44
+	head.mesh = sph
+	head.material_override = skin
+	head.position.y = 1.08
+	root.add_child(head)
+	for side in [-1.0, 1.0]:
+		var ear := MeshInstance3D.new()
+		var pr := PrismMesh.new()
+		pr.size = Vector3(0.1, 0.32, 0.06)
+		ear.mesh = pr
+		ear.material_override = skin
+		ear.position = Vector3(0.26 * side, 1.14, 0.0)
+		ear.rotation.z = -1.2 * side
+		root.add_child(ear)
+	var club := MeshInstance3D.new()
+	var cy := CylinderMesh.new()
+	cy.top_radius = 0.07
+	cy.bottom_radius = 0.035
+	cy.height = 0.6
+	club.mesh = cy
+	club.material_override = cloth
+	club.position = Vector3(0.35, 0.7, -0.15)
+	club.rotation.x = -0.6
+	club.name = "Club"
+	root.add_child(club)
+	return root
+
+
+func _make_hpbar() -> void:
+	_hpbar = Node3D.new()
+	add_child(_hpbar)
+	_hpbar.position.y = hurt_height + 0.35
+	var bg := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(0.8, 0.09)
+	bg.mesh = q
+	bg.material_override = _bar_mat(Color(0.08, 0.05, 0.05, 0.85), 0)
+	_hpbar.add_child(bg)
+	_hpfill = MeshInstance3D.new()
+	var q2 := QuadMesh.new()
+	q2.size = Vector2(0.76, 0.06)
+	q2.center_offset = Vector3(0.38, 0.0, 0.0)
+	_hpfill.mesh = q2
+	_hpfill.material_override = _bar_mat(Color(0.9, 0.2, 0.15), 1)
+	_hpfill.position.x = -0.38
+	_hpbar.add_child(_hpfill)
+	_hpbar.visible = false
+	# 예고·강공격 표시 (발밑 원)
+	_tele = MeshInstance3D.new()
+	var disc := CylinderMesh.new()
+	disc.top_radius = 0.7
+	disc.bottom_radius = 0.7
+	disc.height = 0.02
+	_tele.mesh = disc
+	var tm := StandardMaterial3D.new()
+	tm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	tm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	tm.albedo_color = Color(1, 0.15, 0.1, 0.0)
+	_tele.material_override = tm
+	_tele.position.y = 0.05
+	_tele.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_tele)
+
+
+func _bar_mat(c: Color, prio: int) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.no_depth_test = true
+	m.render_priority = prio
+	m.albedo_color = c
+	return m
+
+
+func _play(name_: String, restart := false) -> void:
+	if _anim == null:
+		return
+	if not _anim.has_animation(name_):
+		return
+	if _cur_anim == name_ and not restart:
+		return
+	_cur_anim = name_
+	_anim.play(name_, 0.12)
+	if restart:
+		_anim.seek(0.0, true)
+
+
+# ---------------------------------------------------------------- 매 틱
+func _physics_process(delta: float) -> void:
+	if _anim:
+		_anim.speed_scale = 0.0 if _hitstop > 0.0 else 1.0
+	if _hitstop > 0.0:
+		_hitstop -= delta
+		return
+	_t += delta
+	_hp_show -= delta
+	_hpbar.visible = _hp_show > 0.0 and _state != "dead"
+	if not is_on_floor():
+		velocity.y -= GRAVITY * delta
+	var hv := Vector3.ZERO
+	var to_t := Vector3.ZERO
+	if target:
+		to_t = target.global_position - global_position
+		to_t.y = 0.0
+	_cool -= delta
+	var tm: StandardMaterial3D = _tele.material_override
+	tm.albedo_color.a = 0.0
+	match _state:
+		"idle", "chase":
+			if target and to_t.length() < SIGHT:
+				if to_t.length() > ATTACK_RANGE:
+					_state = "chase"
+					hv = to_t.normalized() * SPEED
+					_face(to_t, delta, 8.0)
+					_play("walk")
+				else:
+					_face(to_t, delta, 10.0)
+					hv = Vector3.ZERO
+					_play("idle")
+					if _cool <= 0.0:
+						_begin_attack()
+			else:
+				_state = "idle"
+				_play("idle")
+		"windup":
+			_face(to_t, delta, 6.0)
+			var k := _t / WINDUP
+			tm.albedo_color = Color(1, 0.12, 0.08, (0.25 + 0.35 * k) * (1.0 if _heavy else 0.6))
+			if _heavy and int(_t * 12.0) % 2 == 0:
+				HitFx.flash(_visual, Color(1, 0.1, 0.05), 0.05)
+			if _t >= WINDUP:
+				_state = "attack"
+				_t = 0.0
+				_attack_hit = false
+		"attack":
+			hv = _fwd() * (1.5 if _t < 0.15 else 0.0)
+			if not _attack_hit and _t >= 0.05 and _t <= 0.22:
+				_try_hit_target(to_t)
+			if _t >= 0.35:
+				_state = "recover"
+				_t = 0.0
+		"recover":
+			if _t >= 0.45:
+				_state = "chase"
+				_cool = ATTACK_COOLDOWN * randf_range(0.8, 1.3)
+		"hit":
+			hv = _push
+			_push = _push.move_toward(Vector3.ZERO, 8.0 * delta)
+			if _t >= 0.4:
+				_state = "chase"
+		"cc":
+			hv = _cc_velocity(delta)
+			_cc.t -= delta
+			if _cc.t <= 0.0 and (is_on_floor() or _cc.type != "airborne"):
+				if _cc.type == "airborne" or _cc.type == "knockback" and float(_cc.get("dist", 0.0)) >= 2.5:
+					_state = "down"
+					_t = 0.0
+					_play("knockdown")
+				else:
+					_state = "chase"
+				_cc = {}
+		"down":
+			if _t >= 0.9:
+				_state = "chase"
+				_cool = 0.6
+		"dead":
+			_dead_t += delta
+			if _dead_t > 1.6:
+				_visual.visible = int(_dead_t * 10.0) % 2 == 0
+			if _dead_t > 2.6:
+				_visual.visible = false
+				collision_layer = 0
+			if _dead_t > 6.0:
+				_respawn()
+	velocity.x = hv.x
+	velocity.z = hv.z
+	move_and_slide()
+	_update_placeholder_pose()
+
+
+func _cc_velocity(_delta: float) -> Vector3:
+	match _cc.type:
+		"knockback":
+			return _cc.vel
+		"airborne":
+			return _cc.vel
+		"pull":
+			var to: Vector3 = _cc.to - global_position
+			to.y = 0.0
+			return to.normalized() * minf(to.length() * 6.0, 5.0) if to.length() > 0.8 else Vector3.ZERO
+	return Vector3.ZERO
+
+
+func _fwd() -> Vector3:
+	return Vector3(-sin(_visual.rotation.y), 0.0, -cos(_visual.rotation.y)) if _visual else Vector3.FORWARD
+
+
+func _face(d: Vector3, delta: float, rate: float) -> void:
+	if d.length() < 0.05:
+		return
+	var want := atan2(-d.x, -d.z)
+	_visual.rotation.y = lerp_angle(_visual.rotation.y, want, 1.0 - exp(-rate * delta))
+
+
+func _begin_attack() -> void:
+	_attack_n += 1
+	_heavy = _attack_n % 4 == 0
+	_state = "windup"
+	_t = 0.0
+	_play("attack", true)
+	if _anim and _anim.has_animation("attack"):
+		# 예고 동작이 길게 보이도록 공격 동작 앞부분을 천천히
+		_anim.speed_scale = 1.0
+
+
+func _try_hit_target(to_t: Vector3) -> void:
+	if target == null or not target.has_method("receive_hit"):
+		return
+	if to_t.length() > ATTACK_RANGE + 0.5 or _fwd().dot(to_t.normalized()) < 0.35:
+		return
+	_attack_hit = true
+	var info := {"dmg": 34.0 if _heavy else 16.0, "dir": to_t.normalized(), "push": 0.35 if _heavy else 0.22,
+		"hitstop": 0.12 if _heavy else 0.08, "strong": _heavy, "heavy": _heavy, "from": self,
+		"cc": {"type": "knockback", "dist": 2.5, "dur": 0.5} if _heavy else {}}
+	var res: Dictionary = target.receive_hit(info)
+	if not res.is_empty() and not res.has("perfect"):
+		_hitstop = float(info.hitstop)    # 때린 쪽도 걸린 듯 멈춤
+
+
+# ---------------------------------------------------------------- 맞기
+## info = {dmg, dir, push, hitstop, cc, strong, from, at, parry}. 돌려줌 {dmg, killed} (안 맞으면 {})
+func take_hit(info: Dictionary) -> Dictionary:
+	if _state == "dead":
+		return {}
+	var dmg := float(info.dmg)
+	hp = maxf(0.0, hp - dmg)
+	_hp_show = 4.0
+	_hpfill.scale.x = maxf(hp / MAX_HP, 0.001)
+	_hitstop = float(info.get("hitstop", 0.06))
+	HitFx.flash(_visual, Color(1, 1, 1))
+	var dir: Vector3 = info.get("dir", -_fwd())
+	# 공격 방향으로 살짝 밀림 (넉백 CC 와 별개)
+	global_position += dir * float(info.get("push", 0.2)) * 0.5
+	_push = dir * float(info.get("push", 0.2)) / 0.15
+	var d: Vector3 = info.get("from").global_position - global_position if info.get("from") else -dir
+	if d.length() > 0.05:
+		_visual.rotation.y = atan2(-d.x, -d.z)
+	if hp <= 0.0:
+		_die(dir)
+		return {"dmg": dmg, "killed": true}
+	var cc: Dictionary = info.get("cc", {})
+	if not cc.is_empty():
+		_apply_cc(cc, dir)
+	elif _state not in ["cc", "down"]:
+		_state = "hit"
+		_t = 0.0
+		_play("hit", true)
+	return {"dmg": dmg}
+
+
+func _apply_cc(cc: Dictionary, dir: Vector3) -> void:
+	var dur := float(cc.get("dur", 0.5))
+	_state = "cc"
+	_t = 0.0
+	match cc.type:
+		"knockback":
+			_cc = {"type": "knockback", "t": dur, "vel": dir * float(cc.get("dist", 2.0)) / maxf(dur, 0.1), "dist": float(cc.get("dist", 2.0))}
+			_play("hit", true)
+		"airborne":
+			var h := float(cc.get("height", 1.2))
+			velocity.y = sqrt(2.0 * GRAVITY * h)
+			_cc = {"type": "airborne", "t": dur, "vel": dir * 1.2}
+			_play("knockdown", true)
+		"stun":
+			_cc = {"type": "stun", "t": dur}
+			_play("hit", true)
+			HitFx.tag(get_parent(), global_position + Vector3.UP * (hurt_height + 0.7), "스턴", Color(1, 0.9, 0.3), dur)
+		"pull":
+			_cc = {"type": "pull", "t": 0.25, "to": cc.get("to", global_position)}
+			_play("hit", true)
+		_:
+			_state = "hit"
+
+
+func _die(dir: Vector3) -> void:
+	_state = "dead"
+	_dead_t = 0.0
+	_hpbar.visible = false
+	velocity = Vector3(dir.x * 3.0, 3.0, dir.z * 3.0)
+	_play("die", true)
+	if _anim == null or not _anim.has_animation("die"):
+		var tw := create_tween()
+		tw.tween_property(_visual, "rotation:x", -PI * 0.5, 0.35)
+
+
+func _respawn() -> void:
+	hp = MAX_HP
+	_hpfill.scale.x = 1.0
+	global_position = spawn_pos
+	velocity = Vector3.ZERO
+	collision_layer = 4
+	_visual.visible = true
+	_visual.rotation.x = 0.0
+	_state = "idle"
+	_cc = {}
+	_attack_n = 0
+	_play("idle", true)
+
+
+## 임시 고블린(도형)일 때 몽둥이 휘두르기·움찔
+func _update_placeholder_pose() -> void:
+	if _anim != null:
+		return
+	var club := _visual.get_node_or_null("Club")
+	if club == null:
+		return
+	match _state:
+		"windup":
+			club.rotation.x = lerpf(-0.6, -2.4, clampf(_t / WINDUP, 0.0, 1.0))
+		"attack":
+			club.rotation.x = lerpf(-2.4, 0.9, clampf(_t / 0.15, 0.0, 1.0))
+		_:
+			club.rotation.x = lerpf(club.rotation.x, -0.6, 0.15)
+	_visual.rotation.x = -0.25 if _state in ["hit", "cc"] else (0.0 if _state != "dead" else _visual.rotation.x)

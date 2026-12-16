@@ -12,11 +12,14 @@ Godot 4.7.1 로 프로젝트를 열고 F5.
 
 | 입력 | 동작 |
 |---|---|
-| WASD / 방향키 | 이동 (카메라 기준) |
-| Shift | 달리기 |
-| Space | 점프 |
-| 마우스 | 카메라 회전 (화면 클릭하면 마우스 잠금, Esc 로 풀기) |
-| 터치 (폰·태블릿) | 왼쪽 = 이동 조이스틱 (끝까지 밀면 달리기), 오른쪽 드래그 = 카메라, 점프 버튼 |
+| WASD / 방향키 | 이동 (카메라 기준). 같은 방향을 빠르게 두 번 = 달리기 |
+| 좌클릭 / J | 공격. 연타 = 발차기 4타 (몸통 돌려차기 → 하이킥 → 뒤후려차기 → 회오리 차기) |
+| 좌클릭 누른 채 W·S·A·D | 홀드 링크 기술 (W 이단 옆차기 돌진, S 내려찍기, A 다리 후리기, D 추적 날아차기). 0.6초 누르고 있으면 차지 기술 검은 비단 회오리 |
+| Space | 가드 링크: 누르고 있으면 가드, 맞기 직전에 누르면 퍼펙트 가드, 따닥 두 번 = 점프, 누른 채 방향키 = 돌진 |
+| 마우스 | 카메라 회전 (화면 클릭하면 마우스 잠금, Esc 로 풀기). 휠 = 줌 |
+| 터치 (폰·태블릿) | 왼쪽 = 이동 조이스틱, 오른쪽 드래그 = 카메라, 공격·방어 버튼 (누른 채 밀면 홀드 링크·돌진) |
+
+후딜레이 중 좌클릭·홀드 링크·Space 를 넣으면 후딜레이를 끊고 바로 이어집니다 (캔슬). 전투 규칙은 `scripts/combat/` 참고.
 
 ## 구조
 | 경로 | 내용 |
@@ -28,6 +31,10 @@ Godot 4.7.1 로 프로젝트를 열고 F5.
 | `scripts/player/player.gd` | 3인칭 카메라(스프링 암), 걷기 2.6m/s·달리기 6m/s, 점프(코요테 0.1초·버퍼 0.12초) |
 | `scripts/character/placeholder_girl.gd` | 임시 미소녀 툰 캐릭터 (기본 도형 조립, 걷기·달리기·점프·트윈테일 흔들림·눈 깜빡임) |
 | `scripts/character/vrm_girl.gd` | VRoid(VRM) 모델 겉모습 + 뼈 애니메이션 |
+| `scripts/combat/hero_combat.gd` `moves.gd` | 주인공 전투: 평타·홀드 링크·가드 링크·캔슬·맞는 판정·CC, 기술 표 |
+| `scripts/combat/goblin.gd` | 시험용 적 고블린 (Meshy 모델 `assets/enemies/goblin/`, `tools/blender/build_goblin.py`) |
+| `scripts/combat/hit_fx.gd` `trail.gd` | 타격감 연출 (발광·불꽃·충격파·피해 숫자·발 궤적) |
+| `scripts/character/move_data.gd` | 킥·스킬·가드 모션캡처 표 (`tools/blender/retarget_move.py` → `tools/move_to_gd.py`) |
 | `addons/vrm_import/` | `.vrm` 을 glTF 로 가져오는 작은 에디터 플러그인 (휴머노이드 뼈 표를 meta 로 남김) |
 | `characters/` | VRoid 모델 넣는 곳 → [characters/README.md](characters/README.md) |
 | `scripts/ui/touch_controls.gd` | 터치 조작 (터치 화면에서만 나타남) |

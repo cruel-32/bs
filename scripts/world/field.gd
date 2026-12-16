@@ -8,6 +8,7 @@ const TERRAIN_SCRIPT := preload("res://scripts/world/terrain.gd")
 const GRASS_SCRIPT := preload("res://scripts/world/grass.gd")
 const CAVE_SCRIPT := preload("res://scripts/world/cave.gd")
 const Toon := preload("res://scripts/world/toon.gd")
+const GOBLIN_SCRIPT := preload("res://scripts/combat/goblin.gd")
 const PLAYER_SCRIPT := preload("res://scripts/player/player.gd")
 const SKY_SHADER := preload("res://shaders/sky.gdshader")
 const TERRAIN_SHADER := preload("res://shaders/terrain.gdshader")
@@ -95,9 +96,7 @@ func _setup_input() -> void:
 	_add_key_action(&"guard", [KEY_SPACE])
 	_add_key_action(&"talk", [KEY_T])
 	_add_key_action(&"outfit", [KEY_O])
-	# 숫자 1~3 은 아이템 칸 자리(예정)라 감정표현은 4~8 만 키를 줌
-	for i in 8:
-		_add_key_action(StringName("emote_%d" % (i + 1)), [KEY_1 + i] if i >= 3 else [])
+	# 숫자 1~3 은 아이템 칸 (예정). 감정표현 키는 없음 (스토리 연출에서만 player.emote 를 부름)
 
 
 func _add_key_action(action: StringName, keys: Array) -> void:
@@ -469,3 +468,14 @@ func _spawn_player() -> void:
 	player.name = "Player"
 	player.position = _ground_point(0.0, 6.0) + Vector3.UP * 0.1
 	add_child(player)
+	_spawn_goblins()
+
+
+## 전투 시험용 고블린 3마리: 시작 지점 앞쪽에 (쓰러지면 잠시 뒤 제자리에서 다시 나옴)
+func _spawn_goblins() -> void:
+	for p in [Vector2(-2.5, -1.0), Vector2(0.5, -3.5), Vector2(3.0, -1.5)]:
+		var g: CharacterBody3D = GOBLIN_SCRIPT.new()
+		g.name = "Goblin"
+		g.position = _ground_point(p.x, p.y) + Vector3.UP * 0.1
+		g.target = player
+		add_child(g)

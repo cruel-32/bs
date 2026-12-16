@@ -434,7 +434,8 @@ static func _move_clip(name_: String) -> Dictionary:
 	for i in n:
 		hips.append(Vector3(h[i * 3], h[i * 3 + 1], h[i * 3 + 2]))
 	var tr: Array = d.travel
-	var c := {"n": n, "len": float(d.len), "q": q, "hips": hips, "travel": Vector2(tr[0], tr[1]), "turn": float(d.turn)}
+	var c := {"n": n, "len": float(d.len), "q": q, "hips": hips, "travel": Vector2(tr[0], tr[1]), "turn": float(d.turn),
+		"turn_from": float(d.get("turn_from", 0.0))}
 	_move_cache[name_] = c
 	return c
 
@@ -455,6 +456,13 @@ func play_move(name_: String) -> float:
 	_moves.append({"name": name_, "t": 0.0})
 	_clips = _clips.filter(func(x): return x.name not in ["glasses", "hair"])
 	return float(c.len)
+
+
+## 재생 중인 동작을 빠르게 지움 (캔슬·피격)
+func stop_moves() -> void:
+	for m in _moves:
+		if not m.has("out"):
+			m.out = 0.0
 
 
 func guard_jump() -> void:
@@ -484,8 +492,10 @@ func _move_sample(c: Dictionary, t: float, looped := false) -> Array:
 		hp -= Vector3(tr.x, 0.0, tr.y) * u
 		var turn: float = c.turn
 		if absf(turn) > 0.001 and out.has("hips"):
-			out["hips"] = Quaternion(Vector3.UP, -turn * u) * out["hips"]
-			hp = Quaternion(Vector3.UP, -turn * u) * hp
+			var tf: float = c.turn_from
+			var k := u if tf <= 0.0 else smoothstep(tf, 1.0, u)
+			out["hips"] = Quaternion(Vector3.UP, -turn * k) * out["hips"]
+			hp = Quaternion(Vector3.UP, -turn * k) * hp
 	return [out, hp]
 
 
@@ -537,6 +547,13 @@ func _update_moves(moving: bool, delta: float) -> void:
 		var r := _move_sample(c, m.t)
 		_ov_put(r[0], r[1], w * w * (3.0 - 2.0 * w), null)
 	_moves = keep
+
+
+## 뼈의 지금 월드 위치 (공격 판정·발 궤적용). 뼈가 없으면 null
+func bone_world(key: String):
+	if skel == null or not _idx.has(key):
+		return null
+	return skel.global_transform * skel.get_bone_global_pose(_idx[key]).origin
 
 
 func is_moving_clip() -> bool:
