@@ -91,9 +91,8 @@ func _setup_input() -> void:
 	_add_key_action(&"move_back", [KEY_S, KEY_DOWN])
 	_add_key_action(&"move_left", [KEY_A, KEY_LEFT])
 	_add_key_action(&"move_right", [KEY_D, KEY_RIGHT])
-	_add_key_action(&"jump", [KEY_SPACE])
 	_add_key_action(&"attack", [KEY_J])
-	_add_key_action(&"guard", [KEY_K])
+	_add_key_action(&"guard", [KEY_SPACE])
 	_add_key_action(&"talk", [KEY_T])
 	_add_key_action(&"outfit", [KEY_O])
 	for i in 8:

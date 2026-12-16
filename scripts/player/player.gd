@@ -1,8 +1,8 @@
 extends CharacterBody3D
 ## 플레이어: 3인칭 카메라 + 걷기/달리기/점프
 ## 조작: 방향키·WASD 걷기, 같은 방향을 빠르게 두 번 누르면 달리기,
-##       공격 = 마우스 왼쪽·J (연타하면 태권도 킥 4연속 콤보), 방어 = 마우스 오른쪽·K (누르는 동안 가드, 빠르게 두 번 = 가드 자세에서 바로 점프),
-##       Space 점프, 1~8 감정표현(말풍선 표정), T 대화 손동작 켜고 끄기, O 복장 바꾸기, 마우스 회전 (클릭하면 마우스 잠금, Esc 로 풀기)
+##       공격 = 마우스 왼쪽·J (연타하면 태권도 킥 4연속 콤보), 방어 = Space (누르는 동안 가드, 빠르게 두 번 = 가드 자세에서 바로 점프, 점프 키는 따로 없음),
+##       마우스 오른쪽은 비워 둠(시야 조절용 예정), 1~8 감정표현(말풍선 표정), T 대화 손동작 켜고 끄기, O 복장 바꾸기, 마우스 회전 (클릭하면 마우스 잠금, Esc 로 풀기)
 ##       마우스 휠·트랙패드 핀치·터치 두 손가락 = 카메라 줌 (가까울수록 얼굴 높이를 봄)
 ## 겉모습: res://characters/ 에 VRoid 모델(.vrm/.glb)이 있으면 그것을, 없으면 사용자 제공 캐릭터(assets/characters/hero/,
 ##         scripts/character/atelier_girl.gd)를, 그것도 없으면 예전 기본 캐릭터(assets/characters/office_girl.glb:
@@ -196,8 +196,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 		press_attack()
-	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
-		press_guard(event.pressed)
 	elif event.is_action(&"attack") and event.is_pressed() and not event.is_echo():
 		press_attack()
 	elif event.is_action(&"guard") and not event.is_echo():
@@ -236,7 +234,7 @@ func _physics_process(delta: float) -> void:
 	_last_vy = velocity.y
 
 	# 점프: 누르면 잠깐 웅크렸다가 뛰어오름
-	_jump_buf = JUMP_BUFFER if (Input.is_action_just_pressed(&"jump") or sim_jump) else _jump_buf - delta
+	_jump_buf = JUMP_BUFFER if sim_jump else _jump_buf - delta
 	sim_jump = false
 	# 가드 점프: 가드로 이미 숙인 자세라 웅크리는 준비 없이 바로 뛰어오름
 	if _guard_jump_req:
