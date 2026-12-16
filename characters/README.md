@@ -1,7 +1,6 @@
 # 캐릭터 모델 넣는 곳
 
-이 폴더가 비어 있으면 게임은 **기본 캐릭터** `assets/characters/bs_girl.glb` 를 씁니다
-(`tools/blender/make_girl.py` 가 코드로 만든 모델: 검은 올림머리, 안경, 흰 셔츠, 검은 미니스커트, 검정 스타킹, 하이힐).
+이 폴더가 비어 있으면 게임은 **기본 주인공(김진아)** 모델 `assets/characters/hero/` (복장 3벌, `scripts/character/atelier_girl.gd`) 를 씁니다.
 
 VRoid Studio(무료)에서 만든 캐릭터를 **VRM 으로 내보내** 이 폴더에 넣으면 기본 캐릭터 대신 그 모델을 씁니다.
 
@@ -10,7 +9,7 @@ VRoid Studio(무료)에서 만든 캐릭터를 **VRM 으로 내보내** 이 폴�
 3. Godot 에디터로 프로젝트를 열면 자동으로 가져옴 (`addons/vrm_import` 플러그인이 켜져 있어야 함)
 4. F5 로 실행
 
-- 재질은 게임 안에서 spw 툰 조명(`shaders/toon_tex.gdshader`)과 외곽선으로 바뀝니다. 재질 이름에 `Stocking` / `Tights` 가 들어가면 비치는 스타킹 셰이더(`shaders/stocking.gdshader`)를 씁니다.
+- 재질은 게임 안에서 툰 조명(`shaders/toon_tex.gdshader`)과 외곽선으로 바뀝니다. 재질 이름에 `Stocking` / `Tights` 가 들어가면 비치는 스타킹 셰이더(`shaders/stocking.gdshader`)를 씁니다.
 - 걷기·달리기·점프는 휴머노이드 뼈를 코드로 움직여 연출합니다 (`scripts/character/vrm_girl.gd`).
 - 머리카락·치마 흔들림: VRoid 의 흔들림 뼈(`J_Sec_*`)를 찾아 자동으로 SpringBoneSimulator3D 를 붙입니다.
 - 눈 깜빡임: 블렌드셰이프 `Fcl_EYE_Close`(VRoid 기본 이름)를 몇 초마다 켭니다.
