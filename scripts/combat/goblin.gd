@@ -1,5 +1,6 @@
 extends CharacterBody3D
 ## 전투 시험용 적: 고블린 (기획서 5.0 타격감 · 5.7 상태). 쫓아와서 예고 동작(빨갛게 깜빡임) 뒤 몽둥이로 친다.
+## 공격 박자(ATK): 긴 준비 동작(팔을 천천히 치켜듦 + 머리 위 '!' + 바닥 공격 범위가 차오름) → 내려치기 직전 번쩍 → 빠른 내려치기 → 긴 후딜(반격 기회).
 ## 4번째 공격마다 강공격(빨간 테두리, 가드 불가, 넉백). 맞으면 히트스톱·발광·밀림·피격 동작, CC(넉백·에어본·스턴·끌어당김).
 ## 쓰러지면 사라진다 (소환 버튼·G 키로 한 마리씩 새로 부름).
 ## 겉모습: assets/enemies/goblin/goblin.glb (Meshy 로 만들고 리깅, 동작 idle/walk/attack/hit/knockdown/die 를 한 파일에 합침).
@@ -14,8 +15,20 @@ const MAX_HP := 120.0
 const SPEED := 2.2
 const SIGHT := 14.0
 const ATTACK_RANGE := 1.45
-const WINDUP := 0.6
 const ATTACK_COOLDOWN := 1.3
+## 공격 박자 (초). 난이도·공격 순번(토큰) 작업 때 여기 값과 windup_scale 만 바꾸면 됨
+const ATK := {
+	"windup": 1.1,         ## 준비 동작: 플레이어가 보고 가드·회피를 고를 시간
+	"windup_heavy": 1.5,   ## 강공격(가드 불가)은 더 길게
+	"raise": 0.7,          ## 준비 동작 중 팔이 꼭대기에 닿는 비율 (나머지는 치켜든 채 부들부들)
+	"lock": 0.35,          ## 준비 끝 이 초 동안은 몸을 안 돌림 → 옆으로 피하면 빗나감
+	"flash": 0.25,         ## 내려치기 직전 번쩍 = 가드 누를 신호 (퍼펙트 가드 0.15초 창보다 조금 길게)
+	"strike": 0.16,        ## 내려치기 (빠름)
+	"hit_from": 0.08, "hit_to": 0.2,   ## 판정 구간 (내려치기 시작부터)
+	"recover": 0.9,        ## 후딜: 멍하니 팔을 거둠
+}
+## attack 동작(7.6초짜리 Meshy 237번)에서 쓰는 구간: 앞 3초는 웅크렸다 일어나는 부분이라 버림
+const CLIP := {"raise_from": 3.35, "raise_to": 4.05, "strike_to": 4.5, "recover_to": 5.6}
 const GRAVITY := 9.8
 
 var hurt_height := 1.1
@@ -23,6 +36,7 @@ var hurt_radius := 0.42
 var hp := MAX_HP
 var display_name := "고블린"
 var level := 1
+var windup_scale := 1.0           ## 난이도용: 준비 동작 길이 배수 (쉬움 1.3, 어려움 0.8 같은 식)
 var show_bar := false              ## 머리 위 3D HP 막대 (화면 HUD 가 이름판을 그리면 끔)
 var target: Node3D                 ## 주인공 (player)
 var spawn_pos := Vector3.ZERO
@@ -44,6 +58,12 @@ var _hpfill: MeshInstance3D
 var _hp_show := 0.0
 var _tele: MeshInstance3D          ## 강공격 빨간 테두리 / 예고 표시
 var _cur_anim := ""
+var _anim_speed := 1.0
+var _windup := 1.0                 ## 이번 공격의 준비 시간
+var _flashed := false
+var _bang: Label3D                 ## 머리 위 '!'
+var _zone: Node3D                  ## 바닥 공격 범위 (테두리 + 차오르는 칸)
+var _zone_fill: MeshInstance3D
 
 
 func _ready() -> void:
@@ -212,6 +232,72 @@ func _make_hpbar() -> void:
 	_tele.position.y = 0.05
 	_tele.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_tele)
+	_make_warning()
+
+
+## 공격 예고: 머리 위 '!' + 앞쪽 바닥에 맞는 범위(차오르는 칸)
+func _make_warning() -> void:
+	_bang = Label3D.new()
+	_bang.text = "!"
+	_bang.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_bang.no_depth_test = true
+	_bang.render_priority = 5
+	_bang.font_size = 72
+	_bang.outline_size = 14
+	_bang.pixel_size = 0.006
+	_bang.outline_modulate = Color(0.15, 0.02, 0.0)
+	_bang.position.y = hurt_height + 0.45
+	_bang.visible = false
+	add_child(_bang)
+	_zone = Node3D.new()
+	_zone.position.y = 0.04
+	_zone.visible = false
+	_visual.add_child(_zone)
+	var length := ATTACK_RANGE + 0.35
+	var outline := MeshInstance3D.new()
+	var q := PlaneMesh.new()
+	q.size = Vector2(1.3, length)
+	q.center_offset = Vector3(0.0, 0.0, -length * 0.5)
+	outline.mesh = q
+	outline.material_override = _zone_mat(Color(1.0, 0.25, 0.15, 0.18))
+	outline.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_zone.add_child(outline)
+	_zone_fill = MeshInstance3D.new()
+	var q2 := PlaneMesh.new()
+	q2.size = Vector2(1.3, 1.0)
+	q2.center_offset = Vector3(0.0, 0.01, -0.5)
+	_zone_fill.mesh = q2
+	_zone_fill.material_override = _zone_mat(Color(1.0, 0.2, 0.1, 0.4))
+	_zone_fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_zone_fill.scale.z = 0.001
+	_zone.add_child(_zone_fill)
+	_zone.set_meta("length", length)
+
+
+func _zone_mat(c: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.albedo_color = c
+	return m
+
+
+func _show_warning(on: bool, k := 0.0) -> void:
+	_bang.visible = on
+	_zone.visible = on
+	if not on:
+		return
+	var c := Color(1.0, 0.12, 0.08) if _heavy else Color(1.0, 0.8, 0.15)
+	var left := _windup - _t
+	if left <= float(ATK.flash):
+		c = Color(1.0, 1.0, 1.0) if not _heavy else Color(1.0, 0.3, 0.2)
+	_bang.text = "!!" if _heavy else "!"
+	_bang.modulate = c
+	_bang.scale = Vector3.ONE * (1.0 + 0.15 * sin(_t * 18.0) + (0.35 if left <= float(ATK.flash) else 0.0))
+	_zone_fill.scale.z = maxf(float(_zone.get_meta("length")) * clampf(k, 0.0, 1.0), 0.001)
+	var fm: StandardMaterial3D = _zone_fill.material_override
+	fm.albedo_color = Color(1.0, 0.2, 0.1, 0.55 if left <= float(ATK.flash) else 0.35)
 
 
 func _bar_mat(c: Color, prio: int) -> StandardMaterial3D:
@@ -234,6 +320,7 @@ func _play(name_: String, restart := false) -> void:
 		return
 	_cur_anim = name_
 	_anim.play(name_, 0.12)
+	_anim_speed = 1.0
 	if restart:
 		_anim.seek(0.0, true)
 
@@ -241,7 +328,7 @@ func _play(name_: String, restart := false) -> void:
 # ---------------------------------------------------------------- 매 틱
 func _physics_process(delta: float) -> void:
 	if _anim:
-		_anim.speed_scale = 0.0 if _hitstop > 0.0 else 1.0
+		_anim.speed_scale = 0.0 if _hitstop > 0.0 else _anim_speed
 	if _hitstop > 0.0:
 		_hitstop -= delta
 		return
@@ -258,6 +345,8 @@ func _physics_process(delta: float) -> void:
 	_cool -= delta
 	var tm: StandardMaterial3D = _tele.material_override
 	tm.albedo_color.a = 0.0
+	if _state != "windup":
+		_show_warning(false)
 	match _state:
 		"idle", "chase":
 			if target and to_t.length() < SIGHT:
@@ -276,24 +365,37 @@ func _physics_process(delta: float) -> void:
 				_state = "idle"
 				_play("idle")
 		"windup":
-			_face(to_t, delta, 6.0)
-			var k := _t / WINDUP
-			tm.albedo_color = Color(1, 0.12, 0.08, (0.25 + 0.35 * k) * (1.0 if _heavy else 0.6))
-			if _heavy and int(_t * 12.0) % 2 == 0:
-				HitFx.flash(_visual, Color(1, 0.1, 0.05), 0.05)
-			if _t >= WINDUP:
+			var left := _windup - _t
+			if left > float(ATK.lock):
+				_face(to_t, delta, 5.0)
+			var k := _t / _windup
+			_show_warning(true, k)
+			if _heavy:
+				tm.albedo_color = Color(1, 0.12, 0.08, 0.25 + 0.35 * k)
+				if int(_t * 12.0) % 2 == 0:
+					HitFx.flash(_visual, Color(1, 0.1, 0.05), 0.05)
+			# 팔이 꼭대기에 닿으면 치켜든 채 부들부들 (거의 멈춤)
+			if _t >= _windup * float(ATK.raise):
+				_anim_speed = 0.04 * sin(_t * 40.0)
+			if left <= float(ATK.flash) and not _flashed:
+				_flashed = true
+				HitFx.flash(_visual, Color(1, 0.95, 0.7), float(ATK.flash))
+			if _t >= _windup:
 				_state = "attack"
 				_t = 0.0
 				_attack_hit = false
+				_set_clip(CLIP.raise_to, CLIP.strike_to, float(ATK.strike))
 		"attack":
-			hv = _fwd() * (1.5 if _t < 0.15 else 0.0)
-			if not _attack_hit and _t >= 0.05 and _t <= 0.22:
+			hv = _fwd() * (1.5 if _t < float(ATK.strike) else 0.0)
+			if not _attack_hit and _t >= float(ATK.hit_from) and _t <= float(ATK.hit_to):
 				_try_hit_target(to_t)
-			if _t >= 0.35:
+			if _t >= float(ATK.strike):
 				_state = "recover"
 				_t = 0.0
+				_set_clip(CLIP.strike_to, CLIP.recover_to, float(ATK.recover))
 		"recover":
-			if _t >= 0.45:
+			if _t >= float(ATK.recover):
+				_play("idle")
 				_state = "chase"
 				_cool = ATTACK_COOLDOWN * randf_range(0.8, 1.3)
 		"hit":
@@ -328,7 +430,26 @@ func _physics_process(delta: float) -> void:
 	velocity.x = hv.x
 	velocity.z = hv.z
 	move_and_slide()
+	_update_lean(delta)
 	_update_placeholder_pose()
+
+
+## 준비 동작을 크게 보이게: 천천히 뒤로 젖히고(움츠림) → 내려칠 때 앞으로 확 숙임 → 후딜 동안 제자리
+func _update_lean(delta: float) -> void:
+	if _anim == null or _state == "dead":
+		return
+	var want := 0.0
+	var rate := 6.0
+	match _state:
+		"windup":
+			want = 0.22 * smoothstep(0.0, float(ATK.raise), _t / _windup)
+			rate = 10.0
+		"attack":
+			want = -0.2
+			rate = 30.0
+		"recover":
+			want = -0.2 * (1.0 - clampf(_t / float(ATK.recover), 0.0, 1.0))
+	_visual.rotation.x = lerpf(_visual.rotation.x, want, 1.0 - exp(-rate * delta))
 
 
 func _cc_velocity(_delta: float) -> Vector3:
@@ -360,10 +481,19 @@ func _begin_attack() -> void:
 	_heavy = _attack_n % 4 == 0
 	_state = "windup"
 	_t = 0.0
+	_flashed = false
+	_windup = float(ATK.windup_heavy if _heavy else ATK.windup) * windup_scale
 	_play("attack", true)
-	if _anim and _anim.has_animation("attack"):
-		# 예고 동작이 길게 보이도록 공격 동작 앞부분을 천천히
-		_anim.speed_scale = 1.0
+	_set_clip(CLIP.raise_from, CLIP.raise_to, _windup * float(ATK.raise))
+
+
+## attack 동작의 a~b 초 구간을 dur 초에 걸쳐 재생
+func _set_clip(a: float, b: float, dur: float) -> void:
+	if _anim == null or _cur_anim != "attack":
+		return
+	if absf(_anim.current_animation_position - a) > 0.02:
+		_anim.seek(a, true)
+	_anim_speed = (b - a) / maxf(dur, 0.01)
 
 
 func _try_hit_target(to_t: Vector3) -> void:
@@ -469,9 +599,9 @@ func _update_placeholder_pose() -> void:
 		return
 	match _state:
 		"windup":
-			club.rotation.x = lerpf(-0.6, -2.4, clampf(_t / WINDUP, 0.0, 1.0))
+			club.rotation.x = lerpf(-0.6, -2.4, clampf(_t / _windup, 0.0, 1.0))
 		"attack":
-			club.rotation.x = lerpf(-2.4, 0.9, clampf(_t / 0.15, 0.0, 1.0))
+			club.rotation.x = lerpf(-2.4, 0.9, clampf(_t / float(ATK.strike), 0.0, 1.0))
 		_:
 			club.rotation.x = lerpf(club.rotation.x, -0.6, 0.15)
 	_visual.rotation.x = -0.25 if _state in ["hit", "cc"] else (0.0 if _state != "dead" else _visual.rotation.x)
