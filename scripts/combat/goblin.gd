@@ -21,6 +21,9 @@ const GRAVITY := 9.8
 var hurt_height := 1.1
 var hurt_radius := 0.42
 var hp := MAX_HP
+var display_name := "고블린"
+var level := 1
+var show_bar := false              ## 머리 위 3D HP 막대 (화면 HUD 가 이름판을 그리면 끔)
 var target: Node3D                 ## 주인공 (player)
 var spawn_pos := Vector3.ZERO
 
@@ -244,7 +247,7 @@ func _physics_process(delta: float) -> void:
 		return
 	_t += delta
 	_hp_show -= delta
-	_hpbar.visible = _hp_show > 0.0 and _state != "dead"
+	_hpbar.visible = show_bar and _hp_show > 0.0 and _state != "dead"
 	if not is_on_floor():
 		velocity.y -= GRAVITY * delta
 	var hv := Vector3.ZERO

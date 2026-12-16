@@ -172,22 +172,33 @@ func _start_pinch(index: int, mate: int) -> void:
 	_pinch_dist = _pos[index].distance_to(_pos[mate])
 
 
+const UI := "res://assets/ui/hud/"
+var _tx := {}
+
+
+func _t(n: String) -> Texture2D:
+	if not _tx.has(n):
+		_tx[n] = load(UI + n + ".png")
+	return _tx[n]
+
+
+## 버튼·조이스틱 그림 (사용자 제공 부품 assets/ui/hud)
 func _draw() -> void:
 	var jr := _attack_rect()
-	draw_circle(jr.get_center(), jr.size.x * 0.5, Color(1, 1, 1, 0.28 if _attack_id < 0 else 0.5))
-	draw_arc(jr.get_center(), jr.size.x * 0.5, 0, TAU, 48, Color(1, 1, 1, 0.7), 3.0)
+	var ag := jr.grow(jr.size.x * 0.12)       # 그림 테두리 장식만큼 크게
+	draw_texture_rect(_t("btn_attack_pressed" if _attack_id >= 0 else "btn_attack_normal"), ag, false)
 	var f := get_theme_default_font()
-	draw_string(f, jr.get_center() + Vector2(-38, 10), "공격", HORIZONTAL_ALIGNMENT_CENTER, 76, 28, Color(1, 1, 1, 0.9))
+	draw_string_outline(f, Vector2(jr.position.x, jr.end.y - 18), "공격", HORIZONTAL_ALIGNMENT_CENTER, jr.size.x, 20, 4, Color(0.15, 0.08, 0.02, 0.9))
+	draw_string(f, Vector2(jr.position.x, jr.end.y - 18), "공격", HORIZONTAL_ALIGNMENT_CENTER, jr.size.x, 20, Color(1, 0.93, 0.75))
 	var dr := _guard_rect()
-	draw_circle(dr.get_center(), dr.size.x * 0.5, Color(1, 1, 1, 0.24 if _guard_id < 0 else 0.5))
-	draw_arc(dr.get_center(), dr.size.x * 0.5, 0, TAU, 40, Color(1, 1, 1, 0.7), 3.0)
-	draw_string(f, dr.get_center() + Vector2(-30, 8), "방어", HORIZONTAL_ALIGNMENT_CENTER, 60, 22, Color(1, 1, 1, 0.9))
+	draw_texture_rect(_t("btn_defense_pressed" if _guard_id >= 0 else "btn_defense_normal"), dr.grow(dr.size.x * 0.06), false)
+	draw_string_outline(f, Vector2(dr.position.x, dr.end.y - 14), "방어", HORIZONTAL_ALIGNMENT_CENTER, dr.size.x, 15, 4, Color(0.02, 0.05, 0.15, 0.9))
+	draw_string(f, Vector2(dr.position.x, dr.end.y - 14), "방어", HORIZONTAL_ALIGNMENT_CENTER, dr.size.x, 15, Color(0.9, 0.95, 1.0))
+	var base := _stick_origin if _stick_id >= 0 else _stick_home()
+	var br := STICK_R * 1.15
+	draw_texture_rect(_t("joystick_base"), Rect2(base - Vector2(br, br), Vector2(br, br) * 2.0), false, Color(1, 1, 1, 0.9 if _stick_id >= 0 else 0.6))
+	var k := base
 	if _stick_id >= 0:
-		draw_circle(_stick_origin, STICK_R, Color(1, 1, 1, 0.18))
-		draw_arc(_stick_origin, STICK_R, 0, TAU, 48, Color(1, 1, 1, 0.5), 2.0)
-		var k := _stick_origin + (_stick_pos - _stick_origin).limit_length(STICK_R)
-		draw_circle(k, 36.0, Color(1, 1, 1, 0.55))
-	else:
-		var hint := _stick_home()
-		draw_arc(hint, STICK_R, 0, TAU, 48, Color(1, 1, 1, 0.25), 2.0)
-		draw_string(f, hint + Vector2(-50, 8), "이동", HORIZONTAL_ALIGNMENT_CENTER, 100, 24, Color(1, 1, 1, 0.5))
+		k = _stick_origin + (_stick_pos - _stick_origin).limit_length(STICK_R)
+	var kr := 38.0
+	draw_texture_rect(_t("joystick_knob"), Rect2(k - Vector2(kr, kr), Vector2(kr, kr) * 2.0), false, Color(1, 1, 1, 0.95 if _stick_id >= 0 else 0.7))

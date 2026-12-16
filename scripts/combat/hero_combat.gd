@@ -14,9 +14,9 @@ const HitFx := preload("res://scripts/combat/hit_fx.gd")
 const Trail := preload("res://scripts/combat/trail.gd")
 const GuardShield := preload("res://scripts/combat/guard_shield.gd")
 
-const BUFFER := 0.12          ## 선입력: 캔슬 창이 열리기 이만큼 전부터 누른 것은 기억했다가 창이 열리면 냄
+const BUFFER := 0.25          ## (12-16 사용자: 다음 타 입력을 넉넉하게 0.12 → 0.25) 선입력: 캔슬 창이 열리기 이만큼 전부터 누른 것은 기억했다가 창이 열리면 냄
 
-const GUARD_TAP := 0.25       ## 가드 따닥 점프 간격 (모바일 0.3)
+const GUARD_TAP := 0.18       ## 가드 따닥 점프 간격. 12-16 사용자: 빡빡하게, 가드 자세가 다 잡히기 전에 뜀
 const AIM_ANGLE := deg_to_rad(45.0)
 const AIM_RANGE := 6.0
 const MARK_TIME := 4.0
@@ -28,6 +28,9 @@ const DASH_ENABLED := false
 
 signal hp_changed(hp: float, max_hp: float)
 signal hurt(strong: bool)
+signal log_line(text: String, color: Color)   ## 화면 왼쪽 전투 기록 창 (combat_hud)
+
+var kills := 0
 
 var player: CharacterBody3D
 var model: Node3D
@@ -133,12 +136,14 @@ func press_attack(source := "") -> void:
 	_attack_src = source
 	attack_held = true
 	_attack_held_t = 0.0
-	if source == "touch" and _now < _cmd_open and _cmd_pending() and not _act.is_empty() and not _act.get("done", false):
-		# 모바일: 커맨드 중간에 다시 누름 = 공격이 아니라 커맨드 이어 넣기 (뗌 = 중립)
-		_cmd_open = 0.0
-		return
+	# 다시 누름은 언제나 다음 타 (12-16 사용자 규칙: 떼고 다시 누르면 2타, 그때 방향을 넣고 있으면 그쪽으로 틀어서).
+	# 모바일은 손을 뗀 것도 중립이라, 뗀 뒤 곧 다시 누르면 커맨드 기록은 이어 감 (예전엔 이때 공격을 버려 2타가 먹통이었음)
 	_dir_num = _numpad(player.command_vec())
-	_cmd_hist = [[_dir_num, _now]]      # 누를 때 넣고 있던 방향도 커맨드 첫 입력으로 침
+	if source == "touch" and _now < _cmd_open:
+		_cmd_hist.append([_dir_num, _now])
+	else:
+		_cmd_hist = [[_dir_num, _now]]      # 누를 때 넣고 있던 방향도 커맨드 첫 입력으로 침
+	_cmd_open = 0.0
 	_input_attack()
 
 
@@ -690,6 +695,8 @@ func _deal(e: Node3D, def: Dictionary, at: Vector3) -> void:
 	HitFx.number(scene, at + Vector3.UP * 0.4, int(res.get("dmg", info.dmg)), Color(1, 0.95, 0.75) if not info.strong else Color(1, 0.75, 0.35), info.strong)
 	player.shake(0.12 if info.strong else 0.04, info.strong)
 	if res.get("killed", false):
+		kills += 1
+		log_line.emit("[전투] %s 을(를) 쓰러뜨렸다." % _enemy_name(e), Color(0.92, 0.9, 0.85))
 		var any_left := false
 		for o in get_tree().get_nodes_in_group("enemy"):
 			if o != e and o.alive() and o.global_position.distance_to(player.global_position) < 15.0:
@@ -739,14 +746,17 @@ func take_hit(info: Dictionary) -> Dictionary:
 		full_invuln = 0.3
 		_counter_t = 1.0
 		if _guard_fx:
-			_guard_fx.set_perfect(true)
-		hitstop = 0.1
-		player.slow_motion(0.35, 0.2)
-		HitFx.spark(scene, at + to_attacker * 0.4, true, Color(0.7, 0.9, 1.0))
+			_guard_fx.perfect_burst(at + to_attacker * 0.5)
+		hitstop = 0.16
+		player.slow_motion(0.3, 0.3)
+		player.shake(0.22, true)
+		HitFx.spark(scene, at + to_attacker * 0.4, true, Color(1.0, 0.9, 0.5))
+		HitFx.spark(scene, at + to_attacker * 0.6 + Vector3.UP * 0.2, true, Color(0.7, 0.9, 1.0))
 		HitFx.tag(scene, from.global_position + Vector3.UP * 1.9 if from else at, "반려", Color(1, 0.2, 0.2))
 		if from and from.has_method("take_hit"):
 			from.take_hit({"dmg": 0.0, "dir": -to_attacker, "push": 0.3, "hitstop": 0.1, "cc": {"type": "stun", "dur": 1.0},
 				"strong": true, "from": player, "at": from.global_position + Vector3.UP, "parry": true})
+		log_line.emit("[전투] 반려! 퍼펙트 가드", Color(1.0, 0.86, 0.45))
 		return {"perfect": true}
 	if guarding() and front and not info.get("heavy", false):
 		var d := float(info.dmg) * (1.0 - float(Moves.GUARD.reduce))
@@ -755,7 +765,7 @@ func take_hit(info: Dictionary) -> Dictionary:
 		_cc_vel = -to_attacker * 2.0
 		_stagger = 0.12
 		if _guard_fx:
-			_guard_fx.block_flash()
+			_guard_fx.block_flash(at + to_attacker * 0.5)
 		HitFx.spark(scene, at + to_attacker * 0.4, false, Color(0.75, 0.85, 1.0))
 		HitFx.number(scene, at + Vector3.UP * 0.4, int(d), Color(0.7, 0.8, 1.0))
 		player.shake(0.05)
@@ -763,6 +773,7 @@ func take_hit(info: Dictionary) -> Dictionary:
 	if _guard_t > 0.0 and info.get("heavy", false):
 		_end_guard(true)
 		HitFx.tag(scene, at + Vector3.UP * 0.8, "가드 깨짐", Color(1, 0.5, 0.2))
+		log_line.emit("[전투] 가드가 깨졌다", Color(1.0, 0.6, 0.3))
 	# 맞음: 하던 동작이 끊김 (저지불가 기술 중이면 CC 만 무시하고 동작은 이어감)
 	var unstoppable: bool = unstoppable_t > 0.0 or (not _act.is_empty() and _act.def.get("unstoppable", false))
 	# 근성모드(평타 중): 보통 공격엔 안 끊기고 CC·특수 공격(heavy)에만 끊김. 저지불가보다 아래 단계
@@ -776,6 +787,8 @@ func take_hit(info: Dictionary) -> Dictionary:
 	HitFx.number(scene, at + Vector3.UP * 0.5, int(d2), Color(1, 0.35, 0.3), info.get("strong", false))
 	player.shake(0.14 if info.get("strong", false) else 0.07, info.get("strong", false))
 	hurt.emit(info.get("strong", false))
+	if from:
+		log_line.emit("[전투] %s에게 %d 피해를 받았다" % [_enemy_name(from), int(d2)], Color(1.0, 0.45, 0.4))
 	if not unstoppable:
 		_end_action()
 		_buffer = {}
@@ -790,8 +803,16 @@ func take_hit(info: Dictionary) -> Dictionary:
 	return {"dmg": d2}
 
 
+static func _enemy_name(e: Node) -> String:
+	return str(e.get("display_name")) if e.get("display_name") != null else "적"
+
+
+const CC_NAME := {"stun": "스턴", "knockback": "넉백", "airborne": "에어본", "pull": "끌려감"}
+
+
 func _apply_cc(cc: Dictionary, dir: Vector3) -> void:
 	var dur := float(cc.get("dur", 0.5))
+	log_line.emit("[상태] %s에 걸렸다! %.1f초" % [CC_NAME.get(cc.type, cc.type), dur], Color(1.0, 0.55, 0.45))
 	_cc = {"type": cc.type, "t": dur}
 	match cc.type:
 		"knockback":

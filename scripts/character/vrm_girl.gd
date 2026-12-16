@@ -551,7 +551,7 @@ func _update_moves(moving: bool, delta: float) -> void:
 	_ov_hips_w = 0.0
 	_ov_all = 0.0
 	# 가드: 움직이면 윗몸만 (다리는 걸음)
-	_guard_w = lerpf(_guard_w, 1.0 if guarding else 0.0, 1.0 - exp(-(16.0 if guarding else 9.0) * delta))
+	_guard_w = lerpf(_guard_w, 1.0 if guarding else 0.0, 1.0 - exp(-(8.0 if guarding else 9.0) * delta))   # 천천히 숙임 → 따닥 점프는 자세가 다 잡히기 전에
 	var cg := _move_clip("guard")
 	if _guard_w > 0.001 and not cg.is_empty():
 		_guard_t += delta

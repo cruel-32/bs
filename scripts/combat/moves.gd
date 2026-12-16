@@ -34,13 +34,13 @@ const COMBO := ["kick_1", "kick_2", "kick_3", "kick_4"]
 const MOVES := {
 	# ---------------------------------------------------------------- 평타 4타
 	"kick_1": {"name": "몸통 돌려차기", "clip": "kick_1", "anim_hit": [0.22, 0.57], "grit": true,
-		"startup": 0.05, "active": 0.09, "recovery": 0.36, "chain": {"attack": [0.0, 0.5], "link": [0.0, 0.2]},
+		"startup": 0.05, "active": 0.09, "recovery": 0.36, "chain": {"attack": [0.0, 0.8], "link": [0.0, 0.2]},
 		"dmg": 10, "hitstop": 0.06, "push": 0.2, "reach": {"fwd": 0.9, "up": 0.9, "r": 0.75}, "advance": 0.45},
 	"kick_2": {"name": "얼굴 돌려차기", "clip": "kick_2", "anim_hit": [0.3, 0.61], "grit": true,
-		"startup": 0.07, "active": 0.1, "recovery": 0.38, "chain": {"attack": [0.0, 0.52], "link": [0.0, 0.2]},
+		"startup": 0.07, "active": 0.1, "recovery": 0.38, "chain": {"attack": [0.0, 0.82], "link": [0.0, 0.2]},
 		"dmg": 12, "hitstop": 0.06, "push": 0.25, "reach": {"fwd": 0.9, "up": 1.3, "r": 0.8}, "advance": 0.4},
 	"kick_3": {"name": "뒤후려차기", "clip": "kick_3", "anim_hit": [0.38, 0.75], "grit": true,
-		"startup": 0.08, "active": 0.11, "recovery": 0.42, "chain": {"attack": [0.0, 0.55], "link": [0.0, 0.2]},
+		"startup": 0.08, "active": 0.11, "recovery": 0.42, "chain": {"attack": [0.0, 0.85], "link": [0.0, 0.2]},
 		"dmg": 16, "hitstop": 0.11, "push": 0.3, "strong": true, "cc": {"type": "knockback", "dist": 1.6, "dur": 0.35},
 		"reach": {"fwd": 1.0, "up": 1.1, "r": 0.9}, "advance": 0.5},
 	# 4타: 강한 공격이라 선딜이 조금 있고 후딜이 김. 맞혔을 때만 후딜 중간에 가드·정해진 기술로 캔슬

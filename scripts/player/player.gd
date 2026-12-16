@@ -134,7 +134,7 @@ func _ready() -> void:
 	hud_layer.add_child(hud)
 
 	# 터치 화면(폰·태블릿·터치 웹)이면 화면 조작 버튼
-	if DisplayServer.is_touchscreen_available():
+	if DisplayServer.is_touchscreen_available() or OS.get_environment("BS_TOUCH") != "":   # BS_TOUCH=1: PC 에서 터치 화면 시험
 		var layer := CanvasLayer.new()
 		add_child(layer)
 		var tc: Control = TouchControls.new()
