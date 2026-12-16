@@ -24,8 +24,10 @@ const NUM_DIR := {"8": Vector2(0, -1), "2": Vector2(0, 1), "4": Vector2(-1, 0), 
 const GOLD := Color(0.96, 0.82, 0.45)
 const LOG_LINES := 4
 const LOG_LIFE := 9.0
-const FRAME_SCALE := 0.55
-const MAP_SIZE := 150.0
+const FRAME_SCALE := 0.34     ## player_hud_frame 1280×498 → 435×169
+const FRAME_POS := Vector2(10, 12)
+const MAP_SIZE := 170.0
+const MAP_INNER := 136.0 / 192.0   ## minimap_frame 안쪽 구멍 반지름 비율
 const MAP_RANGE := 36.0     ## 미니맵 반지름이 나타내는 거리(m)
 
 var player: Node
@@ -36,7 +38,6 @@ var _tex := {}
 var _font: Font
 var _log: Array = []          ## [글, 색, 시각]
 var _now := 0.0
-var _portrait: TextureRect
 var _map_rect: TextureRect
 var _map_vp: SubViewport
 var _map_cam: Camera3D
@@ -54,7 +55,6 @@ func _ready() -> void:
 	c.hp_changed.connect(func(hp: float, mx: float): _hp = hp / mx)
 	c.hurt.connect(func(strong: bool): _hurt = 1.0 if strong else 0.6)
 	c.log_line.connect(add_log)
-	_make_portrait()
 	_make_minimap()
 	_make_buttons()
 	_goblin_btn = Button.new()
@@ -63,7 +63,7 @@ func _ready() -> void:
 	_goblin_btn.add_theme_font_size_override("font_size", 13)
 	_goblin_btn.pressed.connect(func(): player.spawn_goblin())
 	add_child(_goblin_btn)
-	_goblin_btn.position = Vector2(18, 162)
+	_goblin_btn.position = Vector2(18, 238)
 	_top = Control.new()
 	_top.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -93,53 +93,6 @@ func add_log(text: String, color := Color.WHITE) -> void:
 
 
 # ================================================================ 만들기
-## 초상화: 캐릭터 얼굴을 따로 찍은 사진 (시작하고 잠깐 뒤 한 번 찍어 고정)
-func _make_portrait() -> void:
-	_portrait = TextureRect.new()
-	_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_portrait.material = _circle_mat()
-	add_child(_portrait)
-	var r := 70.0 * FRAME_SCALE
-	var center := Vector2(12, 6) + Vector2(102, 102) * FRAME_SCALE
-	_portrait.position = center - Vector2(r, r)
-	_portrait.size = Vector2(r, r) * 2.0
-	get_tree().create_timer(1.2).timeout.connect(_shoot_portrait)
-
-
-func _shoot_portrait() -> void:
-	var m: Node3D = player.model
-	if m == null or not m.has_method("bone_world") or m.bone_world("head") == null:
-		return
-	var vp := SubViewport.new()
-	vp.size = Vector2i(192, 192)
-	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
-	vp.msaa_3d = Viewport.MSAA_4X
-	add_child(vp)
-	var cam := Camera3D.new()
-	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.13, 0.17, 0.3)
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.75, 0.75, 0.8)
-	env.ambient_light_energy = 0.6
-	cam.environment = env
-	cam.fov = 26.0
-	cam.near = 0.05
-	cam.far = 1.4       # 얼굴만 (뒤 풍경은 안 찍힘 → 남색 바탕)
-	vp.add_child(cam)
-	var head: Vector3 = m.bone_world("head") + Vector3.UP * 0.07
-	var face := m.rotation.y
-	var fwd := Vector3(-sin(face), 0.0, -cos(face))
-	cam.global_position = head + fwd * 0.75 + Vector3.UP * 0.04
-	cam.look_at(head, Vector3.UP)
-	await RenderingServer.frame_post_draw
-	await RenderingServer.frame_post_draw
-	_portrait.texture = ImageTexture.create_from_image(vp.get_texture().get_image())
-	vp.queue_free()
-
-
 ## 미니맵: 위에서 내려다본 작은 화면 (0.5초마다 한 번 다시 찍음)
 func _make_minimap() -> void:
 	_map_vp = SubViewport.new()
@@ -178,9 +131,10 @@ void fragment() {
 func _make_buttons() -> void:
 	for n in ["update", "menu", "plus", "minus", "map"]:
 		var b := TextureButton.new()
-		b.texture_normal = tex("btn_%s_normal" % n)
-		b.texture_pressed = tex("btn_%s_pressed" % n)
-		b.texture_disabled = tex("btn_%s_disabled" % n)
+		var art: String = "compass_map" if n == "map" else n     # 지도 = 나침반 버튼
+		b.texture_normal = tex("btn_%s_normal" % art)
+		b.texture_pressed = tex("btn_%s_pressed" % art)
+		b.texture_disabled = tex("btn_%s_disabled" % art)
 		b.ignore_texture_size = true
 		b.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
 		b.size = Vector2(44, 44)
@@ -198,14 +152,16 @@ func _make_buttons() -> void:
 
 func _layout(s: Vector2) -> void:
 	var mx := s.x - 12.0 - MAP_SIZE
-	_map_rect.position = Vector2(mx, 10) + Vector2(MAP_SIZE, MAP_SIZE) * 0.06
-	_map_rect.size = Vector2(MAP_SIZE, MAP_SIZE) * 0.88
+	var ir := MAP_SIZE * 0.5 * MAP_INNER + 2.0
+	_map_rect.position = Vector2(mx, 10) + Vector2(MAP_SIZE, MAP_SIZE) * 0.5 - Vector2(ir, ir)
+	_map_rect.size = Vector2(ir, ir) * 2.0
 	var bx := mx - 8.0
 	_btns.update.position = Vector2(bx - 3 * 50, 10)
 	_btns.menu.position = Vector2(bx - 2 * 50, 10)
 	_btns.plus.position = Vector2(bx - 50, 10)
 	_btns.minus.position = Vector2(bx - 50, 60)
-	_btns.map.position = Vector2(bx - 50, 110)
+	_btns.map.position = Vector2(bx - 54, 108)
+	_btns.map.size = Vector2(52, 52)
 	_btns.update.disabled = not Updater.can_press()
 	_btns.update.modulate = Color(1.0, 0.92, 0.6) if Updater.has_update() else Color.WHITE
 
@@ -253,27 +209,31 @@ func _bar(tex_name: String, pos: Vector2, size: Vector2, ratio: float, ghost := 
 	_top.draw_texture_rect_region(t, Rect2(pos, Vector2(size.x * ratio, size.y)), Rect2(0, 0, t.get_width() * ratio, t.get_height()))
 
 
-## 왼쪽 위: 초상화 테두리·이름·HP·SP·EXP·레벨
+## 왼쪽 위: 초상화 일러스트·틀·이름·HP·SP·EXP·레벨 (player_hud_frame 원본 좌표 × FRAME_SCALE)
 func _draw_player_frame() -> void:
-	var o := Vector2(12, 6)
+	var o := FRAME_POS
 	var k := FRAME_SCALE
+	var pr := 168.0
+	_top.draw_texture_rect(tex("char_kimjinah_portrait_circle"), Rect2(o + (Vector2(248, 250) - Vector2(pr, pr)) * k, Vector2(pr, pr) * 2.0 * k), false)
 	var ft := tex("player_hud_frame")
 	_top.draw_texture_rect(ft, Rect2(o, ft.get_size() * k), false)
 	var c: Node = player.combat
-	_bar("hp_fill", o + Vector2(177, 58) * k, Vector2(580, 30) * k, _hp, _hp_shown)
-	_bar("sp_fill", o + Vector2(176, 104) * k, Vector2(462, 20) * k, 0.0)       # SP 는 아직 없음
-	_bar("exp_fill", o + Vector2(179, 134) * k, Vector2(432, 8) * k, 0.0)
-	_text(o + Vector2(184, 48) * k, HERO_NAME, 17)
-	var nw := _font.get_string_size(HERO_NAME, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
-	_text(o + Vector2(184, 48) * k + Vector2(nw + 8, 0), HERO_TITLE, 11, Color(0.85, 0.85, 0.9))
-	_text(o + Vector2(196, 82) * k, "HP %d / %d" % [int(c.hp), int(c.MAX_HP)], 12, Color.WHITE, 3)
-	_text(o + Vector2(652, 122) * k, "SP 0", 11, Color(0.6, 0.85, 1.0), 3)
-	_text(o + Vector2(160, 166) * k - Vector2(14, 0), "1", 14, GOLD, 3, HORIZONTAL_ALIGNMENT_CENTER, 28)
+	_bar("hp_fill", o + Vector2(494, 178) * k, Vector2(704, 62) * k, _hp, _hp_shown)
+	_bar("sp_fill", o + Vector2(474, 331) * k, Vector2(526, 36) * k, 0.0)       # SP 는 아직 없음
+	var er := Rect2(o + Vector2(470, 404) * k, Vector2(540, 12) * k)
+	_top.draw_rect(er.grow(1), Color(0.05, 0.06, 0.1, 0.75))
+	_bar("exp_fill", er.position, er.size, 0.0)                                 # 경험치도 아직 없음
+	_text(o + Vector2(470, 118) * k, HERO_NAME, 15)
+	var nw := _font.get_string_size(HERO_NAME, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+	_text(o + Vector2(470, 118) * k + Vector2(nw + 6, 0), HERO_TITLE, 10, Color(0.92, 0.86, 0.7))
+	_text(o + Vector2(520, 230) * k, "HP %d / %d" % [int(c.hp), int(c.MAX_HP)], 12, Color.WHITE, 3)
+	_text(o + Vector2(880, 362) * k, "SP 0", 10, Color(0.65, 0.88, 1.0), 3)
+	_text(o + Vector2(248, 460) * k - Vector2(14, 0), "1", 11, GOLD, 3, HORIZONTAL_ALIGNMENT_CENTER, 28)
 
 
 ## 퀘스트 판 (퀘스트 시스템 전까지는 시험 전투 처치 수)
 func _draw_quest() -> void:
-	var r := Rect2(16, 112, 300, 44)
+	var r := Rect2(16, 188, 300, 44)
 	_panel("panel_log_quest_9slice", r)
 	_text(r.position + Vector2(12, 17), "시험 전투", 11, GOLD, 3)
 	_text(r.position + Vector2(12, 36), "고블린을 물리쳐라  %d" % int(player.combat.kills), 15, Color.WHITE, 3)
@@ -303,7 +263,7 @@ func _draw_log(s: Vector2) -> void:
 	if live.is_empty():
 		return
 	var lh := 19.0
-	var r := Rect2(14, s.y * 0.4, 360, live.size() * lh + 12)
+	var r := Rect2(14, s.y * 0.42, 360, live.size() * lh + 12)
 	_panel("panel_log_quest_9slice", r, 0.7)
 	for i in live.size():
 		var l: Array = live[i]
@@ -317,7 +277,7 @@ func _draw_log(s: Vector2) -> void:
 func _draw_minimap(s: Vector2) -> void:
 	var o := Vector2(s.x - 12.0 - MAP_SIZE, 10)
 	var center := o + Vector2(MAP_SIZE, MAP_SIZE) * 0.5
-	var rad := MAP_SIZE * 0.44
+	var rad := MAP_SIZE * 0.5 * MAP_INNER
 	var p: Vector3 = player.global_position
 	for e in get_tree().get_nodes_in_group("enemy"):
 		if e.has_method("alive") and e.alive():
@@ -334,7 +294,7 @@ func _draw_minimap(s: Vector2) -> void:
 	_top.draw_polyline(PackedVector2Array([center + dir * 9, center - dir * 6 + side * 6, center - dir * 3, center - dir * 6 - side * 6, center + dir * 9]), Color(0.1, 0.1, 0.2), 1.5)
 	var ft := tex("minimap_frame")
 	_top.draw_texture_rect(ft, Rect2(o, Vector2(MAP_SIZE, MAP_SIZE)), false)
-	var n := o + Vector2(MAP_SIZE * 0.5, 4)
+	var n := o + Vector2(MAP_SIZE * 0.5, 2)
 	_top.draw_circle(n, 9, Color(0.06, 0.08, 0.16))
 	_top.draw_arc(n, 9, 0, TAU, 20, GOLD, 1.5)
 	_text(n + Vector2(-9, 5), "N", 11, Color.WHITE, 0, HORIZONTAL_ALIGNMENT_CENTER, 18)
@@ -410,8 +370,9 @@ func _draw_skills(s: Vector2) -> void:
 			var seg := 28
 			for j in seg + 1:
 				var a := -PI * 0.5 + TAU * cd * float(j) / seg
-				pts.append(c + Vector2(cos(a), sin(a)) * ir.size.x * 0.72)
-			_top.draw_colored_polygon(pts, Color(0.02, 0.0, 0.08, 0.55))
+				pts.append(c + Vector2(cos(a), sin(a)) * ir.size.x * 0.5)
+			_top.draw_rect(ir, Color(0.02, 0.0, 0.08, 0.3))
+			_top.draw_colored_polygon(pts, Color(0.02, 0.0, 0.08, 0.5))
 			var left: float = player.combat.cooldowns.get(sk.skill, 0.0)
 			var t := "%d" % int(ceil(left)) if left >= 1.0 else "%.1f" % left
 			_text(r.position + Vector2(0, cell * 0.66), t, 24, Color.WHITE, 5, HORIZONTAL_ALIGNMENT_CENTER, cell)
@@ -422,13 +383,16 @@ func _draw_skills(s: Vector2) -> void:
 
 ## 왼쪽: 아이템 칸 (아직 아이템이 없어 잠긴 모습). PC 는 1~3 키
 func _draw_items(s: Vector2) -> void:
-	var cell := 54.0
+	var cell := 58.0
 	var touch := DisplayServer.is_touchscreen_available() or OS.get_environment("BS_TOUCH") != ""
 	var y0 := s.y - (300.0 if touch else 120.0)
 	for i in ITEMS.size():
 		var r := Rect2(40 + i * (cell + 14), y0, cell, cell)
 		_top.draw_texture_rect(tex("slot_item_disabled"), r, false)
-		_top.draw_texture_rect(tex(ITEMS[i][0]), r.grow(-6), false, Color(1, 1, 1, 0.45))
+		# 칸 안쪽(밝은 면)은 남색으로 덮고 그 위에 아이콘 (아직 아이템이 없어 흐리게)
+		var inner := Rect2(r.get_center() - r.size * 0.36, r.size * 0.72)
+		_top.draw_rect(inner, Color(0.07, 0.09, 0.17, 0.95))
+		_top.draw_texture_rect(tex(ITEMS[i][0]), r.grow(-7), false, Color(1, 1, 1, 0.5))
 		_text(r.position + Vector2(-10, cell + 15), ITEMS[i][1], 11, Color(0.85, 0.85, 0.9), 3, HORIZONTAL_ALIGNMENT_CENTER, cell + 20)
 		if not touch:
 			_text(r.position + Vector2(4, 13), str(i + 1), 10, Color(1, 1, 1, 0.7), 3)
