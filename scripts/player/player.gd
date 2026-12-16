@@ -37,6 +37,9 @@ const JUMP_BUFFER := 0.12
 const DOUBLE_TAP := 0.3          ## 같은 방향을 이 시간 안에 두 번 누르면 달리기
 const JUMP_SQUAT := 0.08         ## 점프 전 웅크리는 시간
 const GUARD_SPEED := 0.45        ## 가드 중 이동 속도 (걷기 대비)
+## 달리다 가드: 그 자리에 서지 않고 달리던 방향으로 미끄러지며 이만큼(m/s²)씩 느려짐 (12-16 사용자).
+## 가드 따닥 점프는 가드에 들어올 때 속도를 그대로 이어받아 '달리다 점프'처럼 멀리 뜀
+const GUARD_SLIDE_DECEL := 3.5
 const MOVE_ACTIONS := [&"move_forward", &"move_back", &"move_left", &"move_right"]
 ## 홀드 링크 커맨드는 키 그대로: W 위, S 아래, A 왼쪽, D 오른쪽
 ## 감정표현: 키 번호 → [말풍선 표정 그림, 몸동작 클립]
@@ -79,6 +82,8 @@ var _bubble_t := -1.0
 var _zoom_target := 0.0              ## 줌 목표 거리 (0 이면 cam_distance 로 시작)
 var _coyote := 0.0
 var _jump_buf := 0.0
+var _was_guard := false
+var _guard_entry_v := Vector2.ZERO   ## 가드에 들어온 순간의 수평 속도 (가드 점프가 이어받음)
 
 ## PC 조작 모드 (12-16 사용자). false = 키보드+마우스 (좌클릭/J 공격, Space 가드, 마우스로 시야),
 ## true = 키보드 (쿼터뷰 고정 시야, J 공격, K 가드, 마우스 안 씀). Tab 으로 바꾸고 user://settings.cfg 에 기억
@@ -326,6 +331,8 @@ func _physics_process(delta: float) -> void:
 		_guard_jump_req = false
 		if _coyote > 0.0 and _jump_delay < 0.0 and not combat.busy():
 			velocity.y = jump_velocity
+			velocity.x = _guard_entry_v.x   # 걷다 가드 점프 = 짧게, 달리다 가드 점프 = 멀리
+			velocity.z = _guard_entry_v.y
 			_coyote = 0.0
 			_jump_buf = 0.0
 			if model.has_method("guard_jump"):
@@ -354,6 +361,9 @@ func _physics_process(delta: float) -> void:
 	# 전투: 히트스톱이면 멈춤, 동작·경직·CC 중엔 전투가 정한 속도로, 좌클릭을 누르고 있으면 발 고정
 	combat.tick(delta)
 	var guard: bool = combat.guarding()
+	if guard and not _was_guard:
+		_guard_entry_v = Vector2(velocity.x, velocity.z)
+	_was_guard = guard
 	if "guarding" in model:
 		model.guarding = guard
 	if combat.frozen():
@@ -361,7 +371,12 @@ func _physics_process(delta: float) -> void:
 		return
 	_anim_frozen = false
 	var hv: Vector2
-	if combat.busy():
+	if combat.guard_slide():
+		# 관성: 땅에선 달리던 방향으로 미끄러지며 서서히 멈춤, 공중(가드 점프)에선 그대로
+		hv = Vector2(velocity.x, velocity.z)
+		if on_floor:
+			hv = hv.move_toward(Vector2.ZERO, GUARD_SLIDE_DECEL * delta)
+	elif combat.busy():
 		var cv: Vector3 = combat.body_velocity()
 		hv = Vector2(cv.x, cv.z)
 		if not on_floor and not combat.is_stunned() and not combat.in_air_move():
