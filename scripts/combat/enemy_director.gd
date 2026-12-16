@@ -26,7 +26,10 @@ static func of(n: Node) -> Node:
 	if d == null:
 		d = load("res://scripts/combat/enemy_director.gd").new()
 		d.name = "EnemyDirector"
-		field.add_child(d)
+		if field.is_node_ready():
+			field.add_child(d)
+		else:
+			field.add_child.call_deferred(d)     # 장면을 불러오는 중(자식 준비 중)이면 나중에
 	return d
 
 

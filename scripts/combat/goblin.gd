@@ -3,7 +3,9 @@ extends CharacterBody3D
 ## 공격 박자(ATK): 긴 준비 동작(팔을 천천히 치켜듦 + 머리 위 '!' + 바닥 공격 범위가 차오름) → 내려치기 직전 번쩍 → 빠른 내려치기 → 긴 후딜(반격 기회).
 ## 4번째 공격마다 강공격(빨간 테두리, 가드 불가, 넉백). 맞으면 히트스톱·발광·밀림·피격 동작, CC(넉백·에어본·스턴·끌어당김).
 ## 쓰러지면 사라진다 (소환 버튼·G 키로 한 마리씩 새로 부름).
-## 겉모습: assets/enemies/goblin/goblin.glb (Meshy 로 만들고 리깅, 동작 idle/walk/attack/hit/knockdown/die 를 한 파일에 합침).
+## 겉모습: assets/enemies/goblin/goblin.glb — 12-17 '날렵한 전사' 고블린(키 1.25m = 주인공의 77%). Meshy 그림 → image-to-3d → remesh 19000 → rig,
+##         동작 idle0 walk run attack128(망치 내려치기) heavy237(기 모아 찍기) hit179 knockdown190 die189 를 tools/blender/build_goblin.py 로 합침.
+##         나무 망치는 코드로 만들어 오른손에 붙임 (_make_mallet). 원본: /mnt/project-files/bs/enemy/goblin2_src/
 ##         파일이 없으면 도형으로 만든 임시 고블린.
 
 const HitFx := preload("res://scripts/combat/hit_fx.gd")
@@ -15,7 +17,7 @@ static var _prepared := {}     ## 애니메이션 라이브러리를 한 번만 
 const MAX_HP := 120.0
 const SPEED := 2.2
 const SIGHT := 14.0
-const ATTACK_RANGE := 1.45
+const ATTACK_RANGE := 1.75
 const ATTACK_COOLDOWN := 0.4   ## 공격 뒤 쉬는 시간은 EnemyDirector(난이도 표 rest) 가 정함
 const RING := 3.4              ## 공격권이 없을 때 주인공과 두는 거리 (둘러싸고 기다림)
 const STRAFE_SPEED := 0.8
@@ -23,16 +25,22 @@ const APPROACH_GIVE_UP := 2.5  ## 공격권 받고 이 초 안에 못 다가가�
 ## 공격 박자 (초). 난이도·공격 순번(토큰) 작업 때 여기 값과 windup_scale 만 바꾸면 됨
 const ATK := {
 	"windup": 1.1,         ## 준비 동작: 플레이어가 보고 가드·회피를 고를 시간
-	"windup_heavy": 1.5,   ## 강공격(가드 불가)은 더 길게
+	"windup_heavy": 1.9,   ## 강공격(가드 불가)은 더 길게 (웅크려 힘 모으기)
 	"raise": 0.7,          ## 준비 동작 중 팔이 꼭대기에 닿는 비율 (나머지는 치켜든 채 부들부들)
 	"lock": 0.35,          ## 준비 끝 이 초 동안은 몸을 안 돌림 → 옆으로 피하면 빗나감
 	"flash": 0.25,         ## 내려치기 직전 번쩍 = 가드 누를 신호 (퍼펙트 가드 0.15초 창보다 조금 길게)
 	"strike": 0.16,        ## 내려치기 (빠름)
-	"hit_from": 0.08, "hit_to": 0.2,   ## 판정 구간 (내려치기 시작부터)
-	"recover": 0.9,        ## 후딜: 멍하니 팔을 거둠
+	"hit_from": 0.1, "hit_to": 0.22,   ## 판정 구간 (내려치기 시작부터)
+	"recover": 0.9,        ## 후딜: 망치를 바닥에 박은 채 멍하니
 }
-## attack 동작(7.6초짜리 Meshy 237번)에서 쓰는 구간: 앞 3초는 웅크렸다 일어나는 부분이라 버림
-const CLIP := {"raise_from": 3.35, "raise_to": 4.05, "strike_to": 4.5, "recover_to": 5.6}
+## 공격 동작에서 쓰는 구간 (초). attack = Meshy 128 망치 내려치기(두 손으로 머리 위까지 듦),
+## heavy = Meshy 237 기 모아 도끼 찍기(웅크려 힘을 모았다가 일어나며 찍음 → 강공격 예고)
+const CLIPS := {
+	"attack": {"raise_from": 0.25, "raise_to": 1.2, "strike_to": 1.66, "recover_to": 1.85},
+	"heavy": {"raise_from": 0.6, "raise_to": 4.05, "strike_to": 4.5, "recover_to": 5.6},
+}
+## 나무 망치 (손에 붙임). 두 손이 가까우면 두 손을 잇는 방향으로 자루를 둠
+const MALLET := {"handle": 0.78, "head": Vector3(0.3, 0.17, 0.17), "grip": 0.22}
 const GRAVITY := 9.8
 
 var hurt_height := 1.1
@@ -72,6 +80,12 @@ var _dir: Node                     ## EnemyDirector
 var _strafe := 1.0                 ## 옆걸음 방향 (+1/-1)
 var _strafe_t := 0.0
 var _approach_t := 0.0
+var _clip := "attack"              ## 이번 공격 동작 (attack / heavy)
+var _skel: Skeleton3D
+var _rh := -1
+var _lh := -1
+var _rfa := -1
+var _mallet: Node3D
 
 
 func _ready() -> void:
@@ -80,11 +94,11 @@ func _ready() -> void:
 	collision_layer = 4
 	collision_mask = 1 | 2 | 4   # 지형·소품 + 다른 고블린
 	var shape := CapsuleShape3D.new()
-	shape.radius = 0.32
-	shape.height = 1.1
+	shape.radius = 0.34
+	shape.height = 1.25
 	var col := CollisionShape3D.new()
 	col.shape = shape
-	col.position.y = 0.55
+	col.position.y = 0.625
 	add_child(col)
 	floor_snap_length = 0.3
 	_make_visual()
@@ -111,10 +125,98 @@ func _make_visual() -> void:
 		_prepare_anims()
 		var aabb := _visual_aabb(_visual)
 		hurt_height = clampf(aabb.size.y, 0.8, 1.8)
+		_make_mallet(m)
 	else:
 		_visual = _placeholder()
 		add_child(_visual)
 	_play("idle")
+
+
+func _make_mallet(m: Node) -> void:
+	var sks := m.find_children("*", "Skeleton3D", true, false)
+	if sks.is_empty():
+		return
+	_skel = sks[0]
+	_rh = _skel.find_bone("RightHand")
+	var hb := _skel.find_bone("Head")
+	if hb >= 0:   # 스킨 메시 AABB 는 믿을 수 없어서 머리 뼈로 키를 잼
+		hurt_height = clampf((_skel.global_transform * _skel.get_bone_global_rest(hb)).origin.y - global_position.y + 0.22, 0.8, 1.8)
+	_lh = _skel.find_bone("LeftHand")
+	_rfa = _skel.find_bone("RightForeArm")
+	if _rh < 0:
+		return
+	_mallet = Node3D.new()
+	_mallet.top_level = true
+	add_child(_mallet)
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = Color(0.45, 0.29, 0.16)
+	wood.roughness = 0.9
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color(0.36, 0.22, 0.12)
+	dark.roughness = 0.9
+	var handle := MeshInstance3D.new()
+	var cy := CylinderMesh.new()
+	cy.top_radius = 0.028
+	cy.bottom_radius = 0.032
+	cy.height = float(MALLET.handle)
+	handle.mesh = cy
+	handle.material_override = wood
+	handle.position.y = float(MALLET.handle) * 0.5 - float(MALLET.grip)   # 자루 +Y 방향으로 머리
+	_mallet.add_child(handle)
+	var head := MeshInstance3D.new()
+	var bx := BoxMesh.new()
+	bx.size = MALLET.head
+	head.mesh = bx
+	head.material_override = dark
+	head.position.y = float(MALLET.handle) - float(MALLET.grip)
+	_mallet.add_child(head)
+	for side in [-1.0, 1.0]:      # 망치 머리 양쪽 띠
+		var band := MeshInstance3D.new()
+		var b2 := BoxMesh.new()
+		b2.size = Vector3(0.03, MALLET.head.y + 0.02, MALLET.head.z + 0.02)
+		band.mesh = b2
+		band.material_override = wood
+		band.position = head.position + Vector3(side * MALLET.head.x * 0.36, 0.0, 0.0)
+		_mallet.add_child(band)
+	_skel.skeleton_updated.connect(_update_mallet)
+
+
+## 망치를 오른손에. 두 손이 자루를 함께 쥐면(가까우면) 왼손→오른손 방향이 자루, 아니면 손등 방향
+func _update_mallet() -> void:
+	if _mallet == null or not _visual.visible:
+		if _mallet:
+			_mallet.visible = false
+		return
+	_mallet.visible = true
+	var st := _skel.global_transform
+	var rt := st * _skel.get_bone_global_pose(_rh)
+	var grip := rt.origin + rt.basis.y.normalized() * 0.07
+	var up: Vector3
+	if _lh >= 0:
+		var lp := (st * _skel.get_bone_global_pose(_lh)).origin + Vector3.ZERO
+		var d := grip - lp
+		var two := 1.0 - smoothstep(0.18, 0.32, d.length())
+		var single := _hang_dir()
+		up = single.lerp(d.normalized(), two).normalized() if d.length() > 0.01 else single
+	else:
+		up = _hang_dir()
+	var fwd := rt.basis.y.normalized()
+	var x := up.cross(fwd).normalized()
+	if x.length() < 0.1:
+		x = rt.basis.z.normalized()
+	var z := x.cross(up).normalized()
+	_mallet.global_transform = Transform3D(Basis(x, up, z), grip)
+
+
+## 한 손으로 쥘 때 자루 방향 = 팔뚝 방향을 몸 뒤쪽으로 65° 꺾은 쪽 (주먹으로 쥔 각도).
+## 팔을 내리면 머리가 앞 아래(끌고 다님), 머리 위로 들면 머리 뒤(치켜든 예고), 앞으로 뻗으면 바닥 쪽(내려찍기)
+func _hang_dir() -> Vector3:
+	var st := _skel.global_transform
+	var hand := (st * _skel.get_bone_global_pose(_rh)).origin
+	var elbow := (st * _skel.get_bone_global_pose(_rfa)).origin if _rfa >= 0 else hand + Vector3.UP * 0.25
+	var arm := (hand - elbow).normalized()
+	var right := _fwd().cross(Vector3.UP).normalized()
+	return arm.rotated(right, deg_to_rad(65.0)).normalized()
 
 
 ## 반복 동작 설정 + 골반 앞뒤·좌우 이동 지우기 (몸 이동은 CharacterBody3D 가 함, 위아래 출렁임은 남김)
@@ -406,7 +508,7 @@ func _physics_process(delta: float) -> void:
 				_state = "attack"
 				_t = 0.0
 				_attack_hit = false
-				_set_clip(CLIP.raise_to, CLIP.strike_to, float(ATK.strike))
+				_set_clip(CLIPS[_clip].raise_to, CLIPS[_clip].strike_to, float(ATK.strike))
 		"attack":
 			hv = _fwd() * (1.5 if _t < float(ATK.strike) else 0.0)
 			if not _attack_hit and _t >= float(ATK.hit_from) and _t <= float(ATK.hit_to):
@@ -414,7 +516,7 @@ func _physics_process(delta: float) -> void:
 			if _t >= float(ATK.strike):
 				_state = "recover"
 				_t = 0.0
-				_set_clip(CLIP.strike_to, CLIP.recover_to, float(ATK.recover))
+				_set_clip(CLIPS[_clip].strike_to, CLIPS[_clip].recover_to, float(ATK.recover))
 		"recover":
 			if _t >= float(ATK.recover):
 				_dir.release(self)
@@ -521,13 +623,14 @@ func _begin_attack() -> void:
 	_t = 0.0
 	_flashed = false
 	_windup = float(ATK.windup_heavy if _heavy else ATK.windup) * windup_scale * _dir.setting("windup")
-	_play("attack", true)
-	_set_clip(CLIP.raise_from, CLIP.raise_to, _windup * float(ATK.raise))
+	_clip = "heavy" if _heavy and _anim and _anim.has_animation("heavy") else "attack"
+	_play(_clip, true)
+	_set_clip(CLIPS[_clip].raise_from, CLIPS[_clip].raise_to, _windup * float(ATK.raise))
 
 
 ## attack 동작의 a~b 초 구간을 dur 초에 걸쳐 재생
 func _set_clip(a: float, b: float, dur: float) -> void:
-	if _anim == null or _cur_anim != "attack":
+	if _anim == null or _cur_anim != _clip:
 		return
 	if absf(_anim.current_animation_position - a) > 0.02:
 		_anim.seek(a, true)
