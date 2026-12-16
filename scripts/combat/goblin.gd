@@ -7,6 +7,7 @@ extends CharacterBody3D
 ##         파일이 없으면 도형으로 만든 임시 고블린.
 
 const HitFx := preload("res://scripts/combat/hit_fx.gd")
+const EnemyDirector := preload("res://scripts/combat/enemy_director.gd")
 const MODEL := "res://assets/enemies/goblin/goblin.glb"
 const MODEL_YAW := PI          ## Meshy 모델은 +Z 가 앞이라 돌려서 -Z 를 앞으로
 const LOOPS := ["idle", "walk", "run"]
@@ -15,7 +16,10 @@ const MAX_HP := 120.0
 const SPEED := 2.2
 const SIGHT := 14.0
 const ATTACK_RANGE := 1.45
-const ATTACK_COOLDOWN := 1.3
+const ATTACK_COOLDOWN := 0.4   ## 공격 뒤 쉬는 시간은 EnemyDirector(난이도 표 rest) 가 정함
+const RING := 3.4              ## 공격권이 없을 때 주인공과 두는 거리 (둘러싸고 기다림)
+const STRAFE_SPEED := 0.8
+const APPROACH_GIVE_UP := 2.5  ## 공격권 받고 이 초 안에 못 다가가면 돌려줌
 ## 공격 박자 (초). 난이도·공격 순번(토큰) 작업 때 여기 값과 windup_scale 만 바꾸면 됨
 const ATK := {
 	"windup": 1.1,         ## 준비 동작: 플레이어가 보고 가드·회피를 고를 시간
@@ -64,6 +68,10 @@ var _flashed := false
 var _bang: Label3D                 ## 머리 위 '!'
 var _zone: Node3D                  ## 바닥 공격 범위 (테두리 + 차오르는 칸)
 var _zone_fill: MeshInstance3D
+var _dir: Node                     ## EnemyDirector
+var _strafe := 1.0                 ## 옆걸음 방향 (+1/-1)
+var _strafe_t := 0.0
+var _approach_t := 0.0
 
 
 func _ready() -> void:
@@ -81,6 +89,9 @@ func _ready() -> void:
 	floor_snap_length = 0.3
 	_make_visual()
 	_make_hpbar()
+	_dir = EnemyDirector.of(self)
+	_strafe = -1.0 if randf() < 0.5 else 1.0
+	_strafe_t = randf_range(1.5, 3.5)
 
 
 func alive() -> bool:
@@ -285,7 +296,7 @@ func _zone_mat(c: Color) -> StandardMaterial3D:
 
 func _show_warning(on: bool, k := 0.0) -> void:
 	_bang.visible = on
-	_zone.visible = on
+	_zone.visible = false          # 사용자: 바닥 빨간 범위 표시는 쓰지 않음 (동작으로 알아보게)
 	if not on:
 		return
 	var c := Color(1.0, 0.12, 0.08) if _heavy else Color(1.0, 0.8, 0.15)
@@ -350,17 +361,29 @@ func _physics_process(delta: float) -> void:
 	match _state:
 		"idle", "chase":
 			if target and to_t.length() < SIGHT:
-				if to_t.length() > ATTACK_RANGE:
-					_state = "chase"
-					hv = to_t.normalized() * SPEED
-					_face(to_t, delta, 8.0)
-					_play("walk")
+				_state = "chase"
+				var cost := 2 if (_attack_n + 1) % 4 == 0 else 1     # 강공격은 공격권 2개
+				var has: bool = _dir.holds(self) or (_cool <= 0.0 and _dir.request(self, cost))
+				if has:
+					_approach_t += delta
+					if _approach_t > APPROACH_GIVE_UP:
+						_dir.release(self)
+						_approach_t = 0.0
+					elif to_t.length() > ATTACK_RANGE:
+						hv = to_t.normalized() * SPEED
+						_face(to_t, delta, 8.0)
+						_play("walk")
+					else:
+						_face(to_t, delta, 10.0)
+						_play("idle")
+						if _dir.can_start(self):
+							_dir.started(self)
+							_approach_t = 0.0
+							_begin_attack()
 				else:
-					_face(to_t, delta, 10.0)
-					hv = Vector3.ZERO
-					_play("idle")
-					if _cool <= 0.0:
-						_begin_attack()
+					hv = _wait_move(to_t, delta)
+					_face(to_t, delta, 8.0)
+					_play("walk" if hv.length() > 0.3 else "idle")
 			else:
 				_state = "idle"
 				_play("idle")
@@ -371,7 +394,6 @@ func _physics_process(delta: float) -> void:
 			var k := _t / _windup
 			_show_warning(true, k)
 			if _heavy:
-				tm.albedo_color = Color(1, 0.12, 0.08, 0.25 + 0.35 * k)
 				if int(_t * 12.0) % 2 == 0:
 					HitFx.flash(_visual, Color(1, 0.1, 0.05), 0.05)
 			# 팔이 꼭대기에 닿으면 치켜든 채 부들부들 (거의 멈춤)
@@ -395,6 +417,7 @@ func _physics_process(delta: float) -> void:
 				_set_clip(CLIP.strike_to, CLIP.recover_to, float(ATK.recover))
 		"recover":
 			if _t >= float(ATK.recover):
+				_dir.release(self)
 				_play("idle")
 				_state = "chase"
 				_cool = ATTACK_COOLDOWN * randf_range(0.8, 1.3)
@@ -452,6 +475,21 @@ func _update_lean(delta: float) -> void:
 	_visual.rotation.x = lerpf(_visual.rotation.x, want, 1.0 - exp(-rate * delta))
 
 
+## 공격권이 없을 때: 주인공에게서 RING 만큼 떨어져 옆걸음으로 빙빙 돎
+func _wait_move(to_t: Vector3, delta: float) -> Vector3:
+	_strafe_t -= delta
+	if _strafe_t <= 0.0:
+		_strafe_t = randf_range(1.5, 3.5)
+		_strafe = -_strafe if randf() < 0.6 else _strafe
+	var d := to_t.length()
+	if d < 0.05:
+		return Vector3.ZERO
+	var radial := to_t / d
+	var tangent := radial.cross(Vector3.UP) * _strafe
+	var v := radial * clampf((d - RING) * 2.0, -SPEED * 0.8, SPEED) + tangent * STRAFE_SPEED
+	return v
+
+
 func _cc_velocity(_delta: float) -> Vector3:
 	match _cc.type:
 		"knockback":
@@ -482,7 +520,7 @@ func _begin_attack() -> void:
 	_state = "windup"
 	_t = 0.0
 	_flashed = false
-	_windup = float(ATK.windup_heavy if _heavy else ATK.windup) * windup_scale
+	_windup = float(ATK.windup_heavy if _heavy else ATK.windup) * windup_scale * _dir.setting("windup")
 	_play("attack", true)
 	_set_clip(CLIP.raise_from, CLIP.raise_to, _windup * float(ATK.raise))
 
@@ -502,7 +540,7 @@ func _try_hit_target(to_t: Vector3) -> void:
 	if to_t.length() > ATTACK_RANGE + 0.5 or _fwd().dot(to_t.normalized()) < 0.35:
 		return
 	_attack_hit = true
-	var info := {"dmg": 34.0 if _heavy else 16.0, "dir": to_t.normalized(), "push": 0.35 if _heavy else 0.22,
+	var info := {"dmg": (34.0 if _heavy else 16.0) * _dir.setting("damage"), "dir": to_t.normalized(), "push": 0.35 if _heavy else 0.22,
 		"hitstop": 0.12 if _heavy else 0.08, "strong": _heavy, "heavy": _heavy, "from": self,
 		"cc": {"type": "knockback", "dist": 2.5, "dur": 0.5} if _heavy else {}}
 	var res: Dictionary = target.receive_hit(info)
@@ -528,7 +566,10 @@ func take_hit(info: Dictionary) -> Dictionary:
 	var d: Vector3 = info.get("from").global_position - global_position if info.get("from") else -dir
 	if d.length() > 0.05:
 		_visual.rotation.y = atan2(-d.x, -d.z)
+	if _state in ["windup", "attack", "recover"]:
+		_dir.release(self)          # 공격이 끊기면 공격권 반납
 	if hp <= 0.0:
+		_dir.release(self, false)
 		_die(dir)
 		return {"dmg": dmg, "killed": true}
 	var cc: Dictionary = info.get("cc", {})
