@@ -96,6 +96,7 @@ var guarding := false
 const UPPER := ["spine", "chest", "upperChest", "neck", "head", "leftShoulder", "leftUpperArm", "leftLowerArm", "leftHand",
 	"rightShoulder", "rightUpperArm", "rightLowerArm", "rightHand"]
 const MOVE_FADE_IN := 0.07
+const GUARD_LOOP := 0.5       ## 가드 모션에서 쓰는 앞부분 길이(초)
 const MOVE_FADE_OUT := 0.16
 static var _move_cache := {}
 var _moves: Array = []          # [{name, t, out}] 재생 중인 동작 (out = 다음 동작에 밀려 사라지는 중)
@@ -554,8 +555,11 @@ func _update_moves(moving: bool, delta: float) -> void:
 	var cg := _move_clip("guard")
 	if _guard_w > 0.001 and not cg.is_empty():
 		_guard_t += delta
-		var g := _move_sample(cg, _guard_t, true)
+		# 가드 모션 앞부분(막는 자세)만 짧게 왕복. 뒷부분엔 고개를 뒤로 젖히는 동작이 있어 안 씀(12-16 사용자)
+		var g := _move_sample(cg, pingpong(_guard_t, GUARD_LOOP))
 		g[1] = Vector3(0.0, g[1].y, 0.0)     # 가드는 제자리: 골반 앞뒤·좌우 흔들림은 버림
+		g[0].erase("head")
+		g[0].erase("neck")
 		_ov_put(g[0], g[1], _guard_w * smoothstep(0.0, 1.0, 1.0 - _gait_w), null)
 		_ov_put(g[0], g[1], _guard_w, UPPER)
 	else:
@@ -880,7 +884,30 @@ func animate(move01: float, run01: float, on_floor: bool, vy: float, delta: floa
 		_rot(k, Basis.IDENTITY)
 	if static_pose != "":
 		_apply_static_pose()
+	else:
+		_keep_feet_on_ground(on_floor)
 	_update_correctives()
+
+
+## 바닥에 서 있을 때 발끝·발목이 땅보다 내려가면 그만큼 골반을 올림 (올리기만 함).
+## 가드·킥 모션을 섞는 중간에는 골반은 비율대로 내려가는데 무릎 굽힘은 덜 따라와 발이 몇 cm 땅에 묻힘 → 매 프레임 바로잡음
+var _feet_rest := {}    # 뼈 이름 → 쉬는 자세 높이 (모델 기준)
+
+
+func _keep_feet_on_ground(on_floor: bool) -> void:
+	if not on_floor or skel == null or not _idx.has("hips"):
+		return
+	if _feet_rest.is_empty():
+		for k in ["leftToes", "rightToes", "leftFoot", "rightFoot"]:
+			if _idx.has(k):
+				_feet_rest[k] = (skel.transform * skel.get_bone_global_rest(_idx[k]).origin).y
+	var low := 0.0
+	for k in _feet_rest:
+		var y: float = (skel.transform * skel.get_bone_global_pose(_idx[k]).origin).y - float(_feet_rest[k])
+		low = minf(low, y)
+	if low < -0.002:
+		var up := skel.transform.basis.inverse() * (Vector3.UP * -low)
+		skel.set_bone_pose_position(_idx.hips, skel.get_bone_pose_position(_idx.hips) + _hips_parent_inv * up)
 
 
 ## 보정 셰이프키 (사용자 모델의 L_KneeFlex·L_HipFlex·L_ChestLift·L_ChestOverhead 등).
