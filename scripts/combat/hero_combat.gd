@@ -110,6 +110,12 @@ func move_locked() -> bool:
 	return busy() or _guard_rec > 0.0 or _land_rec > 0.0
 
 
+## 가드(와 가드 뒤 경직)만 하고 있는 중: 몸은 멈추지 않고 들어올 때 속도로 미끄러짐 (player 가 관성 처리)
+func guard_slide() -> bool:
+	return (_guard_t > 0.0 or _guard_rec > 0.0) and (_act.is_empty() or _act.get("done", false)) \
+		and _cc.is_empty() and _stagger <= 0.0 and hitstop <= 0.0
+
+
 func in_air_move() -> bool:
 	return not _act.is_empty() and _act.def.get("air", false) and not _act.get("done", false)
 
