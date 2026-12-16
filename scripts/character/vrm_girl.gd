@@ -449,7 +449,7 @@ func move_info(name_: String) -> Dictionary:
 ## 모션캡처 동작 재생 (킥 등). speed 배속. 하던 동작은 빠르게 사라짐. 실제 길이(초)를 돌려줌
 ## time_map = [[게임 시각, 모션 비율], ...]: 구간마다 모션 빠르기를 바꿔 선딜·판정·후딜 시간에 맞춤 (전투 프레임 데이터)
 ## hips=false 면 골반 위치는 안 덮음 (공중 동작: 클립 안의 점프 높이를 쓰지 않음)
-func play_move(name_: String, speed := 1.0, time_map: Array = [], hips := true) -> float:
+func play_move(name_: String, speed := 1.0, time_map: Array = [], hips := true, kick := "") -> float:
 	var c := _move_clip(name_)
 	if c.is_empty():
 		return 0.0
@@ -457,7 +457,13 @@ func play_move(name_: String, speed := 1.0, time_map: Array = [], hips := true) 
 		if not m.has("out"):
 			m.out = 0.0
 			m.cut = true
-	_moves.append({"name": name_, "t": 0.0, "speed": speed, "map": time_map, "hips": hips})
+	var move := {"name": name_, "t": 0.0, "speed": speed, "map": time_map, "hips": hips, "kick": kick}
+	# 연타할 때 직전 자세에서 직접 보간한다. 이전 클립이 사라지는 프레임에 대기 자세로 튀지 않게 한다.
+	if kick != "" and not _moves.is_empty() and _moves.back().kick != "" and _ov_all > 0.99:
+		move.from_pose = _ov_q.duplicate()
+		move.from_height = _ov_hips.y
+		_moves.clear()
+	_moves.append(move)
 	_clips = _clips.filter(func(x): return x.name not in ["glasses", "hair"])
 	if not time_map.is_empty():
 		return float(time_map[-1][0])
@@ -543,8 +549,43 @@ func _ov_put(q: Dictionary, hp: Vector3, w: float, keys) -> void:
 		_ov_all = _ov_all + (1.0 - _ov_all) * w
 
 
+# 평타 전용 보정. 공유하는 원본 클립과 반격기에는 적용하지 않는다.
+var _plant_weight := 0.0
+var _hop := 0.0
+
+
+func _kick_pose(kick: String, q: Dictionary, u: float, weight: float) -> Dictionary:
+	_plant_weight = maxf(_plant_weight, weight)
+	if kick == "kick_1" or kick == "kick_2":
+		return q
+	# 돌려차기의 정점이 캐릭터 정면을 지나도록 골반을 틀고 3타는 허벅지를 더 든다.
+	var arc := smoothstep(0.21, 0.35, u) * (1.0 - smoothstep(0.46, 0.72, u))
+	var hips: Quaternion = Quaternion(Vector3.UP, 0.18 * arc) * q.hips
+	q.hips = hips
+	# 점프 때는 상승분을 감안해 발등이 좀 더 수평으로 뻗는다.
+	var lift := Quaternion(Vector3.RIGHT, (0.24 if kick == "kick_3" else -0.21) * arc)
+	q.rightUpperLeg = hips.inverse() * lift * hips * q.rightUpperLeg
+	if kick == "kick_3":
+		return q
+	# 4타는 좌우 본과 회전을 함께 반사하고 발을 뗀 구간만 낮은 포물선으로 띄운다.
+	var t := clampf((u - 0.26) / 0.26, 0.0, 1.0)
+	_hop = 0.14 * 4.0 * t * (1.0 - t) * weight
+	var mirrored := {}
+	for key: String in q:
+		var dest := key
+		if key.begins_with("left"):
+			dest = "right" + key.substr(4)
+		elif key.begins_with("right"):
+			dest = "left" + key.substr(5)
+		var rot: Quaternion = q[key]
+		mirrored[dest] = Quaternion(rot.x, -rot.y, -rot.z, rot.w)
+	return mirrored
+
+
 ## 이번 프레임 덮을 자세(_ov_*)를 정함: 가드(반복) → 그 위에 킥
 func _update_moves(moving: bool, delta: float) -> void:
+	_plant_weight = 0.0
+	_hop = 0.0
 	_ov_q.clear()
 	_ov_w.clear()
 	_ov_hips = Vector3.ZERO
@@ -574,7 +615,10 @@ func _update_moves(moving: bool, delta: float) -> void:
 		if not map.is_empty():
 			L = float(map[-1][0])
 			at = _map_time(map, m.t) * float(c.len)
-		var w := clampf(m.t / MOVE_FADE_IN, 0.0, 1.0) * clampf((L - m.t) / MOVE_FADE_OUT, 0.0, 1.0)
+		var fade_in := MOVE_FADE_IN
+		if m.kick != "":
+			fade_in = 0.16 if m.kick == "kick_4" else 0.10
+		var w := clampf(m.t / fade_in, 0.0, 1.0) * clampf((L - m.t) / MOVE_FADE_OUT, 0.0, 1.0)
 		if m.has("out"):
 			m.out += delta
 			w *= clampf(1.0 - m.out / MOVE_FADE_IN, 0.0, 1.0)
@@ -582,6 +626,22 @@ func _update_moves(moving: bool, delta: float) -> void:
 			continue
 		keep.append(m)
 		var r := _move_sample(c, at)
+		if m.kick != "":
+			r[0] = _kick_pose(m.kick, r[0], at / float(c.len), smoothstep(0.0, 1.0, w))
+			# 루트 이동은 전투 코드에서 처리한다.
+			r[1] = Vector3(0.0, r[1].y, 0.0)
+			if m.has("from_pose") and m.t < fade_in and not m.has("out"):
+				# 지지발이 바뀔 때 두 무릎이 동시에 접히지 않도록 짧은 디딤 자세를 거친다.
+				var stance := _move_clip("kick_2")
+				var step := _move_sample(stance, stance.len * 0.10)
+				if w < 0.5:
+					_ov_put(m.from_pose, Vector3.UP * float(m.from_height), 1.0, null)
+					r = [step[0], Vector3.UP * step[1].y]
+					w *= 2.0
+				else:
+					_ov_put(step[0], Vector3.UP * step[1].y, 1.0, null)
+					w = w * 2.0 - 1.0
+				_plant_weight = 1.0
 		if not m.get("hips", true):
 			r[1] = Vector3.ZERO
 		elif m.get("cut", false):
@@ -901,12 +961,15 @@ func _keep_feet_on_ground(on_floor: bool) -> void:
 		for k in ["leftToes", "rightToes", "leftFoot", "rightFoot"]:
 			if _idx.has(k):
 				_feet_rest[k] = (skel.transform * skel.get_bone_global_rest(_idx[k]).origin).y
-	var low := 0.0
+	var low := INF
 	for k in _feet_rest:
 		var y: float = (skel.transform * skel.get_bone_global_pose(_idx[k]).origin).y - float(_feet_rest[k])
 		low = minf(low, y)
-	if low < -0.002:
-		var up := skel.transform.basis.inverse() * (Vector3.UP * -low)
+	if not is_finite(low):
+		return
+	var correction := _hop - minf(low, low * _plant_weight)
+	if absf(correction) > 0.002:
+		var up := skel.transform.basis.inverse() * (Vector3.UP * correction)
 		skel.set_bone_pose_position(_idx.hips, skel.get_bone_pose_position(_idx.hips) + _hips_parent_inv * up)
 
 

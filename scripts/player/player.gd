@@ -455,7 +455,7 @@ func _update_bubble(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	_update_bubble(delta)
-	if not _anim_frozen:
+	if not _anim_frozen and not combat.physics_pose():
 		model.animate(_anim_move, _anim_run, _anim_floor, _anim_vy, delta)
 	if _slowmo_t > 0.0:
 		_slowmo_t -= delta / maxf(Engine.time_scale, 0.05)

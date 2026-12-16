@@ -387,7 +387,12 @@ func _start(name_: String, aim := true) -> void:
 		var ah: Array = def.get("anim_hit", [0.3, 0.6])
 		var c0 := float(def.get("clip_from", 0.0))
 		var c1 := float(def.get("clip_to", 1.0))
-		model.play_move(def.clip, 1.0, [[0.0, c0], [s, float(ah[0])], [s + a, float(ah[1])], [total, c1]], not def.get("air", false))
+		var timing := [[0.0, c0], [s, float(ah[0])], [s + a, float(ah[1])]]
+		if name_ == "kick_4":
+			# 긴 후딜의 앞부분에 착지하고 남은 시간에 자세를 회복한다.
+			timing.append([s + a + r * 0.32, 0.76])
+		timing.append([total, c1])
+		model.play_move(def.clip, 1.0, timing, not def.get("air", false), name_ if def.has("foot") else "")
 	if OS.get_environment("COMBAT_LOG") != "":
 		print("[start] %s at %.2f" % [name_, _now])
 	_act = {"name": name_, "def": def, "t": 0.0, "len": total, "rec_at": s + a, "linger": maxf(linger, total),
@@ -456,6 +461,10 @@ static func _flat(v: Vector3) -> Vector3:
 
 
 # ================================================================ 매 물리 틱
+func physics_pose() -> bool:
+	return not _act.is_empty() and not _act.get("done", false) and _act.def.has("foot") and model.has_method("play_move")
+
+
 func tick(delta: float) -> void:
 	_now += delta
 	for k in cooldowns.keys():
@@ -503,6 +512,9 @@ func tick(delta: float) -> void:
 	_act.t += delta
 	var u: float = _act.t / _act.len
 	if not _act.get("done", false):
+		# 평타는 렌더 프레임과 무관하게 판정 직전 같은 물리 시각의 포즈를 적용한다.
+		if physics_pose():
+			model.animate(0.0, 0.0, player.is_on_floor(), player.velocity.y, delta)
 		_update_trails(u)
 		_check_hits(def, u)
 	# 선입력: 창이 열리는 순간 냄
@@ -565,7 +577,7 @@ func body_velocity() -> Vector3:
 			return fwd * float(dd[2]) / maxf((float(dd[1]) - float(dd[0])) * float(_act.len), 0.05)
 		return Vector3.ZERO
 	if def.clip != "" and model.has_method("move_info"):
-		var info: Dictionary = model.move_info(def.clip)
+		var info: Dictionary = model.move_info(def.get("travel_clip", def.clip))
 		if not info.is_empty():
 			var tr: Vector2 = info.travel
 			return Basis(Vector3.UP, face) * Vector3(tr.x, 0.0, tr.y) / maxf(float(_act.len), 0.05) + adv
@@ -583,10 +595,12 @@ func _enemy_close(fwd: Vector3, dist: float) -> bool:
 
 
 # ================================================================ 공격 판정
-func _foot_points() -> Array:
+func _foot_points(side := "") -> Array:
 	var pts: Array = []
 	if model.has_method("bone_world"):
 		for k in ["leftToes", "rightToes", "leftFoot", "rightFoot"]:
+			if not k.begins_with(side):
+				continue
 			var p = model.bone_world(k)
 			if p != null:
 				pts.append(p)
@@ -599,7 +613,7 @@ func _update_trails(u: float) -> void:
 	var on := _in_active(u, 0.08)
 	var sides := [["leftToes", "leftLowerLeg"], ["rightToes", "rightLowerLeg"]]
 	for i in 2:
-		if not on:
+		if not on or not sides[i][0].begins_with(_act.def.get("foot", "")):
 			continue
 		var tip = model.bone_world(sides[i][0])
 		var knee = model.bone_world(sides[i][1])
@@ -623,11 +637,25 @@ func _check_hits(def: Dictionary, u: float) -> void:
 	var hits_max := int(def.get("hits", 1))
 	# 판정 점들: 발 + 발 궤적(이펙트) + 기술 이펙트 구/링
 	var spheres: Array = []   # [중심, 반지름]
-	for p in _foot_points():
+	var points := _foot_points(def.get("foot", ""))
+	for p in points:
 		spheres.append([p, 0.28])
-	for tr in _trails:
-		for p in tr.recent_points():
-			spheres.append([p, 0.35])
+	if def.has("foot"):
+		# 이 타의 유효 프레임 사이만 보간한다. 이전 타 잔상과 지지발은 제외.
+		var prev: Array = _act.get("prev_foot", [])
+		if prev.size() == points.size():
+			for i in points.size():
+				var start: Vector3 = prev[i]
+				var steps := ceili(start.distance_to(points[i]) / 0.12)
+				for j in range(1, steps):
+					spheres.append([start.lerp(points[i], float(j) / steps), 0.28])
+		_act.prev_foot = points
+		if points.is_empty(): # 본이 없는 임시 모델
+			spheres.append([pos + fwd * 0.85 + Vector3.UP * 1.35, 0.28])
+	else:
+		for tr in _trails:
+			for p in tr.recent_points():
+				spheres.append([p, 0.35])
 	if def.has("reach"):
 		var r: Dictionary = def.reach
 		spheres.append([pos + fwd * float(r.fwd) + Vector3.UP * float(r.up), float(r.r)])

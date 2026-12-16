@@ -33,22 +33,27 @@ const COMBO := ["kick_1", "kick_2", "kick_3", "kick_4"]
 
 const MOVES := {
 	# ---------------------------------------------------------------- 평타 4타
-	"kick_1": {"name": "몸통 돌려차기", "clip": "kick_1", "anim_hit": [0.22, 0.57], "grit": true,
-		"startup": 0.05, "active": 0.09, "recovery": 0.36, "chain": {"attack": [0.0, 0.8], "link": [0.0, 0.2]},
-		"dmg": 10, "hitstop": 0.06, "push": 0.2, "reach": {"fwd": 0.9, "up": 0.9, "r": 0.75}, "advance": 0.45},
-	"kick_2": {"name": "얼굴 돌려차기", "clip": "kick_2", "anim_hit": [0.3, 0.61], "grit": true,
-		"startup": 0.07, "active": 0.1, "recovery": 0.38, "chain": {"attack": [0.0, 0.82], "link": [0.0, 0.2]},
-		"dmg": 12, "hitstop": 0.06, "push": 0.25, "reach": {"fwd": 0.9, "up": 1.3, "r": 0.8}, "advance": 0.4},
-	"kick_3": {"name": "뒤후려차기", "clip": "kick_3", "anim_hit": [0.38, 0.75], "grit": true,
-		"startup": 0.08, "active": 0.11, "recovery": 0.42, "chain": {"attack": [0.0, 0.85], "link": [0.0, 0.2]},
+	# travel_clip은 기존 전진량만 유지한다. 선딜+판정 합계는 그대로 두어 캔슬 시점을 보존한다.
+	"kick_1": {"name": "오른발 하이킥", "clip": "kick_2", "travel_clip": "kick_1", "foot": "right",
+		"clip_from": 0.16, "anim_hit": [0.35, 0.50], "grit": true,
+		"startup": 0.08, "active": 0.06, "recovery": 0.36, "chain": {"attack": [0.0, 0.8], "link": [0.0, 0.2]},
+		"dmg": 10, "hitstop": 0.06, "push": 0.2, "advance": 0.45},
+	"kick_2": {"name": "왼발 뒤돌려차기", "clip": "kick_3", "travel_clip": "kick_2", "foot": "left",
+		"clip_from": 0.20, "anim_hit": [0.47, 0.61], "grit": true,
+		"startup": 0.10, "active": 0.07, "recovery": 0.38, "chain": {"attack": [0.0, 0.82], "link": [0.0, 0.2]},
+		"dmg": 12, "hitstop": 0.06, "push": 0.25, "advance": 0.4},
+	"kick_3": {"name": "오른발 상단 돌려차기", "clip": "kick_1", "travel_clip": "kick_3", "foot": "right",
+		"clip_from": 0.21, "anim_hit": [0.33, 0.45], "grit": true,
+		"startup": 0.11, "active": 0.08, "recovery": 0.42, "chain": {"attack": [0.0, 0.85], "link": [0.0, 0.2]},
 		"dmg": 16, "hitstop": 0.11, "push": 0.3, "strong": true, "cc": {"type": "knockback", "dist": 1.6, "dur": 0.35},
-		"reach": {"fwd": 1.0, "up": 1.1, "r": 0.9}, "advance": 0.5},
+		"advance": 0.5},
 	# 4타: 강한 공격이라 선딜이 조금 있고 후딜이 김. 맞혔을 때만 후딜 중간에 가드·정해진 기술로 캔슬
-	"kick_4": {"name": "회오리 차기", "clip": "kick_4", "anim_hit": [0.35, 0.68], "grit": true,
-		"startup": 0.2, "active": 0.16, "recovery": 0.75, "confirm": true,
+	"kick_4": {"name": "왼발 점프 돌려차기", "clip": "kick_1", "travel_clip": "kick_4", "foot": "left",
+		"clip_from": 0.21, "anim_hit": [0.32, 0.46], "grit": true,
+		"startup": 0.25, "active": 0.11, "recovery": 0.75, "confirm": true,
 		"chain": {"link": [0.22, 0.42], "guard": [0.22, 0.42], "cancel_into": ["skill_w", "skill_d"]},
 		"dmg": 20, "hitstop": 0.13, "push": 0.2, "strong": true, "cc": {"type": "airborne", "height": 1.6, "dur": 0.8},
-		"ring": 1.6, "advance": 0.6},
+		"advance": 0.6},
 	# ---------------------------------------------------------------- 점프 공격 (공중에서 공격, 점프 한 번에 한 번)
 	# 판정 동안 떨어지는 빠르기가 줄어 잠깐 떠 있음. 착지하면 끝나고 land 초 착지 경직.
 	# chain.link 는 나중에 만들 공중 홀드 링크 기술(air: true)용 창 (지금은 그런 기술이 없어 아무것도 안 나감)
