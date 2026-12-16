@@ -5,8 +5,10 @@ extends RefCounted
 ## startup   선딜레이: 누른 뒤 판정이 나올 때까지
 ## active    판정 지속
 ## recovery  후딜레이: 판정이 끝난 뒤 다시 움직일 수 있을 때까지 (이동·다른 행동 불가)
-## chain     캔슬 창 (후딜레이 시작 기준 [열림, 닫힘] 초). 닫힘이 후딜레이보다 길면 끝난 뒤에도 잠깐 받아 줌
-##   attack  이 창 안에 공격 = 다음 타로 후딜레이 캔슬. 창이 닫힌 뒤 공격 = 다시 1타
+## chain     캔슬 창 (후딜레이 시작 기준 [열림, 닫힘] 초). 닫힘은 후딜레이 끝을 넘지 않는다 (12-16 사용자 규칙:
+##           다음 타 입력 시간이 끝나는 때 = 후딜레이가 끝나는 때. 1타 뒤 걷다가 2타가 나가면 안 됨).
+##           더 길게 적어도 hero_combat._scaled 가 후딜레이 끝으로 자른다
+##   attack  이 창 안에 공격 = 다음 타로 후딜레이 캔슬. 후딜레이가 끝난 뒤(움직일 수 있게 된 뒤) 공격 = 다시 1타
 ##   link    이 창 안에 공격을 누른 채 방향 = 홀드 링크 기술로 캔슬 (attack 창보다 짧음)
 ##   guard   이 창 안에 Space = 가드로 캔슬
 ##   cancel_into  link 창에서 낼 수 있는 기술 목록 (없으면 모든 홀드 링크 기술)
@@ -36,15 +38,15 @@ const MOVES := {
 	# travel_clip은 기존 전진량만 유지한다. 선딜+판정 합계는 그대로 두어 캔슬 시점을 보존한다.
 	"kick_1": {"name": "오른발 하이킥", "clip": "kick_2", "travel_clip": "kick_1", "foot": "right",
 		"clip_from": 0.16, "anim_hit": [0.35, 0.50], "grit": true,
-		"startup": 0.08, "active": 0.06, "recovery": 0.36, "chain": {"attack": [0.0, 0.8], "link": [0.0, 0.2]},
+		"startup": 0.08, "active": 0.06, "recovery": 0.36, "chain": {"attack": [0.0, 0.36], "link": [0.0, 0.2]},
 		"dmg": 10, "hitstop": 0.06, "push": 0.2, "advance": 0.45},
 	"kick_2": {"name": "왼발 뒤돌려차기", "clip": "kick_3", "travel_clip": "kick_2", "foot": "left",
 		"clip_from": 0.20, "anim_hit": [0.47, 0.61], "grit": true,
-		"startup": 0.10, "active": 0.07, "recovery": 0.38, "chain": {"attack": [0.0, 0.82], "link": [0.0, 0.2]},
+		"startup": 0.10, "active": 0.07, "recovery": 0.38, "chain": {"attack": [0.0, 0.38], "link": [0.0, 0.2]},
 		"dmg": 12, "hitstop": 0.06, "push": 0.25, "advance": 0.4},
 	"kick_3": {"name": "오른발 상단 돌려차기", "clip": "kick_1", "travel_clip": "kick_3", "foot": "right",
 		"clip_from": 0.21, "anim_hit": [0.33, 0.45], "grit": true,
-		"startup": 0.11, "active": 0.08, "recovery": 0.42, "chain": {"attack": [0.0, 0.85], "link": [0.0, 0.2]},
+		"startup": 0.11, "active": 0.08, "recovery": 0.42, "chain": {"attack": [0.0, 0.42], "link": [0.0, 0.2]},
 		"dmg": 16, "hitstop": 0.11, "push": 0.3, "strong": true, "cc": {"type": "knockback", "dist": 1.6, "dur": 0.35},
 		"advance": 0.5},
 	# 4타: 강한 공격이라 선딜이 조금 있고 후딜이 김. 맞혔을 때만 후딜 중간에 가드·정해진 기술로 캔슬
@@ -64,19 +66,19 @@ const MOVES := {
 	# ---------------------------------------------------------------- 홀드 링크 (공격을 누른 채 커맨드, 아래 SKILLS)
 	# 선딜/후딜/피해: 1 돌진 빠름·중간 / 2 찍기 느림·김·강함 / 3 후리기 빠름·짧음·약함 / 4 추적 가장 느림·강함 / 5 회오리 다단·후딜 김
 	"skill_w": {"name": "이단 옆차기 돌진", "clip": "skill_w", "anim_hit": [0.24, 0.55], "link_type": "instant", "cd": 6.0,
-		"startup": 0.1, "active": 0.2, "recovery": 0.3, "chain": {"attack": [0.15, 0.45]},
+		"startup": 0.1, "active": 0.2, "recovery": 0.3, "chain": {"attack": [0.15, 0.3]},
 		"dmg": 22, "hitstop": 0.1, "push": 0.3, "strong": true, "cc": {"type": "knockback", "dist": 2.5, "dur": 0.4},
 		"reach": {"fwd": 0.6, "up": 1.0, "r": 0.9}, "dist": [0.05, 0.6, 5.0]},
 	"skill_s": {"name": "내려찍기", "clip": "skill_s", "anim_hit": [0.58, 0.72], "link_type": "queued", "cd": 5.0,
-		"startup": 0.3, "active": 0.08, "recovery": 0.5, "chain": {"attack": [0.3, 0.6]},
+		"startup": 0.3, "active": 0.08, "recovery": 0.5, "chain": {"attack": [0.3, 0.5]},
 		"dmg": 28, "hitstop": 0.12, "push": 0.1, "strong": true, "cc": {"type": "stun", "dur": 0.8},
 		"reach": {"fwd": 1.0, "up": 0.3, "r": 1.0}, "ring_fx": 2.5, "shock": 2.5},
 	"skill_a": {"name": "다리 후리기", "clip": "skill_a", "anim_hit": [0.43, 0.68], "link_type": "instant", "cd": 7.0,
-		"startup": 0.18, "active": 0.14, "recovery": 0.24, "chain": {"attack": [0.1, 0.35]},
+		"startup": 0.18, "active": 0.14, "recovery": 0.24, "chain": {"attack": [0.1, 0.24]},
 		"dmg": 16, "hitstop": 0.1, "push": 0.2, "strong": true, "cc": {"type": "airborne", "height": 1.2, "dur": 0.6},
 		"ring": 2.2},
 	"skill_d": {"name": "추적 날아차기", "clip": "skill_d", "anim_hit": [0.57, 0.85], "link_type": "queued", "cd": 8.0,
-		"startup": 0.4, "active": 0.16, "recovery": 0.42, "chain": {"attack": [0.25, 0.5]},
+		"startup": 0.4, "active": 0.16, "recovery": 0.42, "chain": {"attack": [0.25, 0.42]},
 		"dmg": 32, "hitstop": 0.12, "push": 0.3, "strong": true, "single": true, "chase": [0.0, 0.45],
 		"cc": {"type": "knockback", "dist": 2.0, "dur": 0.4}, "reach": {"fwd": 0.8, "up": 1.1, "r": 0.9}},
 	"skill_c": {"name": "검은 비단 회오리", "clip": "skill_c", "anim_hit": [0.15, 0.8], "link_type": "queued", "cd": 12.0,
@@ -89,7 +91,7 @@ const MOVES := {
 		"reach": {"fwd": 0.5, "up": 0.9, "r": 0.8}, "dist": [0.0, 0.76, 4.0], "full_invuln": 0.3},
 	# ---------------------------------------------------------------- 퍼펙트 가드 뒤 좌클릭
 	"counter": {"name": "반려 차기", "clip": "kick_2", "anim_hit": [0.3, 0.61],
-		"startup": 0.06, "active": 0.1, "recovery": 0.4, "chain": {"attack": [0.0, 0.5]},
+		"startup": 0.06, "active": 0.1, "recovery": 0.4, "chain": {"attack": [0.0, 0.4]},
 		"dmg": 30, "hitstop": 0.14, "push": 0.3, "strong": true, "cc": {"type": "knockback", "dist": 2.0, "dur": 0.4},
 		"reach": {"fwd": 1.0, "up": 1.2, "r": 0.9}},
 }

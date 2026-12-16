@@ -80,6 +80,15 @@ var _zoom_target := 0.0              ## 줌 목표 거리 (0 이면 cam_distance
 var _coyote := 0.0
 var _jump_buf := 0.0
 
+## PC 조작 모드 (12-16 사용자). false = 키보드+마우스 (좌클릭/J 공격, Space 가드, 마우스로 시야),
+## true = 키보드 (쿼터뷰 고정 시야, J 공격, K 가드, 마우스 안 씀). Tab 으로 바꾸고 user://settings.cfg 에 기억
+var keyboard_mode := false
+const QUARTER_YAW := 0.7853982      ## 쿼터뷰: 45° 비스듬히
+const QUARTER_PITCH := -0.7330383   ## 42° 내려다봄
+const QUARTER_DIST := 7.0
+const SETTINGS_PATH := "user://settings.cfg"
+var _free_cam := []                  ## 키보드 모드로 가기 전 [yaw, pitch, 거리] (돌아올 때 되돌림)
+
 
 func _ready() -> void:
 	var shape := CapsuleShape3D.new()
@@ -140,6 +149,12 @@ func _ready() -> void:
 		var tc: Control = TouchControls.new()
 		tc.player = self
 		layer.add_child(tc)
+	elif OS.get_environment("BS_KEYBOARD") != "":   # 시험용: 키보드 모드로 시작
+		set_keyboard_mode(true, false)
+	else:
+		var cfg := ConfigFile.new()
+		if cfg.load(SETTINGS_PATH) == OK and cfg.get_value("control", "keyboard_mode", false):
+			set_keyboard_mode(true, false)
 
 
 func _make_model() -> Node3D:
@@ -180,7 +195,39 @@ func _find_character_file() -> String:
 	return ""
 
 
+## 키보드 모드 켜기/끄기. 켜면 시야를 쿼터뷰로 고정하고 마우스를 풀어 줌
+func set_keyboard_mode(on: bool, save := true) -> void:
+	if on == keyboard_mode:
+		return
+	keyboard_mode = on
+	if on:
+		_free_cam = [cam_yaw.rotation.y, cam_pitch.rotation.x, _zoom_target if _zoom_target > 0.0 else cam_distance]
+		cam_yaw.rotation.y = QUARTER_YAW
+		cam_pitch.rotation.x = QUARTER_PITCH
+		_zoom_target = QUARTER_DIST
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif _free_cam.size() == 3:
+		cam_yaw.rotation.y = _free_cam[0]
+		cam_pitch.rotation.x = _free_cam[1]
+		_zoom_target = _free_cam[2]
+	if combat.attack_held:
+		release_attack()
+	if save:
+		var cfg := ConfigFile.new()
+		cfg.load(SETTINGS_PATH)
+		cfg.set_value("control", "keyboard_mode", on)
+		cfg.save(SETTINGS_PATH)
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_TAB \
+			and not DisplayServer.is_touchscreen_available():
+		set_keyboard_mode(not keyboard_mode)
+		get_viewport().set_input_as_handled()
+		return
+	if keyboard_mode:
+		_keyboard_mode_input(event)
+		return
 	# 같은 방향 두 번 누르기 → 달리기 (입력 이벤트 시각으로 판정)
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_G:
@@ -220,6 +267,28 @@ func _unhandled_input(event: InputEvent) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		rotate_camera(event.relative * mouse_sensitivity)
+
+
+## 키보드 모드 입력: 마우스는 안 씀. J 공격, K 가드 (Space 는 가드 아님), 방향키·WASD 이동은 _physics_process 가 읽음
+func _keyboard_mode_input(event: InputEvent) -> void:
+	if not event is InputEventKey or event.echo:
+		return
+	if event.pressed:
+		if event.physical_keycode == KEY_G:
+			spawn_goblin()
+		for act in MOVE_ACTIONS:
+			if event.is_action(act) and not combat.attack_held:
+				var now := Time.get_ticks_msec() / 1000.0
+				if now - float(_last_tap.get(act, -10.0)) < DOUBLE_TAP:
+					_run_latched = true
+				_last_tap[act] = now
+	if event.is_action(&"attack"):
+		if event.pressed:
+			press_attack("key")
+		else:
+			release_attack()
+	elif event.physical_keycode == KEY_K:
+		press_guard(event.pressed)
 
 
 ## 카메라 줌: 거리에 ratio 를 곱함 (1 보다 작으면 가까이)

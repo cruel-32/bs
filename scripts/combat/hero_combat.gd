@@ -378,7 +378,7 @@ func _start(name_: String, aim := true) -> void:
 	var a := float(def.get("active", 0.1))
 	var r := float(def.get("recovery", 0.3))
 	var total := s + a + r
-	# 캔슬 창이 후딜레이보다 길면 끝난 뒤에도 그만큼 기다려 줌 (그동안은 자유롭게 움직임)
+	# 캔슬 창은 _scaled 가 후딜레이 끝으로 잘라 두어 linger = total (끝난 뒤 걷다가 다음 타가 나가는 일 없음)
 	var linger := 0.0
 	for w in def.get("chain", {}).values():
 		if w is Array and w.size() == 2 and (w[0] is float or w[0] is int):
@@ -412,7 +412,9 @@ static func _scaled(src: Dictionary) -> Dictionary:
 		for key in d.chain.keys():
 			var w = d.chain[key]
 			if w is Array and w.size() == 2 and (w[0] is float or w[0] is int):
-				d.chain[key] = [float(w[0]) * k, float(w[1]) * k]
+				# 캔슬 창은 후딜레이 끝에서 닫힘 (12-16 사용자: 다음 타 입력 시간 끝 = 후딜 끝)
+				var rec := float(d.get("recovery", 0.0))
+				d.chain[key] = [minf(float(w[0]) * k, rec), minf(float(w[1]) * k, rec)]
 	return d
 
 

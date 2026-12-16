@@ -190,7 +190,17 @@ func _draw_all() -> void:
 	_draw_overheads()
 	_draw_skills(s)
 	_draw_items(s)
+	_draw_mode(s)
 	_draw_hurt(s)
+
+
+## PC 오른쪽 아래: 지금 조작 모드와 바꾸는 키
+func _draw_mode(s: Vector2) -> void:
+	if DisplayServer.is_touchscreen_available() or OS.get_environment("BS_TOUCH") != "":
+		return
+	var t := "키보드 모드 · J 공격 · K 방어 · Tab: 키보드+마우스로" if player.keyboard_mode \
+		else "키보드+마우스 모드 · 좌클릭/J 공격 · Space 방어 · Tab: 키보드 모드로"
+	_text(Vector2(s.x - 616, s.y - 16), t, 11, Color(0.92, 0.92, 0.96, 0.85), 3, HORIZONTAL_ALIGNMENT_RIGHT, 600)
 
 
 func _text(p: Vector2, t: String, size: int, col := Color.WHITE, outline := 4, align := HORIZONTAL_ALIGNMENT_LEFT, width := -1.0) -> void:
