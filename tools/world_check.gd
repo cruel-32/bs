@@ -44,6 +44,13 @@ func check():
 			failures.append(key)
 		player.combat.hp = 10
 		village.prompt.pressed.emit()
+		if key == "리아의 노점":
+			var shop = get_first_node_in_group("trade_hud").get_child(-1)
+			if not paused or not shop.has_method("close"):
+				failures.append("shop")
+			else:
+				shop.close()
+				await process_frame
 		if key == "우물물 마시기" and player.combat.hp != player.combat.MAX_HP:
 			failures.append("heal")
 		if key == "마법등 전환" and village.lamp.visible:

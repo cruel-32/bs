@@ -49,7 +49,7 @@ func _build(parent: Node, field: Node, key: Vector2i) -> void:
 		var grove := _center(key)+Vector2(rng.randf_range(-47,47),rng.randf_range(-47,47))
 		for j in 13:
 			var p := grove+Vector2(rng.randf_range(-27,27),rng.randf_range(-27,27))
-			if p.length() < 100 or p.abs().x > 1980 or p.abs().y > 1980:
+			if field.terrain.roads.contains(p.x,p.y,2) or p.length() < 100 or p.abs().x > 1980 or p.abs().y > 1980:
 				continue
 			if p.distance_to(Terrain.CAMP)<14 or p.distance_to(Terrain.LAKE)<54 or Terrain.at_post(p,18):
 				continue

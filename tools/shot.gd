@@ -59,10 +59,6 @@ func _process(_delta: float) -> bool:
 			p.camera.position.z = 9.0
 		170:
 			_save("05_field_wide")
-		171:
-			p.sim_jump = true
-		180:
-			_save("06_jump")
 		190:
 			print("[shot] player pos=", p.global_position, " on_floor=", p.is_on_floor())
 			return true

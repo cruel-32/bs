@@ -80,7 +80,18 @@ func _make_card(key: String, title: String, action: Callable) -> void:
 	_cards[key] = button
 
 
+func open_shop() -> void:
+	if get_tree().paused:
+		return
+	var shop := preload("res://scripts/ui/trade_panel.gd").new()
+	shop.bag = player.get_parent().bag
+	_open_modal(shop)
+
+
 func _item_pressed(title: String) -> void:
+	if title == "회복":
+		add_log("[아이템] "+player.get_parent().bag.drink(player.combat),GOLD)
+		return
 	add_log("[아이템] %s · 사용 준비 중" % title, GOLD)
 
 
@@ -134,6 +145,7 @@ func _inside_card(button: Button, point: Vector2) -> bool:
 
 
 func _ready() -> void:
+	add_to_group("trade_hud")
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_font = Toon.BODY
@@ -191,6 +203,10 @@ func _notification(what: int) -> void:
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_1:
+		get_viewport().set_input_as_handled()
+		_cards["회복"].pressed.emit()
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_M:
 		get_viewport().set_input_as_handled()
 		_open_map()
@@ -367,8 +383,8 @@ func _draw_all() -> void:
 func _draw_mode(s: Vector2) -> void:
 	if DisplayServer.is_touchscreen_available() or OS.get_environment("BS_TOUCH") != "":
 		return
-	var t := "키보드 모드 · J 공격 · K 방어 · Shift 점프 · Tab: 키보드+마우스로" if player.keyboard_mode \
-		else "키보드+마우스 모드 · 좌클릭/J 공격 · Space 방어 · Shift 점프 · Tab: 키보드 모드로"
+	var t := "키보드 모드 · J 공격 · K 방어 · Tab: 키보드+마우스로" if player.keyboard_mode \
+		else "키보드+마우스 모드 · 좌클릭/J 공격 · Space 방어 · Tab: 키보드 모드로"
 	_text(Vector2(s.x - 616, s.y - 16), t, 11, Color(0.92, 0.92, 0.96, 0.85), 3, HORIZONTAL_ALIGNMENT_RIGHT, 600)
 
 
@@ -652,7 +668,7 @@ func _draw_items() -> void:
 		_top.draw_texture_rect_region(ITEM_ART, Rect2(-36, -35, 67, 67), source)
 		_top.draw_set_transform_matrix(frame)
 		_top.draw_rect(Rect2(11, 12, 24, 19), Color.BLACK, true, -1, true)
-		Toon.lettering(_top, Toon.BODY, Vector2(11, 27), "0", 16, Color.WHITE, 0, HORIZONTAL_ALIGNMENT_CENTER, 24)
+		Toon.lettering(_top, Toon.BODY, Vector2(11, 27), str(player.get_parent().bag.potions) if i == 0 else "0", 16, Color.WHITE, 0, HORIZONTAL_ALIGNMENT_CENTER, 24)
 		if not _touch:
 			_text(Vector2(-29, -15), str(i + 1), 13, GOLD)
 		_top.draw_set_transform(origin, angle)

@@ -220,7 +220,33 @@ func _market(at: Vector3) -> void:
 			_part(at+Vector3(j*0.31-0.5,1.14,z*0.86),Vector3.ONE*0.24,RED if i<5 else GOLD,Vector3(i,j,0))
 
 
+func _village_entry() -> void:
+	var pennant := CylinderMesh.new()
+	pennant.radial_segments = 3
+	pennant.height = 1
+	pennant.bottom_radius = 0
+	pennant.top_radius = 0.5
+	for side in [-1,1]:
+		var pole := Vector3(-28,0,side*4)
+		_part(pole+Vector3.UP*2,Vector3(0.21,4,0.21),WOOD)
+		_part(pole+Vector3.UP*4,Vector3(0.36,0.38,0.36),GOLD,Vector3.ZERO,cone)
+		_solid(pole+Vector3.UP*2,Vector3(0.24,4,0.24))
+		for i in 6:
+			var foot := Vector3(-24+i*2,0,side*4.8)
+			_part(foot+Vector3.UP*0.53,Vector3(0.17,1.1,0.17),WOOD)
+			if i < 5:
+				for y in [0.4,0.85]:
+					_part(foot+Vector3(1,y,0),Vector3(2.1,0.14,0.1),BOARD)
+		_solid(Vector3(-19,0.5,side*4.8),Vector3(10,1,0.2))
+	for i in 12:
+		var z := (i-5.5)*2/3
+		var at := Vector3(-28,3.18+0.04*z*z,z)
+		_part(at,Vector3(0.04,0.04,0.7),WOOD,Vector3(-atan(0.08*z),0,0))
+		_part(at-Vector3.UP*0.33,Vector3(0.09,0.69,0.68),[RED,GOLD,Color("#198787")][i%3],Vector3(0,0,0.16),pennant)
+
+
 func _village() -> void:
+	_village_entry()
 	_house(CENTER+Vector3(13,0,-10),-0.62,THATCH)
 	_house(CENTER+Vector3(3,0,-12),-0.16,CLAY,true)
 	_house(CENTER+Vector3(-8,0,-10),0.54,SLATE)
@@ -230,6 +256,15 @@ func _village() -> void:
 	_house(CENTER+Vector3(14,0,9),3.94,CLAY)
 	_watchtower(CENTER+Vector3(-16,0,-6))
 	_market(CENTER+Vector3(-9,0,1))
+	var merchant := CENTER+Vector3(-7,0,2.6)
+	var guide := CENTER+Vector3(13,0,-3)
+	const Villager := preload("res://scripts/world/villager.gd")
+	Villager.place(detailed,merchant,PI*0.48,true)
+	Villager.place(detailed,guide,PI*0.28,false)
+	spots["리아의 노점"] = merchant
+	spots["로웬과 대화"] = guide
+	for npc in [merchant,guide]:
+		_solid(npc+Vector3.UP*0.9,Vector3(0.6,1.8,0.6))
 	var sign := Vector3(-10,0,1)
 	spots["표지판 읽기"] = sign
 	_part(sign + Vector3.UP, Vector3(0.19,2,0.19), WOOD)
@@ -331,7 +366,9 @@ func _wilds() -> void:
 				continue
 			var root := Vector3(p.x,field.terrain.get_height(p.x,p.y),p.y)
 			_part(root + Vector3.UP*0.18, Vector3(0.025,0.37,0.025), pine)
-			_part(root + Vector3.UP*0.37, Vector3(0.17,0.085,0.17), color, Vector3(0,i,0.25))
+			_part(root + Vector3.UP*0.37, Vector3(0.24,0.05,0.09), color, Vector3(0,i,0.25))
+			_part(root + Vector3.UP*0.37, Vector3(0.09,0.05,0.24), color, Vector3(0,i,0.25))
+			_part(root + Vector3.UP*0.4, Vector3(0.075,0.05,0.075), GOLD)
 
 
 func _interface() -> void:
@@ -391,6 +428,10 @@ func _notify(text: String, seconds := 3.0) -> void:
 
 func _use() -> void:
 	match nearest:
+		"리아의 노점":
+			get_tree().call_group("trade_hud","open_shop")
+		"로웬과 대화":
+			_notify("로웬  ·  동쪽은 호수, 북쪽은 야영지야. 서쪽 길은 마을 남문을 돌아가.",5)
 		"표지판 읽기":
 			_notify("서쪽 36m · 바람꽃 마을   /   북쪽 · 동굴   /   남동쪽 · 호수")
 		"우물물 마시기":
@@ -462,8 +503,11 @@ func _process(delta: float) -> void:
 	if not found.is_empty():
 		_notify("장소 발견 · " + found)
 	nearest = ""
+	var closest := 3.6
 	for key in spots:
-		if pos.distance_to(spots[key]) < 3.6:
+		var distance := pos.distance_to(spots[key])
+		if distance < closest:
+			closest = distance
 			nearest = key
 	prompt.visible = not nearest.is_empty()
 	prompt.text = nearest if DisplayServer.is_touchscreen_available() else "E   " + nearest

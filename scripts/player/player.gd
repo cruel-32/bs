@@ -1,7 +1,7 @@
 extends CharacterBody3D
-## 플레이어: 3인칭 카메라 + 걷기/달리기/점프
+## 플레이어: 3인칭 카메라 + 걷기/달리기
 ## 조작: 방향키·WASD 걷기, 같은 방향을 빠르게 두 번 누르면 달리기,
-##       공격 = 마우스 왼쪽·J (연타하면 태권도 킥 4연속 콤보), 방어 = Space (누르는 동안 가드, 빠르게 두 번 = 가드 자세에서 바로 점프, 점프 키는 따로 없음),
+## 공격은 좌클릭 또는 J, 방어는 Space 또는 키보드 모드의 K.
 ##       마우스 오른쪽은 비워 둠(시야 조절용 예정), 1~3 아이템 칸(예정), T 대화 손동작 켜고 끄기, O 복장 바꾸기, 마우스 회전 (클릭하면 마우스 잠금, Esc 로 풀기)
 ##       마우스 휠·트랙패드 핀치·터치 두 손가락 = 카메라 줌 (가까울수록 얼굴 높이를 봄)
 ## 겉모습: res://characters/ 에 VRoid 모델(.vrm/.glb)이 있으면 그것을, 없으면 사용자 제공 캐릭터(assets/characters/hero/,
@@ -23,7 +23,6 @@ const DEFAULT_CHARACTER := "res://assets/characters/office_girl.glb"   # 12-16 �
 @export var run_speed := 3.6    ## 12-17 사용자: 20% 빠르게 (전엔 Run_03 폭 75% 모션의 자연 속도 3.0). 걸음 위상은 실제 속도/보폭으로 진행해 발이 안 미끄러지고 발 구르기만 빨라짐
 @export var accel := 14.0
 @export var air_accel := 4.0
-@export var jump_velocity := 5.2
 @export var turn_speed := 12.0
 @export var mouse_sensitivity := 0.0025
 @export var cam_distance := 4.2
@@ -33,12 +32,9 @@ const DEFAULT_CHARACTER := "res://assets/characters/office_girl.glb"   # 12-16 �
 @export var cam_close_height := 1.45   ## 가장 가까이 당겼을 때 보는 높이 (얼굴)
 
 const COYOTE := 0.1
-const JUMP_BUFFER := 0.12
 const DOUBLE_TAP := 0.3          ## 같은 방향을 이 시간 안에 두 번 누르면 달리기
-const JUMP_SQUAT := 0.08         ## 점프 전 웅크리는 시간
 const GUARD_SPEED := 0.45        ## 가드 중 이동 속도 (걷기 대비)
 ## 달리다 가드: 그 자리에 서지 않고 달리던 방향으로 미끄러지며 이만큼(m/s²)씩 느려짐 (12-16 사용자).
-## 가드 중 점프(Shift)는 가드에 들어올 때 속도를 그대로 이어받아 '달리다 점프'처럼 멀리 뜀
 const GUARD_SLIDE_DECEL := 3.5
 const MOVE_ACTIONS := [&"move_forward", &"move_back", &"move_left", &"move_right"]
 ## 홀드 링크 커맨드는 키 그대로: W 위, S 아래, A 왼쪽, D 오른쪽
@@ -58,12 +54,9 @@ var sim_move := Vector2.ZERO
 ## 터치: 공격 버튼을 누른 채 끈 방향 (홀드 링크 커맨드용, touch_controls 가 넣음)
 var cmd_drag := Vector2.ZERO
 var sim_run := false
-var sim_jump := false
 var _run_latched := false
 var _last_tap := {}
-var _jump_delay := -1.0
 var combat: Node                     ## 전투 (scripts/combat/hero_combat.gd)
-var _guard_jump_req := false
 var _shake := 0.0                    ## 카메라 흔들림 세기
 var _shake_zoom := 0.0               ## 강한 타격 순간 살짝 줌인
 var _slowmo_t := 0.0
@@ -81,9 +74,6 @@ var _anim_frozen := false
 var _bubble_t := -1.0
 var _zoom_target := 0.0              ## 줌 목표 거리 (0 이면 cam_distance 로 시작)
 var _coyote := 0.0
-var _jump_buf := 0.0
-var _was_guard := false
-var _guard_entry_v := Vector2.ZERO   ## 가드에 들어온 순간의 수평 속도 (가드 점프가 이어받음)
 
 ## PC 조작 모드 (12-16 사용자). false = 키보드+마우스 (좌클릭/J 공격, Space 가드, 마우스로 시야),
 ## true = 키보드 (쿼터뷰 고정 시야, J 공격, K 가드, 마우스 안 씀). Tab 으로 바꾸고 user://settings.cfg 에 기억
@@ -271,8 +261,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			release_attack()
 	elif event.is_action(&"guard") and not event.is_echo():
 		press_guard(event.is_pressed())
-	elif event.is_action_pressed(&"jump") and not event.is_echo():
-		press_jump()
 	elif event.is_action_pressed(&"ui_cancel"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -301,8 +289,6 @@ func _keyboard_mode_input(event: InputEvent) -> void:
 			release_attack()
 	elif event.physical_keycode == KEY_K:
 		press_guard(event.pressed)
-	elif event.pressed and event.is_action(&"jump"):
-		press_jump()
 
 
 ## 카메라 줌: 거리에 ratio 를 곱함 (1 보다 작으면 가까이)
@@ -324,38 +310,13 @@ func _physics_process(delta: float) -> void:
 		_coyote = COYOTE
 	else:
 		_coyote -= delta
-		velocity.y -= gravity * delta * combat.gravity_scale()   # 점프 공격 판정 동안 잠깐 떠 있음
+		velocity.y -= gravity * delta * combat.gravity_scale()
 
 	# 착지: 떨어지던 속도에 비례해 무릎을 굽힘
 	if on_floor and not _was_on_floor and _last_vy < -2.0 and model.has_method("land"):
 		model.land(-_last_vy / 9.0)
 	_was_on_floor = on_floor
 	_last_vy = velocity.y
-
-	# 점프: 누르면 잠깐 웅크렸다가 뛰어오름
-	_jump_buf = JUMP_BUFFER if sim_jump else _jump_buf - delta
-	sim_jump = false
-	# 가드 점프: 가드로 이미 숙인 자세라 웅크리는 준비 없이 바로 뛰어오름
-	if _guard_jump_req:
-		_guard_jump_req = false
-		if _coyote > 0.0 and _jump_delay < 0.0 and not combat.busy():
-			velocity.y = jump_velocity
-			velocity.x = _guard_entry_v.x   # 걷다 가드 점프 = 짧게, 달리다 가드 점프 = 멀리
-			velocity.z = _guard_entry_v.y
-			_coyote = 0.0
-			_jump_buf = 0.0
-			if model.has_method("guard_jump"):
-				model.guard_jump()
-	if _jump_buf > 0.0 and _coyote > 0.0 and _jump_delay < 0.0 and not combat.busy():
-		_jump_delay = JUMP_SQUAT
-		_jump_buf = 0.0
-		if model.has_method("jump_start"):
-			model.jump_start()
-	if _jump_delay >= 0.0:
-		_jump_delay -= delta
-		if _jump_delay < 0.0:
-			velocity.y = jump_velocity
-			_coyote = 0.0
 
 	# 이동 입력 (카메라가 보는 방향 기준). 같은 방향 두 번 → 달리기
 	var input := Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back")
@@ -370,9 +331,6 @@ func _physics_process(delta: float) -> void:
 	# 전투: 히트스톱이면 멈춤, 동작·경직·CC 중엔 전투가 정한 속도로, 좌클릭을 누르고 있으면 발 고정
 	combat.tick(delta)
 	var guard: bool = combat.guarding()
-	if guard and not _was_guard:
-		_guard_entry_v = Vector2(velocity.x, velocity.z)
-	_was_guard = guard
 	if "guarding" in model:
 		model.guarding = guard
 	if combat.frozen():
@@ -381,7 +339,7 @@ func _physics_process(delta: float) -> void:
 	_anim_frozen = false
 	var hv: Vector2
 	if combat.guard_slide():
-		# 관성: 땅에선 달리던 방향으로 미끄러지며 서서히 멈춤, 공중(가드 점프)에선 그대로
+		# 관성: 땅에선 달리던 방향으로 미끄러지며 서서히 멈춤
 		hv = Vector2(velocity.x, velocity.z)
 		if on_floor:
 			hv = hv.move_toward(Vector2.ZERO, GUARD_SLIDE_DECEL * delta)
@@ -447,11 +405,8 @@ func _notification(what: int) -> void:
 		return
 	sim_move = Vector2.ZERO
 	sim_run = false
-	sim_jump = false
 	cmd_drag = Vector2.ZERO
 	_run_latched = false
-	_guard_jump_req = false
-	_jump_buf = 0.0
 	if is_instance_valid(combat):
 		if combat.attack_held:
 			release_attack()
@@ -466,22 +421,11 @@ func release_attack() -> void:
 	combat.release_attack()
 
 
-## 방어(Space·터치 버튼) 누름·뗌. 빠르게 두 번 = 숙인 가드에서 바로 점프
-## 점프 (PC Shift, 모바일 점프 버튼). 가드 중이면 가드를 풀고 숙인 자세에서 바로 뜀(가드 들어올 때 속도 이어받음)
-func press_jump() -> void:
-	if combat.guarding() and is_on_floor():
-		if combat.jump_from_guard():
-			_guard_jump_req = true
-		return
-	sim_jump = true
-
-
 func press_guard(pressed: bool) -> void:
 	if not pressed:
 		combat.release_guard()
 		return
-	if combat.press_guard() and is_on_floor():
-		_guard_jump_req = true
+	combat.press_guard()
 
 
 ## 지금 넣고 있는 방향 (x 오른쪽, y 아래=뒤). 공격 버튼 끌기 > 키보드 > 이동 스틱 순

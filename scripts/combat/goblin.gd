@@ -1,4 +1,6 @@
 extends CharacterBody3D
+
+signal defeated
 ## 전투 시험용 적: 고블린 (docs/design/05_전투.md 타격감·상태). 쫓아와서 예고 동작(빨갛게 깜빡임) 뒤 몽둥이로 친다.
 ## 공격 박자(ATK): 긴 준비 동작(팔을 천천히 치켜듦 + 머리 위 '!' + 바닥 공격 범위가 차오름) → 내려치기 직전 번쩍 → 빠른 내려치기 → 긴 후딜(반격 기회).
 ## 4번째 공격마다 강공격(빨간 테두리, 가드 불가, 넉백). 맞으면 히트스톱·발광·밀림·피격 동작, CC(넉백·에어본·스턴·끌어당김).
@@ -792,6 +794,7 @@ func _apply_cc(cc: Dictionary, dir: Vector3) -> void:
 
 func _die(dir: Vector3) -> void:
 	_state = "dead"
+	defeated.emit()
 	_dead_t = 0.0
 	_hpbar.visible = false
 	velocity = Vector3(dir.x * 3.0, 3.0, dir.z * 3.0)

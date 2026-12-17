@@ -1,5 +1,6 @@
 extends StaticBody3D
 ## 원경 높이만 상주하고 정밀 지형과 충돌은 64m 단위로 교체한다.
+var roads := preload("res://scripts/world/roads.gd").new()
 const TILE := 64
 const STEP := 2
 const FAR_STEP := 8
@@ -76,10 +77,10 @@ func _height(x: float, z: float) -> float:
 	var p := Vector2(x, z)
 	var d := p.abs().max_axis_index()
 	var edge := absf(p[d])
-	var h := _hills.get_noise_2d(x, z) * 24.0 + _detail.get_noise_2d(x, z) * 1.3
+	var h := _hills.get_noise_2d(x, z) * 3.0 + _detail.get_noise_2d(x, z) * 0.14
 	h *= smoothstep(flat_half, 85.0, edge)
 	h += smoothstep(1780, 2044, edge) * (74 + 52 * _hills.get_noise_2d(x*2, z*2))
-	h += 78 * (1.0 - smoothstep(0, 125, p.distance_to(Vector2(145,-295))))
+	h += 2.5 * (1.0 - smoothstep(0, 125, p.distance_to(Vector2(145,-295))))
 	if edge < 110:
 		for spot in flat_spots:
 			h *= smoothstep(spot.z, spot.z + 10, p.distance_to(Vector2(spot.x, spot.y)))
@@ -106,7 +107,7 @@ static func at_post(p: Vector2, radius: float) -> bool:
 
 
 func is_path(x: float, z: float) -> bool:
-	return at_post(Vector2(x,z),10) or Vector2(x,z).distance_to(CAMP) < 8 or (x > -66 and x < -4 and absf(z - 1.6*sin(x*0.15)) < 2.1) or Vector2(x,z).distance_to(VILLAGE) < 17 or (Vector2(x,z)-LAKE).length() < 30
+	return roads.contains(x,z) or at_post(Vector2(x,z),10) or Vector2(x,z).distance_to(CAMP) < 8 or Vector2(x,z).distance_to(VILLAGE) < 17 or (Vector2(x,z)-LAKE).length() < 30
 
 
 func _grid(x: int, z: int) -> float:

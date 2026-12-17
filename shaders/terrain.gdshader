@@ -5,6 +5,7 @@ uniform vec4 grass_a : source_color = vec4(0.33, 0.55, 0.18, 1.0);
 uniform vec4 grass_b : source_color = vec4(0.50, 0.64, 0.22, 1.0);
 uniform vec4 rock_color : source_color = vec4(0.50, 0.49, 0.50, 1.0);
 uniform vec4 snow_color : source_color = vec4(0.92, 0.95, 1.0, 1.0);
+uniform sampler2D roads : filter_linear, repeat_disable;
 uniform float snow_height = 30.0;
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
 
@@ -34,10 +35,15 @@ void fragment() {
     col = mix(col, snow_color.rgb, snow_w);
 
     vec2 p = wpos.xz;
-    float road = abs(p.y - 1.6*sin(p.x*0.15)) + (n2-0.5)*0.9;
-    float mask = (1.0-smoothstep(1.45,2.35,road))*smoothstep(-67.0,-63.0,p.x)*(1.0-smoothstep(-8.0,-4.0,p.x));
+    float d = (1.0-texture(roads, p/4096.0+0.5).r)*8.0;
+    float grain = texture(noise_tex, p*0.38).r;
+    float mask = 1.0-smoothstep(2.4,3.65,d+(n2-0.5)*1.4+(grain-0.5)*0.5);
+    float rut = 1.0-smoothstep(0.04,0.42,abs(d-1.65));
+    vec3 biome = mix(vec3(1.0),vec3(1.22,1.01,0.73),smoothstep(180.0,850.0,p.y));
+    biome = mix(biome,vec3(0.74,0.96,1.12),smoothstep(240.0,980.0,-p.y));
+    col *= biome * (0.93+0.12*grain);
     float square = 1.0 - smoothstep(8.0,11.0,length(p+vec2(46.,0.))+n2);
-    vec3 soil = mix(vec3(0.32,0.18,0.08),vec3(0.65,0.46,0.23),n2);
+    vec3 soil = mix(vec3(0.34,0.20,0.10),vec3(0.60,0.43,0.235),n2*0.65+grain*0.35)*(1.0-0.13*rut);
     // Staggered paving around the well, fading into the dirt road.
     vec2 cell = p * vec2(1.65, 2.5) + 0.13 * vec2(n1, n2);
     cell.x += 0.5 * mod(floor(cell.y), 2.0);

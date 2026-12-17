@@ -1,14 +1,14 @@
 extends SceneTree
 ## 개발용 전투 시험: 고블린 앞에서 평타 4타 · 홀드 링크 · 가드를 자동으로 넣고 스크린샷·로그를 남긴다.
 ## 사용: xvfb-run godot --path . -s tools/combat_shot.gd -- <저장 폴더>   (SHOTS=0 이면 로그만)
-## 각 줄: [프레임, 할 일]. 할 일 = attack/release/guard/unguard/jump/dir:x,y(공격 버튼 끌기 방향)/shot:이름/log
+## 각 줄: [프레임, 할 일]. 할 일 = attack/release/guard/unguard/dir:x,y(공격 버튼 끌기 방향)/shot:이름/log
 
 var out_dir := "user://combat_shots"
 var frame := 0
 var field: Node
 var _prev_hips := Vector3.ZERO
 var plan := [
-	[20, "guard"], [23, "unguard"], [30, "jump"], [36, "shot:gjump0"], [44, "log"],
+	[20, "guard"], [23, "unguard"], [36, "shot:guard0"], [44, "log"],
 	[50, "setup"], [70, "face"],
 	[100, "attack"], [102, "release"], [124, "attack"], [126, "release"], [150, "attack"], [152, "release"], [178, "attack"], [180, "release"],
 	[108, "shot:c1"], [134, "shot:c2"], [160, "shot:c3"], [195, "shot:c4"], [235, "log"],
@@ -16,7 +16,7 @@ var plan := [
 	[330, "attack"], [336, "dir:0,-1"], [340, "dir:0,0"], [344, "dir:0,-1"], [348, "dir:0,0"], [352, "release"], [356, "shot:skill1"],
 	[430, "attack"], [433, "dir:0,1"], [437, "dir:1,1"], [441, "dir:1,0"], [446, "dir:0,0"], [450, "release"], [462, "shot:skill5"], [500, "log"],
 	[560, "guard"], [566, "shot:guard"], [568, "unguard"], [587, "shot:guard_out"],
-	[600, "guard"], [604, "unguard"], [610, "jump"], [618, "shot:gjump"], [626, "log"],
+	[600, "guard"], [604, "unguard"], [618, "shot:guard"], [626, "log"],
 	[628, "attack"], [630, "release"], [636, "shot:air_kick"], [640, "log"], [680, "log"],
 	[690, "end"],
 ]
@@ -62,8 +62,6 @@ func _process(_delta: float) -> bool:
 			p.press_guard(true)
 		elif what == "unguard":
 			p.press_guard(false)
-		elif what == "jump":
-			p.press_jump()
 		elif what.begins_with("dir:"):
 			var xy := what.substr(4).split(",")
 			p.cmd_drag = Vector2(float(xy[0]), float(xy[1]))
