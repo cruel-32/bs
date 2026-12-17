@@ -1,5 +1,5 @@
 extends Node
-## 주인공 전투 (기획서 5장): 평타 4타 · 홀드 링크 · 가드 링크 · 캔슬 · 맞는 판정 · 타격감 · 상태(CC).
+## 주인공 전투 (docs/design/05_전투.md): 평타 4타 · 홀드 링크 · 가드 링크 · 캔슬 · 맞는 판정 · 타격감 · 상태(CC).
 ## player.gd 의 자식. 입력은 player 가 넘겨주고(press_attack 등), 몸 이동은 body_velocity() 로 돌려준다.
 ##
 ## 캔슬: 기술마다 recover(후딜레이 시작) 이후에 좌클릭·홀드 링크·가드를 넣으면 남은 후딜레이를 끊고 바로 다음 동작.
@@ -38,7 +38,7 @@ var cooldowns := {}           ## 기술 이름 → 남은 쿨타임
 var attack_held := false
 var guard_held := false
 var hitstop := 0.0            ## > 0 이면 주인공 동작·이동이 멈춤
-## 상태 (기획서 5.7): 무적 = 피해 0 이지만 CC 는 걸림 / 저지불가 = CC 안 걸리고 피해는 받음 / 완전무적 = 둘 다 안 받음
+## 상태 (docs/design/05_전투.md): 무적 = 피해 0 이지만 CC 는 걸림 / 저지불가 = CC 안 걸리고 피해는 받음 / 완전무적 = 둘 다 안 받음
 var invuln := 0.0             ## 무적 남은 시간
 var unstoppable_t := 0.0      ## 저지불가 남은 시간 (기술 자체 저지불가는 moves 의 unstoppable)
 var full_invuln := 0.0        ## 완전무적 남은 시간
