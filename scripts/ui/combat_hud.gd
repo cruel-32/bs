@@ -7,6 +7,9 @@ extends Control
 ## 아직 없는 시스템(SP·경험치·레벨·아이템)은 빈 막대·잠긴 버튼으로 둠
 
 const Moves := preload("res://scripts/combat/moves.gd")
+const SkillTreeUi := preload("res://scripts/ui/skill_tree_ui.gd")
+const InventoryUi := preload("res://scripts/ui/inventory_ui.gd")
+const ComicStyle := preload("res://scripts/ui/comic_ui_style.gd")
 const UI := "res://assets/ui/hud/"
 const HERO_NAME := "김진아"
 const HERO_TITLE := "검은 비단의 구원자"
@@ -55,7 +58,11 @@ var _map_cam: Camera3D
 var _map_t := 0.0
 var _btns := {}               ## 이름 → TextureButton
 var _goblin_btn: Button
+var _skill_btn: TextureButton
+var _bag_btn: TextureButton
 var _top: Control             ## 그림은 모두 여기에 (초상화·미니맵 그림 위에 테두리·점이 오게 맨 마지막 자식)
+var _skill_ui: Control
+var _inv_ui: Control
 
 
 var _cards := {}
@@ -186,12 +193,36 @@ func _ready() -> void:
 	ogre_btn.pressed.connect(func(): player.spawn_goblin("ogre"))
 	add_child(ogre_btn)
 	ogre_btn.position = Vector2(392, 240)
+	_skill_btn = ComicStyle.make_comic_button("btn_comic_yellow", "스킬 (U)", Vector2(92, 32), 14, ComicStyle.INK, 0)
+	_skill_btn.position = Vector2(22, 282)
+	_skill_btn.pressed.connect(toggle_skill_tree)
+	add_child(_skill_btn)
+	_bag_btn = ComicStyle.make_comic_button("btn_comic_blue", "가방 (I)", Vector2(92, 32), 14, ComicStyle.WHITE, 3)
+	_bag_btn.position = Vector2(120, 282)
+	_bag_btn.pressed.connect(toggle_inventory)
+	add_child(_bag_btn)
 	_top = Control.new()
 	_top.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_top.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_top.draw.connect(_draw_all)
 	add_child(_top)
+	_skill_ui = SkillTreeUi.new()
+	_skill_ui.player = player
+	_skill_ui.switch_to_inventory.connect(open_inventory)
+	_skill_ui.closed.connect(func():
+		if not is_menu_open():
+			_set_hud_visible(true)
+	)
+	add_child(_skill_ui)
+	_inv_ui = InventoryUi.new()
+	_inv_ui.player = player
+	_inv_ui.switch_to_skill_tree.connect(open_skill_tree)
+	_inv_ui.closed.connect(func():
+		if not is_menu_open():
+			_set_hud_visible(true)
+	)
+	add_child(_inv_ui)
 	# 원래 오른쪽 위 글자 업데이트 버튼은 둥근 버튼으로 대신하고, 받는 중 막대·상태 글만 미니맵 아래에 남김
 	var ub := player.get_parent().get_node_or_null("UpdateLayer/UpdateButton")
 	if ub:
@@ -336,6 +367,74 @@ func _make_buttons() -> void:
 	_btns.map.pressed.connect(_open_map)
 	_btns.menu.tooltip_text = "성능 표시 및 기록"
 	_btns.map.tooltip_text = "세계 지도 (M)"
+
+
+func is_menu_open() -> bool:
+	return (_skill_ui != null and _skill_ui.visible) or (_inv_ui != null and _inv_ui.visible)
+
+
+func _set_hud_visible(show_hud: bool) -> void:
+	for ch in get_children():
+		if ch == _skill_ui or ch == _inv_ui:
+			continue
+		if ch is CanvasItem:
+			ch.visible = show_hud
+
+
+func open_skill_tree() -> void:
+	if _inv_ui and _inv_ui.visible:
+		_inv_ui.visible = false
+	if player and player.combat and player.combat.attack_held:
+		player.release_attack()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_set_hud_visible(false)
+	_skill_ui.open_panel()
+
+
+func open_inventory() -> void:
+	if _skill_ui and _skill_ui.visible:
+		_skill_ui.visible = false
+	if player and player.combat and player.combat.attack_held:
+		player.release_attack()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_set_hud_visible(false)
+	_inv_ui.open_panel()
+
+
+func close_menus() -> void:
+	if _skill_ui and _skill_ui.visible:
+		_skill_ui.close_panel()
+	if _inv_ui and _inv_ui.visible:
+		_inv_ui.close_panel()
+	_set_hud_visible(true)
+
+
+func toggle_skill_tree() -> void:
+	if _skill_ui and _skill_ui.visible:
+		close_menus()
+	else:
+		open_skill_tree()
+
+
+func toggle_inventory() -> void:
+	if _inv_ui and _inv_ui.visible:
+		close_menus()
+	else:
+		open_inventory()
+
+
+func _input(event: InputEvent) -> void:
+	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	if event.physical_keycode == KEY_U:
+		toggle_skill_tree()
+		get_viewport().set_input_as_handled()
+	elif event.physical_keycode == KEY_I:
+		toggle_inventory()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed(&"ui_cancel") and is_menu_open():
+		close_menus()
+		get_viewport().set_input_as_handled()
 
 
 func _layout(s: Vector2) -> void:

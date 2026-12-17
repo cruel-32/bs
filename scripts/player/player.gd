@@ -57,6 +57,7 @@ var sim_run := false
 var _run_latched := false
 var _last_tap := {}
 var combat: Node                     ## 전투 (scripts/combat/hero_combat.gd)
+var hud: Control                     ## HUD 및 메뉴 UI (scripts/ui/combat_hud.gd)
 var _shake := 0.0                    ## 카메라 흔들림 세기
 var _shake_zoom := 0.0               ## 강한 타격 순간 살짝 줌인
 var _slowmo_t := 0.0
@@ -133,7 +134,7 @@ func _ready() -> void:
 	var hud_layer := CanvasLayer.new()
 	hud_layer.layer = 4
 	add_child(hud_layer)
-	var hud: Control = CombatHud.new()
+	hud = CombatHud.new()
 	hud.player = self
 	hud_layer.add_child(hud)
 
@@ -215,7 +216,13 @@ func set_keyboard_mode(on: bool, save := true) -> void:
 		cfg.save(SETTINGS_PATH)
 
 
+func is_ui_open() -> bool:
+	return hud != null and hud.has_method("is_menu_open") and hud.is_menu_open()
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if is_ui_open():
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_TAB \
 			and not DisplayServer.is_touchscreen_available():
 		set_keyboard_mode(not keyboard_mode)
@@ -327,7 +334,7 @@ func _physics_process(delta: float) -> void:
 	_last_vy = velocity.y
 
 	# 이동 입력 (카메라가 보는 방향 기준). 같은 방향 두 번 → 달리기
-	var input := Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back")
+	var input := Vector2.ZERO if is_ui_open() else Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back")
 	if sim_move != Vector2.ZERO:
 		input = sim_move
 	if input == Vector2.ZERO:
