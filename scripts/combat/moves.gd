@@ -36,10 +36,13 @@ const COMBO := ["kick_1", "kick_2", "kick_3", "kick_4"]
 const MOVES := {
 	# ---------------------------------------------------------------- 평타 4타
 	# travel_clip은 기존 전진량만 유지한다. 선딜+판정 합계는 그대로 두어 캔슬 시점을 보존한다.
-	"kick_1": {"name": "오른발 하이킥", "clip": "kick_2", "travel_clip": "kick_1", "foot": "right",
-		"clip_from": 0.16, "anim_hit": [0.35, 0.50], "grit": true,
-		"startup": 0.08, "active": 0.06, "recovery": 0.36, "chain": {"attack": [0.0, 0.36], "link": [0.0, 0.2]},
-		"dmg": 10, "hitstop": 0.06, "push": 0.2, "advance": 0.45},
+	# 1타 = 사용자가 만든 모션 motion_exports/TKD-01-Right-High-Kick (원본 0.85~1.83초만 씀, 12-17).
+	# 원본에서: 체중 옮기기 0.28초 → 발이 앞을 쓸고 지나가는 0.14초(발끝이 몸 앞, 머리 높이) → 접어 내리기 0.56초.
+	# 실제 시간(÷SPEED): 선딜 0.20초(원본보다 1.4배 빠르게) · 판정 0.12초 · 후딜 0.45초(1.24배). 이동량은 거의 없어 advance 로만 전진
+	"kick_1": {"name": "오른발 하이킥", "clip": "tkd_high_kick_r", "foot": "right",
+		"anim_hit": [0.30, 0.43], "grit": true,
+		"startup": 0.14, "active": 0.084, "recovery": 0.315, "chain": {"attack": [0.0, 0.315], "link": [0.0, 0.2]},
+		"dmg": 10, "hitstop": 0.07, "push": 0.25, "advance": 0.4},
 	"kick_2": {"name": "왼발 뒤돌려차기", "clip": "kick_3", "travel_clip": "kick_2", "foot": "left",
 		"clip_from": 0.20, "anim_hit": [0.47, 0.61], "grit": true,
 		"startup": 0.10, "active": 0.07, "recovery": 0.38, "chain": {"attack": [0.0, 0.38], "link": [0.0, 0.2]},
