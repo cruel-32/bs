@@ -282,6 +282,7 @@ func _scatter_trees() -> void:
 	_trunk_mesh.top_radius = 0.16
 	_trunk_mesh.bottom_radius = 0.30
 	_trunk_mesh.height = 3.4
+	_trunk_mesh.radial_segments = 8
 	_leaf_mesh = SphereMesh.new()
 	_leaf_mesh.radius = 1.0
 	_leaf_mesh.height = 2.0
@@ -308,7 +309,7 @@ func _scatter_trees() -> void:
 		_make_tree(_ground_point(x, z), rng.randf_range(0.8, 1.4), trunk_mat,
 				leaf_mats[rng.randi() % leaf_mats.size()])
 		placed += 1
-	_flush_scenery()
+	_flush_scenery(310.0)
 
 
 func _make_tree(pos: Vector3, s: float, trunk_mat: Material, leaf_mat: Material) -> void:
@@ -319,6 +320,9 @@ func _make_tree(pos: Vector3, s: float, trunk_mat: Material, leaf_mat: Material)
 	add_child(body)
 
 	var trunk_h := 3.4 * s
+	for side in [-1,1]:
+		var branch := Basis(Vector3.FORWARD,side*0.82) * Basis.from_scale(Vector3(0.52,0.46,0.52)*s)
+		_add_scenery(_trunk_mesh,trunk_mat,body.transform * Transform3D(branch,Vector3(side*0.5,2.57,0)*s))
 	var trunk_xf := Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * s), Vector3.UP * (trunk_h * 0.5 - 0.2))
 	_add_scenery(_trunk_mesh, trunk_mat, body.transform * trunk_xf)
 
@@ -374,7 +378,7 @@ func _scatter_rocks() -> void:
 		col.shape = mesh.create_convex_shape()
 		body.add_child(col)
 		placed += 1
-	_flush_scenery()
+	_flush_scenery(180.0)
 
 
 func _build_ruins() -> void:
@@ -452,7 +456,7 @@ func _add_scenery(mesh: Mesh, mat: Material, xf: Transform3D) -> void:
 	_scenery_groups[key].transforms.append(xf)
 
 
-func _flush_scenery(distance := 0.0) -> void:
+func _flush_scenery(distance := 0.0, parent: Node = self, proxy: Mesh = null) -> void:
 	for group: Dictionary in _scenery_groups.values():
 		var transforms: Array = group.transforms
 		var batch := MultiMesh.new()
@@ -466,7 +470,25 @@ func _flush_scenery(distance := 0.0) -> void:
 		visual.visibility_range_end = distance
 		visual.multimesh = batch
 		visual.material_override = group.material
-		add_child(visual)
+		parent.add_child(visual)
+		if proxy:
+			# 같은 중심과 여유 폭을 써서 한 셀의 두 단계가 함께 교체된다.
+			var bounds := visual.get_aabb().grow(2.0)
+			visual.custom_aabb = bounds
+			visual.visibility_range_end = 0
+			var far := MultiMeshInstance3D.new()
+			far.multimesh = MultiMesh.new()
+			far.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+			far.multimesh.instance_count = transforms.size()
+			for i in transforms.size():
+				far.multimesh.set_instance_transform(i, transforms[i])
+			far.multimesh.mesh = proxy
+			far.custom_aabb = bounds
+			far.visibility_range_begin = distance
+			far.visibility_range_begin_margin = 8
+			far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			parent.add_child(far)
+			visual.visibility_parent = visual.get_path_to(far)
 	_scenery_groups.clear()
 
 

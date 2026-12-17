@@ -7,6 +7,10 @@ const STONE := Color("#857e88")
 const GOLD := Color("#ffc05c")
 const RED := Color("#a33837")
 const CENTER := Vector3(-46, 0, 0)
+const Scenery := preload("res://scripts/world/scenery_lod.gd")
+var village_mesh := Scenery.new()
+var detailed := Node3D.new()
+var distant := MeshInstance3D.new()
 var field: Node
 var cube := BoxMesh.new()
 var cone := CylinderMesh.new()
@@ -31,7 +35,14 @@ func _ready() -> void:
 	cone.top_radius = 0
 	cone.bottom_radius = 0.5
 	cone.height = 1
+	add_child(detailed)
 	_village()
+	field._flush_scenery(0.0,detailed)
+	distant.mesh = village_mesh.finish()
+	distant.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	distant.hide()
+	add_child(distant)
+	village_mesh = null
 	_camp()
 	field._flush_scenery()
 	_wilds()
@@ -77,6 +88,12 @@ func _house(at: Vector3, yaw: float, roof: Color, tall := false) -> void:
 	var box := func(x, y, z, w, h, d, color, roll := 0.0):
 		_part(at + axes * Vector3(x,y,z), Vector3(w,h,d), color, Vector3(0,yaw,roll))
 	var eaves := 5.5 if tall else 3.1
+	village_mesh.block(at+Vector3.UP*eaves*0.5,Vector3(6,eaves,5.4),LIME,yaw)
+	for side in [-1,1]:
+		var offset := axes*Vector3(side*1.8,eaves+1.61,0)
+		village_mesh.block(at+offset,Vector3(5.76,0.56,6.5),roof,yaw,-side*0.876)
+	# 박공면은 용마루 아래의 빈 공간을 닫는다.
+	village_mesh.block(at+Vector3.UP*eaves,Vector3(4.24,4.24,5.4),LIME,yaw,PI/4)
 	var wall := LIME if roof != THATCH else Color("#ae895e")
 	_solid(at + Vector3.UP*eaves/2, Vector3(6,eaves,5), 2, yaw)
 	box.call(0,1.5,0,6,3,5,wall)
@@ -133,6 +150,10 @@ func _house(at: Vector3, yaw: float, roof: Color, tall := false) -> void:
 
 
 func _watchtower(at: Vector3) -> void:
+	village_mesh.block(at+Vector3.UP*6,Vector3(5.2,12,5.2),STONE)
+	village_mesh.block(at+Vector3.UP*12.35,Vector3(6.2,1.5,6.2),ASH)
+	village_mesh.block(at+Vector3.UP*15,Vector3(0.22,6,0.22),OAK)
+	village_mesh.block(at+Vector3(0,17,1.6),Vector3(0.2,1.5,3.2),RED)
 	_solid(at+Vector3.UP*6,Vector3(5,12,5))
 	_part(at+Vector3.UP*6,Vector3(5,12,5),ASH)
 	for side in [-1,1]:
@@ -242,20 +263,25 @@ func _camp() -> void:
 		_part(tent + Vector3(0,0.8,1.7), Vector3(1.3,1.6,1.3), WOOD)
 		_solid(tent + Vector3.UP, Vector3(3,2,3))
 	_part(base + Vector3.UP*0.6, Vector3(1.3,1.3,1.3), GOLD, Vector3.ZERO, cone)
+	var outcrop := preload("res://scripts/world/procedural.gd").make_rock_mesh(621)
 	for i in 9:
 		var a := TAU*i/9
 		_part(base + Vector3(sin(a),0.2,cos(a)), Vector3(0.58,0.4,0.5), STONE, Vector3(0,a,0))
 		var pos := base + Vector3((i-4)*4,0,-14-sin(a)*2)
 		pos.y = field.terrain.get_height(pos.x,pos.z)
 		var size := Vector3(4.3,14+5*cos(a),5)
-		_part(pos, size, STONE)
+		# 절벽의 층리와 깨진 윗면을 공유 메시로 구성한다.
+		_part(pos, size, ASH)
 		_solid(pos, size)
+		_part(pos+Vector3.UP*size.y*0.44,Vector3(2.26,1.7,2.8),STONE,Vector3(0,a,0),outcrop)
+		_part(pos+Vector3(0,1,2.25),Vector3(1.9,2.9,1.4),ASH,Vector3(0,a,0),outcrop)
 
 
 func _wilds() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1734
 	var pine := Color("#216658")
+	var tree := Scenery.new().pine()
 	for i in 90:
 		var grove := Vector2(rng.randf_range(-390,390),rng.randf_range(-390,390))
 		for j in 16:
@@ -264,8 +290,8 @@ func _wilds() -> void:
 				continue
 			var root := Vector3(p.x,field.terrain.get_height(p.x,p.y),p.y)
 			var h := rng.randf_range(4,10)
-			_part(root + Vector3.UP*h*0.37, Vector3(h*0.6,h*0.82,h*0.6), pine, Vector3.ZERO, cone)
-			_part(root + Vector3.UP*h*0.7, Vector3(h*0.43,h*0.68,h*0.43), pine, Vector3.ZERO, cone)
+			field._add_scenery(tree, tree.surface_get_material(0), Transform3D(Basis.from_scale(Vector3.ONE*h),root))
+	field._flush_scenery(138.0,self,Scenery.silhouette())
 	var lake := Terrain.LAKE
 	var water := CylinderMesh.new()
 	water.height = 1
@@ -348,7 +374,19 @@ func _use() -> void:
 			_notify("마법등을 켰다." if lamp.visible else "마법등을 껐다.")
 
 
+func update_village_lod(camera: Vector3) -> void:
+	var distance := camera.distance_to(CENTER)
+	if distance > 110 or distance < 95:
+		var far := distance > 110
+		if far != distant.visible:
+			distant.visible = far
+			detailed.visible = not far
+
+
 func _process(delta: float) -> void:
+	var camera := get_viewport().get_camera_3d()
+	if camera:
+		update_village_lod(camera.global_position)
 	var pos: Vector3 = field.player.global_position
 	nearest = ""
 	for key in spots:
@@ -365,9 +403,9 @@ func _process(delta: float) -> void:
 	frames += 1
 	sample_time += delta
 	if sample_time >= 0.5:
-		stats.text = "%d FPS · %.1f ms · 최대 %.1f ms · 메모리 %.0f MiB\n드로우콜 %d · 정밀 지형 %d · 풀 %d · X %.0f  Z %.0f" % [
+		stats.text = "%d FPS · %.1f ms · 최대 %.1f ms · 메모리 %.0f MiB\n드로우콜 %d · 프리미티브 %d · 정밀 지형 %d · 풀 %d · X %.0f  Z %.0f" % [
 			Engine.get_frames_per_second(),sample_time*1000/frames,worst,Performance.get_monitor(Performance.MEMORY_STATIC)/1048576,
-			Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),field.terrain.near_tiles.size(),field.grass.active.size(),pos.x,pos.z]
+			Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),field.terrain.near_tiles.size(),field.grass.active.size(),pos.x,pos.z]
 		frames = 0
 		worst = 0
 		sample_time = 0

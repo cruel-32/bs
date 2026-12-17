@@ -9,6 +9,12 @@ func check():
 	var village = field.get_node("Meadow")
 	var player = field.player
 	var failures := []
+	if village.distant.mesh.get_surface_count() != 1:
+		failures.append("village batch")
+	for pair in [[94,false],[102,false],[111,true],[102,true],[94,false]]:
+		village.update_village_lod(village.CENTER + Vector3.RIGHT * pair[0])
+		if village.distant.visible != pair[1] or village.detailed.visible == pair[1]:
+			failures.append(pair)
 	for key in village.spots:
 		player.global_position = village.spots[key] + Vector3(0,0.2,2)
 		for i in 25:
