@@ -6,7 +6,7 @@ extends "res://scripts/combat/goblin.gd"
 ##   leap   도약 두손찍기 — 웅크려 두 손으로 치켜들고 → 살짝 뛰어 주인공 쪽으로 날아와 착지하며 찍음. 가드 불가, 착지 범위
 ##   charge 웅크렸다 돌진 — 웅크려 땅을 긁다가 일직선으로 들이받음 (방향 고정 → 옆으로 피함). 가드 불가. 벽에 박으면 휘청
 ##   throw  바위 던지기   — 멀리 있으면 몸을 숙여 바위를 주워 높은 포물선으로 던짐 (그림자 보고 피함). 가드 됨
-##   stomp  발 구르기     — 가까이(특히 옆·뒤) 붙어 있으면 발을 들었다 쾅. 주변 충격파, 정면 가드 또는 거리 확보
+##   stomp  발 구르기     — 가까이(특히 옆·뒤) 붙어 있으면 발을 들었다 쾅. 주변 충격파, 땅에 서 있으면 맞음 → 점프로 피함
 ## + 포효(roar): 처음 주인공을 봤을 때, HP 절반 이하가 될 때(분노: 준비 동작 짧아짐·쉬는 시간 짧아짐).
 ## 보스는 공격권(EnemyDirector)과 따로 공격하고, 보스가 공격하는 동안 일반 몹 근접 공격권이 1개 줄어듦(director.boss_busy).
 ## 슈퍼아머: 맞아도 끊기지 않음(번쩍만). CC 무시. 퍼펙트 가드(반려)에만 휘청(스턴).
@@ -39,7 +39,7 @@ const PATTERNS := {
 	"throw":  {"anim": "throw", "windup": 2.1, "raise": 1.0, "strike": 0.25, "recover": 1.4, "a0": 0.3, "a1": 2.3, "a2": 2.62, "a3": 4.8,
 		"hit_at": 0.1, "dmg": 28.0, "heavy": false, "cc": {"type": "knockback", "dist": 2.2, "dur": 0.4}},
 	"stomp":  {"anim": "stomp", "windup": 0.9, "raise": 0.75, "strike": 0.13, "recover": 0.85, "a0": 0.0, "a1": 0.5, "a2": 0.74, "a3": 1.7,
-		"hit_at": 0.13, "range": 3.2, "dmg": 18.0, "heavy": false, "cc": {"type": "airborne", "height": 0.9, "dur": 0.6}},
+		"hit_at": 0.13, "range": 3.2, "dmg": 18.0, "heavy": true, "cc": {"type": "airborne", "height": 0.9, "dur": 0.6}},
 }
 const ROCK_PICK := 0.95        ## throw 동작에서 손이 땅에 닿는 시간 (이때부터 바위를 쥠)
 ## 통나무 몽둥이 (오른손). handle = 쥔 곳에서 끝까지 길이
@@ -523,7 +523,7 @@ func _melee_hit(to_t: Vector3) -> void:
 	_hit_player(to_t.normalized())
 
 
-## 바닥 충격(도약 착지·발 구르기): center 에서 radius 안. on_floor_only = 공중에 떠 있으면 안 맞음
+## 바닥 충격(도약 착지·발 구르기): center 에서 radius 안. on_floor_only = 점프해서 떠 있으면 안 맞음
 func _impact(center: Vector3, radius: float, shake: float, on_floor_only := false) -> void:
 	HitFx.ring(get_parent(), Vector3(center.x, global_position.y, center.z), radius, Color(1, 0.92, 0.75, 0.75), 0.45)
 	HitFx.spark(get_parent(), center + Vector3.UP * 0.2, true, Color(0.8, 0.72, 0.58))
