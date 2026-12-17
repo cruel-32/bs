@@ -10,7 +10,7 @@ const RADIUS := 1.7
 const SIZE := 0.34
 
 var target: Node3D
-var display_name := "오우거 족장의 바위"
+var display_name := "오우거의 바위"
 var info := {}
 var vel := Vector3.ZERO
 var flying := false

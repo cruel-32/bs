@@ -64,6 +64,9 @@ var _counter_t := 0.0         ## 퍼펙트 가드 직후 반격 가능 시간
 var _stagger := 0.0           ## 피격 경직
 var _cc := {}                 ## {type, t} 주인공에게 걸린 CC
 var _cc_vel := Vector3.ZERO
+var tenacity := 0.0            ## 강인함 (0~TENACITY_MAX): 넉백 거리·에어본 높이를 이만큼 줄임. 나중에 능력치·장비가 올림
+const TENACITY_MAX := 0.4
+var _hurt_anim := false        ## 피격·CC 모션이 재생 중 (CC·경직이 풀리면 바로 지우고 보통 자세로)
 var _now := 0.0
 var _trails: Array = []       ## 발 궤적 2개 (왼발, 오른발)
 var _land_rec := 0.0         ## 점프 공격 뒤 착지 경직
@@ -516,6 +519,10 @@ func tick(delta: float) -> void:
 		if _cc.t <= 0.0 and (player.is_on_floor() or _cc.type != "airborne"):
 			_cc = {}
 	_stagger = maxf(0.0, _stagger - delta)
+	# 사용자 규칙(12-17): CC·경직이 풀리는 순간 피격 모션도 끝 → 움직일 수 있을 때 쓰러지는 자세로 미끄러지지 않음
+	if _hurt_anim and _cc.is_empty() and _stagger <= 0.0:
+		_hurt_anim = false
+		_stop_hurt_anim()
 	if _act.is_empty():
 		return
 	var def: Dictionary = _act.def
@@ -839,8 +846,8 @@ func take_hit(info: Dictionary) -> Dictionary:
 		var cc: Dictionary = info.get("cc", {})
 		if not cc.is_empty():
 			_apply_cc(cc, dir)
-		elif model.has_method("play_move"):
-			model.play_move("hurt")
+		else:
+			_play_hurt("hurt", _stagger)
 	return {"dmg": d2}
 
 
@@ -851,23 +858,54 @@ static func _enemy_name(e: Node) -> String:
 const CC_NAME := {"stun": "스턴", "knockback": "넉백", "airborne": "에어본", "pull": "끌려감"}
 
 
+## 사용자 규칙(12-17): 넉백 = 밀려나는 게 끝날 때까지, 에어본 = 착지할 때까지 행동불능.
+## 강인함(tenacity, 0~TENACITY_MAX)이 높으면 밀려나는 거리·뜨는 높이가 줄어듦 → 행동불능도 그만큼 짧아짐
 func _apply_cc(cc: Dictionary, dir: Vector3) -> void:
 	var dur := float(cc.get("dur", 0.5))
-	log_line.emit("[상태] %s에 걸렸다! %.1f초" % [CC_NAME.get(cc.type, cc.type), dur], Color(1.0, 0.55, 0.45))
+	var k := 1.0 - clampf(tenacity, 0.0, TENACITY_MAX)
 	_cc = {"type": cc.type, "t": dur}
 	match cc.type:
 		"knockback":
-			_cc_vel = dir * float(cc.get("dist", 2.0)) / maxf(dur, 0.1)
-			if model.has_method("play_move"):
-				model.play_move("hurt_big")
+			var dist := float(cc.get("dist", 2.0)) * k
+			var speed := float(cc.get("dist", 2.0)) / maxf(dur, 0.1)     # 같은 빠르기로 짧게 밀림
+			dur = dist / maxf(speed, 0.1)
+			_cc.t = dur
+			_stagger = 0.0          # 행동불능은 밀림이 끝날 때까지만
+			_cc_vel = dir * speed
+			log_line.emit("[상태] 넉백! %.1fm" % dist, Color(1.0, 0.55, 0.45))
+			_play_hurt("hurt_big", dur)
 		"airborne":
-			player.velocity.y = sqrt(2.0 * 9.8 * float(cc.get("height", 1.2)))
+			var h := float(cc.get("height", 1.2)) * k
+			player.velocity.y = sqrt(2.0 * 9.8 * h)
+			_cc.t = 0.15            # 땅에서 떨어질 틈. 그 뒤 착지하는 순간 풀림 (tick)
+			_stagger = 0.0
+			log_line.emit("[상태] 에어본! %.1fm" % h, Color(1.0, 0.55, 0.45))
 			_cc_vel = dir * 1.0
-			if model.has_method("play_move"):
-				model.play_move("hurt_big")
+			# 착지할 때까지 공중 피격 자세 유지: 앞 45% 까지 0.35초에 재생한 뒤 거의 멈춤 (착지하면 _stop_hurt_anim)
+			_play_hurt("hurt_big", -1.0)
 		"stun":
+			log_line.emit("[상태] 스턴! %.1f초" % dur, Color(1.0, 0.55, 0.45))
 			_cc_vel = Vector3.ZERO
 			HitFx.tag(player.get_parent(), player.global_position + Vector3.UP * 2.0, "스턴", Color(1, 0.9, 0.3), dur)
+
+
+## 피격 모션을 행동불능 시간(dur 초)에 맞춰 재생. dur < 0 = 에어본(착지할 때까지 공중 자세 유지)
+func _play_hurt(clip: String, dur: float) -> void:
+	if not model.has_method("play_move"):
+		return
+	if dur < 0.0:
+		model.play_move(clip, 1.0, [[0.0, 0.0], [0.35, 0.45], [30.0, 0.5]])
+	else:
+		# 모션 앞 60%(크게 휘청이는 부분)를 행동불능 시간에 맞춰 재생, 풀리면 _stop_hurt_anim 이 지움
+		model.play_move(clip, 1.0, [[0.0, 0.0], [maxf(dur, 0.15), 0.6], [maxf(dur, 0.15) + 0.6, 1.0]])
+	_hurt_anim = true
+
+
+func _stop_hurt_anim() -> void:
+	if _act.is_empty() and model.has_method("stop_moves"):
+		var off: Vector3 = model.stop_moves()
+		if off.length() > 0.01:
+			player.move_and_collide(off)
 
 
 func _apply_damage(d: float) -> void:

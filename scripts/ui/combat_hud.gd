@@ -202,7 +202,7 @@ func _ready() -> void:
 		ub.offset_top = 240.0
 		ub.offset_bottom = 280.0
 	add_log("[안내] G 키 또는 소환 버튼으로 고블린을 부를 수 있다", Color(0.8, 0.85, 0.95))
-	add_log("[안내] B 키 또는 보스 버튼으로 오우거 족장을 부를 수 있다", Color(0.8, 0.85, 0.95))
+	add_log("[안내] B 키 또는 보스 버튼으로 오우거을 부를 수 있다", Color(0.8, 0.85, 0.95))
 
 
 func _notification(what: int) -> void:

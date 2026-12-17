@@ -1,25 +1,26 @@
 extends "res://scripts/combat/goblin.gd"
-## 보스: 오우거 족장 (docs/design/06_적.md 6.3). 키 2.4m(주인공 1.62m 의 1.5배), 통나무 몽둥이.
+## 보스: 오우거 (docs/design/06_적.md 6.2.2). 키 2.8m(주인공 1.62m 의 1.7배, 12-17 사용자), 통나무 몽둥이.
 ## 패턴 6개를 거리에 따라 고름. 모두 바닥 경고 없이 '동작'으로 알아봄 (사용자 규칙):
 ##   smash  내려찍기      — 몽둥이를 머리 위로 천천히 들었다가 앞으로 내려침. 가드 됨
 ##   sweep  옆 휘두르기   — 몸을 비틀어 몽둥이를 들었다가 앞쪽을 넓게 휩씀. 가드 됨 (넉백 큼)
 ##   leap   도약 두손찍기 — 웅크려 두 손으로 치켜들고 → 살짝 뛰어 주인공 쪽으로 날아와 착지하며 찍음. 가드 불가, 착지 범위
 ##   charge 웅크렸다 돌진 — 웅크려 땅을 긁다가 일직선으로 들이받음 (방향 고정 → 옆으로 피함). 가드 불가. 벽에 박으면 휘청
 ##   throw  바위 던지기   — 멀리 있으면 몸을 숙여 바위를 주워 높은 포물선으로 던짐 (그림자 보고 피함). 가드 됨
-##   stomp  발 구르기     — 가까이(특히 옆·뒤) 붙어 있으면 발을 들었다 쾅. 주변 충격파, 땅에 서 있으면 맞음 → 점프로 피함
+##   stomp  발 구르기     — 가까이(특히 옆·뒤) 붙어 있으면 발을 들었다 쾅. 주변 충격파 → 대시로 빨리 멀어져 피함 (12-17 사용자: 점프 대신 대시)
 ## + 포효(roar): 처음 주인공을 봤을 때, HP 절반 이하가 될 때(분노: 준비 동작 짧아짐·쉬는 시간 짧아짐).
 ## 보스는 공격권(EnemyDirector)과 따로 공격하고, 보스가 공격하는 동안 일반 몹 근접 공격권이 1개 줄어듦(director.boss_busy).
 ## 슈퍼아머: 맞아도 끊기지 않음(번쩍만). CC 무시. 퍼펙트 가드(반려)에만 휘청(스턴).
 ## 겉모습: assets/enemies/ogre/ogre.glb — Meshy 그림(/mnt/project-files/bs/enemy/ogre_concept_A.png) → A포즈 무기 없이 → image-to-3d →
-##         remesh 19000 → rig 2.4m → idle0 smash128 sweep238 slam239 charge512 throw280 stomp257 roar386 walk119 hit178 die189 + run.
+##         remesh 19000 → rig 2.4m(게임에서 SCALE 배로 키움) → idle0 smash128 sweep238 slam239 charge512 throw280 stomp257 roar386 walk119 hit178 die189 + run.
 ##         tools/blender/build_goblin.py 로 합침. 몽둥이는 코드(_make_club). 원본 /mnt/project-files/bs/enemy/ogre_src/
 
 const ROCK_SCRIPT := preload("res://scripts/combat/ogre_rock.gd")
 const OGRE_MODEL := "res://assets/enemies/ogre/ogre.glb"
 const OGRE_HP := 1400.0
-const WALK_SPEED := 1.9
+const SCALE := 2.8 / 2.4        ## 모델은 2.4m 로 리깅됨 → 2.8m 로 키움 (판정·몽둥이도 같이)
+const WALK_SPEED := 2.2
 const TURN := 2.6              ## 몸 돌리는 빠르기 (느려서 옆·뒤로 돌면 따라오기 힘듦 → 발 구르기로 떼어냄)
-const MELEE_RANGE := 3.0       ## 내려찍기·휘두르기를 시작하는 거리
+const MELEE_RANGE := 3.4       ## 내려찍기·휘두르기를 시작하는 거리
 const LEAP_T := 0.75           ## 도약 체공 시간
 const LEAP_H := 1.4            ## 도약 높이 (m)
 const CHARGE_SPEED := 10.5
@@ -29,17 +30,17 @@ const CHARGE_MAX := 1.5        ## 돌진 최대 시간
 ## hit_at = strike 시작 몇 초 뒤 판정. dmg·cc·heavy(가드 불가)
 const PATTERNS := {
 	"smash":  {"anim": "smash", "windup": 1.3, "raise": 0.85, "strike": 0.22, "recover": 1.1, "a0": 0.3, "a1": 1.2, "a2": 1.62, "a3": 1.79,
-		"hit_at": 0.14, "range": 3.4, "cone": 0.3, "dmg": 30.0, "heavy": false, "cc": {"type": "knockback", "dist": 1.6, "dur": 0.4}},
+		"hit_at": 0.14, "range": 3.9, "cone": 0.3, "dmg": 30.0, "heavy": false, "cc": {"type": "knockback", "dist": 1.6, "dur": 0.4}},
 	"sweep":  {"anim": "sweep", "windup": 1.15, "raise": 0.9, "strike": 0.26, "recover": 1.0, "a0": 0.15, "a1": 0.7, "a2": 1.1, "a3": 2.4,
-		"hit_at": 0.12, "range": 3.6, "cone": -0.15, "dmg": 26.0, "heavy": false, "cc": {"type": "knockback", "dist": 3.0, "dur": 0.45}},
+		"hit_at": 0.12, "range": 4.1, "cone": -0.15, "dmg": 26.0, "heavy": false, "cc": {"type": "knockback", "dist": 3.0, "dur": 0.45}},
 	"leap":   {"anim": "slam", "windup": 1.3, "raise": 0.8, "strike": LEAP_T, "recover": 1.4, "a0": 3.05, "a1": 3.95, "a2": 4.5, "a3": 5.3,
-		"hit_at": LEAP_T, "range": 2.6, "dmg": 38.0, "heavy": true, "cc": {"type": "airborne", "height": 1.1, "dur": 0.7}},
+		"hit_at": LEAP_T, "range": 3.0, "dmg": 38.0, "heavy": true, "cc": {"type": "airborne", "height": 1.1, "dur": 0.7}},
 	"charge": {"anim": "slam", "windup": 1.4, "raise": 1.0, "strike": CHARGE_MAX, "recover": 1.0, "a0": 0.0, "a1": 1.0, "a2": 0.0, "a3": 0.0,
-		"range": 1.4, "dmg": 34.0, "heavy": true, "cc": {"type": "knockback", "dist": 4.5, "dur": 0.55}},
+		"range": 1.6, "dmg": 34.0, "heavy": true, "cc": {"type": "knockback", "dist": 4.5, "dur": 0.55}},
 	"throw":  {"anim": "throw", "windup": 2.1, "raise": 1.0, "strike": 0.25, "recover": 1.4, "a0": 0.3, "a1": 2.3, "a2": 2.62, "a3": 4.8,
 		"hit_at": 0.1, "dmg": 28.0, "heavy": false, "cc": {"type": "knockback", "dist": 2.2, "dur": 0.4}},
 	"stomp":  {"anim": "stomp", "windup": 0.9, "raise": 0.75, "strike": 0.13, "recover": 0.85, "a0": 0.0, "a1": 0.5, "a2": 0.74, "a3": 1.7,
-		"hit_at": 0.13, "range": 3.2, "dmg": 18.0, "heavy": true, "cc": {"type": "airborne", "height": 0.9, "dur": 0.6}},
+		"hit_at": 0.13, "range": 2.7, "dmg": 18.0, "heavy": true, "cc": {"type": "airborne", "height": 0.9, "dur": 0.6}},
 }
 const ROCK_PICK := 0.95        ## throw 동작에서 손이 땅에 닿는 시간 (이때부터 바위를 쥠)
 ## 통나무 몽둥이 (오른손). handle = 쥔 곳에서 끝까지 길이
@@ -68,7 +69,7 @@ var _rush_end := 0.0
 
 func _init() -> void:
 	model_path = OGRE_MODEL
-	display_name = "오우거 족장"
+	display_name = "오우거"
 	level = 12
 	hp = OGRE_HP
 	heavy_every = 0
@@ -80,16 +81,17 @@ func _ready() -> void:
 	collision_layer = 4
 	collision_mask = 1 | 2 | 4
 	var shape := CapsuleShape3D.new()
-	shape.radius = 0.62
-	shape.height = 2.3
+	shape.radius = 0.72
+	shape.height = 2.7
 	var col := CollisionShape3D.new()
 	col.shape = shape
-	col.position.y = 1.15
+	col.position.y = 1.35
 	add_child(col)
 	floor_snap_length = 0.4
-	hurt_radius = 0.85
+	hurt_radius = 0.95
 	_make_visual()
-	hurt_height = 2.3
+	_visual.scale = Vector3.ONE * SCALE
+	hurt_height = 2.7
 	_make_hpbar()
 	_dir = EnemyDirector.of(self)
 	_rest = 1.0
@@ -199,7 +201,7 @@ func _update_mallet() -> void:
 	_mallet.visible = true
 	var st := _skel.global_transform
 	var rt := st * _skel.get_bone_global_pose(_rh)
-	var grip := rt.origin + rt.basis.y.normalized() * 0.12
+	var grip := rt.origin + rt.basis.y.normalized() * 0.12 * SCALE
 	var up := _hang_dir()
 	if _lh >= 0:
 		var lp := (st * _skel.get_bone_global_pose(_lh)).origin
@@ -212,17 +214,17 @@ func _update_mallet() -> void:
 	if x.length() < 0.1:
 		x = rt.basis.z.normalized()
 	var z := x.cross(up).normalized()
-	var hand_xf := Transform3D(Basis(x, up, z), grip)
+	var hand_xf := Transform3D(Basis(x, up, z).scaled(Vector3.ONE * SCALE), grip)
 	_mallet.global_transform = hand_xf.interpolate_with(_plant_xf, _planted) if _planted > 0.0 else hand_xf
 	if _rock and is_instance_valid(_rock) and _rock.get_meta("held", false):
-		_rock.global_position = rt.origin + rt.basis.y.normalized() * 0.22
+		_rock.global_position = rt.origin + rt.basis.y.normalized() * 0.22 * SCALE
 
 
 ## 몽둥이 끝 위치 (판정·먼지)
 func _club_tip() -> Vector3:
 	if _mallet == null:
 		return global_position + _fwd() * 2.5
-	return _mallet.global_transform * Vector3(0.0, float(CLUB.length) - float(CLUB.grip), 0.0)
+	return _mallet.global_transform * Vector3(0.0, float(CLUB.length) - float(CLUB.grip), 0.0)   # 변환에 SCALE 이 들어 있음
 
 
 # ---------------------------------------------------------------- 매 틱
@@ -297,7 +299,7 @@ func _think(to_t: Vector3, delta: float) -> Vector3:
 	var dist := to_t.length()
 	_face(to_t, delta, TURN)
 	if _rest > 0.0:
-		if dist > 2.4:
+		if dist > 2.8:
 			_play("walk")
 			return to_t.normalized() * WALK_SPEED * 0.7
 		_play("idle")
@@ -321,9 +323,9 @@ func _pick(to_t: Vector3) -> String:
 	var dist := to_t.length()
 	var facing := _fwd().dot(to_t.normalized()) if dist > 0.05 else 1.0
 	var w := {}
-	if dist < 2.8:
+	if dist < 3.2:
 		w = {"smash": 3.0, "sweep": 3.0, "stomp": 4.0 if facing < 0.5 else 1.5}
-	elif dist < 5.0:
+	elif dist < 5.6:
 		w = {"smash": 2.0, "sweep": 2.0, "leap": 2.0, "charge": 1.0}
 	elif dist < 10.0:
 		w = {"leap": 3.0, "charge": 3.0, "throw": 1.5}
@@ -349,7 +351,7 @@ func _begin_roar() -> void:
 	_play("roar", true, 0.25)
 	_windup = _anim.get_animation("roar").length if _anim and _anim.has_animation("roar") else 2.0
 	_anim_speed = 1.0
-	HitFx.tag(get_parent(), global_position + Vector3.UP * 2.9, "오우거 족장" if _phase == 1 else "분노!", Color(1, 0.45, 0.3), 1.6)
+	HitFx.tag(get_parent(), global_position + Vector3.UP * 3.3, "오우거" if _phase == 1 else "분노!", Color(1, 0.45, 0.3), 1.6)
 
 
 func _pd() -> Dictionary:
@@ -377,8 +379,8 @@ func _begin(p: String, to_t: Vector3) -> void:
 		_rock = null
 		# 몽둥이를 왼쪽 땅에 세워 꽂고 오른손으로 바위를 주움
 		var side := Vector3.UP.cross(_fwd()).normalized()
-		var base := global_position + side * 0.95 + _fwd() * 0.35 + Vector3.UP * (float(CLUB.grip) - 0.25)
-		_plant_xf = Transform3D(Basis(Vector3.UP, _visual.rotation.y + 0.4) * Basis(Vector3.RIGHT, 0.12), base)
+		var base := global_position + (side * 0.95 + _fwd() * 0.35 + Vector3.UP * (float(CLUB.grip) - 0.25)) * SCALE
+		_plant_xf = Transform3D((Basis(Vector3.UP, _visual.rotation.y + 0.4) * Basis(Vector3.RIGHT, 0.12)).scaled(Vector3.ONE * SCALE), base)
 
 
 func _windup_tick(to_t: Vector3, delta: float) -> void:
@@ -408,7 +410,7 @@ func _start_strike(to_t: Vector3) -> void:
 	match _pat:
 		"leap":
 			_leap_from = global_position
-			var d := minf(to_t.length() - 1.3, 8.0)
+			var d := minf(to_t.length() - 1.5, 8.5)
 			_leap_to = global_position + to_t.normalized() * maxf(d, 0.0)
 			velocity = Vector3.ZERO
 			_set_clip(pd.a1, pd.a2, LEAP_T)
@@ -436,7 +438,7 @@ func _attack_tick(to_t: Vector3, delta: float) -> Dictionary:
 			out.grav = false
 			if _t >= LEAP_T:
 				velocity = Vector3.ZERO
-				_impact(global_position + _fwd() * 1.2, float(pd.range), 0.4)
+				_impact(global_position + _fwd() * 1.4, float(pd.range), 0.4)
 				_to_recover()
 		"charge":
 			_rush_t += delta
@@ -464,7 +466,7 @@ func _attack_tick(to_t: Vector3, delta: float) -> Dictionary:
 			if not _attack_hit and _t >= float(pd.hit_at):
 				_attack_hit = true
 				if _pat == "stomp":
-					_impact(global_position + _fwd() * 0.4, float(pd.range), 0.25, true)
+					_impact(global_position + _fwd() * 0.4, float(pd.range), 0.25)
 				else:
 					_melee_hit(to_t)
 			if _t >= float(pd.strike):
@@ -523,8 +525,8 @@ func _melee_hit(to_t: Vector3) -> void:
 	_hit_player(to_t.normalized())
 
 
-## 바닥 충격(도약 착지·발 구르기): center 에서 radius 안. on_floor_only = 점프해서 떠 있으면 안 맞음
-func _impact(center: Vector3, radius: float, shake: float, on_floor_only := false) -> void:
+## 바닥 충격(도약 착지·발 구르기): center 에서 radius 안이면 맞음 (대시로 범위 밖으로 빠져 피함)
+func _impact(center: Vector3, radius: float, shake: float) -> void:
 	HitFx.ring(get_parent(), Vector3(center.x, global_position.y, center.z), radius, Color(1, 0.92, 0.75, 0.75), 0.45)
 	HitFx.spark(get_parent(), center + Vector3.UP * 0.2, true, Color(0.8, 0.72, 0.58))
 	_shake(shake, true, 20.0)
@@ -533,9 +535,6 @@ func _impact(center: Vector3, radius: float, shake: float, on_floor_only := fals
 	var d := target.global_position - center
 	d.y = 0.0
 	if d.length() > radius + 0.3:
-		return
-	if on_floor_only and target is CharacterBody3D and not (target as CharacterBody3D).is_on_floor():
-		HitFx.tag(get_parent(), target.global_position + Vector3.UP * 2.0, "회피", Color(0.6, 0.9, 1.0), 0.6)
 		return
 	_hit_player(d.normalized() if d.length() > 0.05 else _fwd())
 
@@ -628,7 +627,7 @@ func _stun_for(dur: float, label: String) -> void:
 	_stun = dur
 	_play("hit", true, 0.12)
 	_anim_speed = 0.8
-	HitFx.tag(get_parent(), global_position + Vector3.UP * 2.8, label, Color(1, 0.9, 0.3), dur)
+	HitFx.tag(get_parent(), global_position + Vector3.UP * 3.2, label, Color(1, 0.9, 0.3), dur)
 
 
 func _die(dir: Vector3) -> void:
