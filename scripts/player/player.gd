@@ -237,6 +237,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_G:
 			spawn_goblin()
+		if event.physical_keycode == KEY_H:
+			spawn_goblin("slinger")
 		for act in MOVE_ACTIONS:
 			# 공격을 누른 채 = 홀드 링크 커맨드 입력 중 (hero_combat 가 매 틱 방향을 읽음). 달리기 판정엔 안 씀
 			if event.is_action(act) and not combat.attack_held:
@@ -281,6 +283,8 @@ func _keyboard_mode_input(event: InputEvent) -> void:
 	if event.pressed:
 		if event.physical_keycode == KEY_G:
 			spawn_goblin()
+		if event.physical_keycode == KEY_H:
+			spawn_goblin("slinger")
 		for act in MOVE_ACTIONS:
 			if event.is_action(act) and not combat.attack_held:
 				var now := Time.get_ticks_msec() / 1000.0
@@ -465,12 +469,13 @@ func cam_dir(v: Vector2) -> Vector3:
 	return Basis(Vector3.UP, cam_yaw.rotation.y) * Vector3(v.x, 0.0, v.y).normalized()
 
 
-## 시험용 고블린 한 마리를 앞쪽 3m 에 소환 (G 키·화면 왼쪽 위 버튼)
-func spawn_goblin() -> void:
+## 시험용 고블린 한 마리를 앞쪽에 소환 (G 키·화면 왼쪽 위 버튼 = 근접 3m, H 키·그 아래 버튼 = 새총 7m)
+func spawn_goblin(kind := "melee") -> void:
 	var f := get_parent()
 	if f and f.has_method("spawn_goblin"):
 		var face := model.rotation.y
-		f.spawn_goblin(global_position + Vector3(-sin(face), 0.0, -cos(face)) * 3.0)
+		var dist := 3.0 if kind == "melee" else 7.0
+		f.spawn_goblin(global_position + Vector3(-sin(face), 0.0, -cos(face)) * dist, kind)
 
 
 ## 적의 공격을 받음 (goblin.gd 가 부름)

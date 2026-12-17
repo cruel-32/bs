@@ -64,6 +64,13 @@ func _ready() -> void:
 	_goblin_btn.pressed.connect(func(): player.spawn_goblin())
 	add_child(_goblin_btn)
 	_goblin_btn.position = Vector2(18, 254)
+	var sling_btn := Button.new()
+	sling_btn.text = "새총 고블린 (H)"
+	sling_btn.focus_mode = Control.FOCUS_NONE
+	sling_btn.add_theme_font_size_override("font_size", 13)
+	sling_btn.pressed.connect(func(): player.spawn_goblin("slinger"))
+	add_child(sling_btn)
+	sling_btn.position = Vector2(140, 254)
 	_top = Control.new()
 	_top.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_top.mouse_filter = Control.MOUSE_FILTER_IGNORE

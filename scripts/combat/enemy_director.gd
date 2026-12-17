@@ -5,14 +5,15 @@ extends Node
 ##              준비 동작 시작할 때 can_start(self)/started(self), 공격이 끝나거나 끊기면 release(self).
 
 const DIFFICULTY := {
-	"easy":   {"tokens": 2, "rest": 3.0, "gap": 0.8, "windup": 1.3, "damage": 0.7},
-	"normal": {"tokens": 3, "rest": 2.0, "gap": 0.5, "windup": 1.0, "damage": 1.0},
-	"hard":   {"tokens": 4, "rest": 1.2, "gap": 0.3, "windup": 0.8, "damage": 1.3},
+	"easy":   {"tokens": 2, "ranged_tokens": 1, "rest": 3.0, "gap": 0.8, "windup": 1.3, "damage": 0.7},
+	"normal": {"tokens": 3, "ranged_tokens": 1, "rest": 2.0, "gap": 0.5, "windup": 1.0, "damage": 1.0},
+	"hard":   {"tokens": 4, "ranged_tokens": 2, "rest": 1.2, "gap": 0.3, "windup": 0.8, "damage": 1.3},
 }
 const WANT_FRESH := 0.15     ## 이 초 안에 request 한 적만 '기다리는 중'으로 셈
 
 var level := "normal"
 var _holders := {}           ## 적 → 쥔 공격권 수
+var _pool := {}              ## 적 → "melee" / "ranged" (원거리 공격권은 따로 셈: ranged_tokens)
 var _rest_until := {}        ## 적 → 다시 받을 수 있는 시각
 var _wanting := {}           ## 적 → 마지막으로 원한 시각
 var _since := {}             ## 적 → 기다리기 시작한 시각 (오래 기다릴수록 먼저)
@@ -44,10 +45,11 @@ func _physics_process(delta: float) -> void:
 			_holders.erase(e)
 
 
-func used() -> int:
+func used(pool := "melee") -> int:
 	var n := 0
 	for e in _holders:
-		n += int(_holders[e])
+		if _pool.get(e, "melee") == pool:
+			n += int(_holders[e])
 	return n
 
 
@@ -56,7 +58,7 @@ func holds(e: Node) -> bool:
 
 
 ## 공격권을 달라고 함. 받으면 true (이미 쥐고 있어도 true)
-func request(e: Node3D, cost := 1) -> bool:
+func request(e: Node3D, cost := 1, pool := "melee") -> bool:
 	if _holders.has(e):
 		return true
 	if _now < float(_rest_until.get(e, -1.0)):
@@ -64,7 +66,8 @@ func request(e: Node3D, cost := 1) -> bool:
 	if not _wanting.has(e) or _now - float(_wanting[e]) > WANT_FRESH:
 		_since[e] = _now
 	_wanting[e] = _now
-	if used() + cost > int(setting("tokens")):
+	_pool[e] = pool
+	if used(pool) + cost > int(setting("tokens" if pool == "melee" else "ranged_tokens")):
 		return false
 	if not _on_screen(e):
 		return false
@@ -75,7 +78,7 @@ func request(e: Node3D, cost := 1) -> bool:
 		if not is_instance_valid(w) or _now - float(_wanting[w]) > WANT_FRESH or _holders.has(w):
 			_wanting.erase(w)
 			continue
-		if not _on_screen(w):
+		if not _on_screen(w) or _pool.get(w, "melee") != pool:
 			continue
 		var s := _score(w)
 		if s > best_s:

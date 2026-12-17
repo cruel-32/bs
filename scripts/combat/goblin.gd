@@ -52,6 +52,11 @@ var hurt_radius := 0.42
 var hp := MAX_HP
 var display_name := "고블린"
 var level := 1
+var model_path := MODEL           ## 원거리 고블린 등 하위 스크립트가 _init 에서 바꿈
+var kinds: Dictionary = KINDS
+var heavy_every := 4               ## 몇 번째 공격마다 강공격 (0 = 없음)
+var attack_range := ATTACK_RANGE
+var lunge := 1.5                   ## 휘두를 때 앞으로 내딛는 속도
 var windup_scale := 1.0           ## 난이도용: 준비 동작 길이 배수 (쉬움 1.3, 어려움 0.8 같은 식)
 var show_bar := false              ## 머리 위 3D HP 막대 (화면 HUD 가 이름판을 그리면 끔)
 var target: Node3D                 ## 주인공 (player)
@@ -119,8 +124,8 @@ func alive() -> bool:
 
 # ---------------------------------------------------------------- 겉모습
 func _make_visual() -> void:
-	if ResourceLoader.exists(MODEL):
-		var packed: PackedScene = load(MODEL)
+	if ResourceLoader.exists(model_path):
+		var packed: PackedScene = load(model_path)
 		_visual = Node3D.new()            # 몸 방향을 돌리는 마디 (모델 앞 = -Z 로 맞춤)
 		add_child(_visual)
 		var m: Node3D = packed.instantiate()
@@ -131,7 +136,7 @@ func _make_visual() -> void:
 		_apply_toon(m)
 		var aabb := _visual_aabb(_visual)
 		hurt_height = clampf(aabb.size.y, 0.8, 1.8)
-		_make_mallet(m)
+		_make_weapon(m)
 	else:
 		_visual = _placeholder()
 		add_child(_visual)
@@ -159,6 +164,10 @@ func _apply_toon(n: Node) -> void:
 			mi.set_surface_override_material(si, mat)
 	for c in n.get_children():
 		_apply_toon(c)
+
+
+func _make_weapon(m: Node) -> void:
+	_make_mallet(m)
 
 
 func _make_mallet(m: Node) -> void:
@@ -391,7 +400,7 @@ func _make_warning() -> void:
 	_zone.position.y = 0.04
 	_zone.visible = false
 	_visual.add_child(_zone)
-	var length := ATTACK_RANGE + 0.35
+	var length := attack_range + 0.35
 	var outline := MeshInstance3D.new()
 	var q := PlaneMesh.new()
 	q.size = Vector2(1.3, length)
@@ -489,28 +498,7 @@ func _physics_process(delta: float) -> void:
 		"idle", "chase":
 			if target and to_t.length() < SIGHT:
 				_state = "chase"
-				var cost := 2 if (_attack_n + 1) % 4 == 0 else 1     # 강공격은 공격권 2개
-				var has: bool = _dir.holds(self) or (_cool <= 0.0 and _dir.request(self, cost))
-				if has:
-					_approach_t += delta
-					if _approach_t > APPROACH_GIVE_UP:
-						_dir.release(self)
-						_approach_t = 0.0
-					elif to_t.length() > ATTACK_RANGE:
-						hv = to_t.normalized() * SPEED
-						_face(to_t, delta, 8.0)
-						_play("walk")
-					else:
-						_face(to_t, delta, 10.0)
-						_play("idle")
-						if _dir.can_start(self):
-							_dir.started(self)
-							_approach_t = 0.0
-							_begin_attack()
-				else:
-					hv = _wait_move(to_t, delta)
-					_face(to_t, delta, 8.0)
-					_play("walk" if hv.length() > 0.3 else "idle")
+				hv = _engage(to_t, delta)
 			else:
 				_state = "idle"
 				_play("idle")
@@ -518,7 +506,7 @@ func _physics_process(delta: float) -> void:
 			var left := _windup - _t
 			if left > float(ATK.lock):
 				_face(to_t, delta, 5.0)
-			var kd: Dictionary = KINDS[_clip]
+			var kd: Dictionary = kinds[_clip]
 			if _heavy:
 				if int(_t * 12.0) % 2 == 0:
 					HitFx.flash(_visual, Color(1, 0.1, 0.05), 0.05)
@@ -538,17 +526,17 @@ func _physics_process(delta: float) -> void:
 				_state = "attack"
 				_t = 0.0
 				_attack_hit = false
-				_set_clip(KINDS[_clip].raise_to, KINDS[_clip].strike_to, float(KINDS[_clip].strike))
+				_set_clip(kinds[_clip].raise_to, kinds[_clip].strike_to, float(kinds[_clip].strike))
 		"attack":
-			hv = _fwd() * (1.5 if _t < float(KINDS[_clip].strike) else 0.0)
+			hv = _fwd() * (lunge if _t < float(kinds[_clip].strike) else 0.0)
 			if not _attack_hit and _t >= float(ATK.hit_from) and _t <= float(ATK.hit_to):
 				_try_hit_target(to_t)
-			if _t >= float(KINDS[_clip].strike):
+			if _t >= float(kinds[_clip].strike):
 				_state = "recover"
 				_t = 0.0
-				_set_clip(KINDS[_clip].strike_to, KINDS[_clip].recover_to, float(KINDS[_clip].recover))
+				_set_clip(kinds[_clip].strike_to, kinds[_clip].recover_to, float(kinds[_clip].recover))
 		"recover":
-			if _t >= float(KINDS[_clip].recover):
+			if _t >= float(kinds[_clip].recover):
 				_dir.release(self)
 				_play("idle")
 				_state = "chase"
@@ -597,7 +585,7 @@ func _update_lean(delta: float) -> void:
 	var rate := 6.0
 	match _state:
 		"windup":
-			var kd: Dictionary = KINDS[_clip]
+			var kd: Dictionary = kinds[_clip]
 			var from := float(kd.get("pre_frac", 0.0))
 			want = 0.0 if not _pre_done else 0.22 * smoothstep(from, float(kd.raise), _t / _windup)
 			rate = 10.0
@@ -605,8 +593,37 @@ func _update_lean(delta: float) -> void:
 			want = -0.2
 			rate = 30.0
 		"recover":
-			want = -0.2 * (1.0 - clampf(_t / float(KINDS[_clip].recover), 0.0, 1.0))
+			want = -0.2 * (1.0 - clampf(_t / float(kinds[_clip].recover), 0.0, 1.0))
 	_visual.rotation.x = lerpf(_visual.rotation.x, want, 1.0 - exp(-rate * delta))
+
+
+## 주인공을 봤을 때 (공격권 받기 → 다가가서 공격 / 없으면 둘러싸고 기다림). 돌려줌: 이동 속도
+## 원거리 고블린(goblin_slinger.gd) 은 이 함수를 바꿔 씀
+func _engage(to_t: Vector3, delta: float) -> Vector3:
+	var hv := Vector3.ZERO
+	var cost := 2 if heavy_every > 0 and (_attack_n + 1) % heavy_every == 0 else 1     # 강공격은 공격권 2개
+	var has: bool = _dir.holds(self) or (_cool <= 0.0 and _dir.request(self, cost))
+	if has:
+		_approach_t += delta
+		if _approach_t > APPROACH_GIVE_UP:
+			_dir.release(self)
+			_approach_t = 0.0
+		elif to_t.length() > attack_range:
+			hv = to_t.normalized() * SPEED
+			_face(to_t, delta, 8.0)
+			_play("walk")
+		else:
+			_face(to_t, delta, 10.0)
+			_play("idle")
+			if _dir.can_start(self):
+				_dir.started(self)
+				_approach_t = 0.0
+				_begin_attack()
+	else:
+		hv = _wait_move(to_t, delta)
+		_face(to_t, delta, 8.0)
+		_play("walk" if hv.length() > 0.3 else "idle")
+	return hv
 
 
 ## 공격권이 없을 때: 주인공에게서 RING 만큼 떨어져 옆걸음으로 빙빙 돎
@@ -644,18 +661,23 @@ func _fwd() -> Vector3:
 func _face(d: Vector3, delta: float, rate: float) -> void:
 	if d.length() < 0.05:
 		return
-	var want := atan2(-d.x, -d.z)
+	var want := atan2(-d.x, -d.z) + _face_offset()
 	_visual.rotation.y = lerp_angle(_visual.rotation.y, want, 1.0 - exp(-rate * delta))
+
+
+## 몸을 대상에서 얼마나 돌려 서는지 (라디안). 새총꾼은 쏠 때 옆으로 서서 왼팔로 조준
+func _face_offset() -> float:
+	return 0.0
 
 
 func _begin_attack() -> void:
 	_attack_n += 1
-	_heavy = _attack_n % 4 == 0
+	_heavy = heavy_every > 0 and _attack_n % heavy_every == 0
 	_state = "windup"
 	_t = 0.0
 	_flashed = false
 	_clip = "heavy" if _heavy else "quick"
-	var kd: Dictionary = KINDS[_clip]
+	var kd: Dictionary = kinds[_clip]
 	_windup = float(kd.windup) * windup_scale * _dir.setting("windup")
 	_pre_done = not kd.has("pre_anim") or _anim == null or not _anim.has_animation(kd.pre_anim)
 	if _pre_done:
@@ -678,7 +700,7 @@ func _set_clip(a: float, b: float, dur: float) -> void:
 func _try_hit_target(to_t: Vector3) -> void:
 	if target == null or not target.has_method("receive_hit"):
 		return
-	if to_t.length() > ATTACK_RANGE + 0.5 or _fwd().dot(to_t.normalized()) < 0.35:
+	if to_t.length() > attack_range + 0.5 or _fwd().dot(to_t.normalized()) < 0.35:
 		return
 	_attack_hit = true
 	var info := {"dmg": (34.0 if _heavy else 16.0) * _dir.setting("damage"), "dir": to_t.normalized(), "push": 0.35 if _heavy else 0.22,
@@ -783,7 +805,7 @@ func _update_placeholder_pose() -> void:
 		"windup":
 			club.rotation.x = lerpf(-0.6, -2.4, clampf(_t / _windup, 0.0, 1.0))
 		"attack":
-			club.rotation.x = lerpf(-2.4, 0.9, clampf(_t / float(KINDS[_clip].strike), 0.0, 1.0))
+			club.rotation.x = lerpf(-2.4, 0.9, clampf(_t / float(kinds[_clip].strike), 0.0, 1.0))
 		_:
 			club.rotation.x = lerpf(club.rotation.x, -0.6, 0.15)
 	_visual.rotation.x = -0.25 if _state in ["hit", "cc"] else (0.0 if _state != "dead" else _visual.rotation.x)
