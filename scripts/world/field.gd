@@ -16,8 +16,8 @@ const SKY_SHADER := preload("res://shaders/sky.gdshader")
 const TERRAIN_SHADER := preload("res://shaders/terrain.gdshader")
 const GRASS_SHADER := preload("res://shaders/grass.gdshader")
 
-const GRASS_A := Color(0.23, 0.45, 0.25)
-const GRASS_B := Color(0.58, 0.69, 0.29)
+const GRASS_A := Color(0.19, 0.43, 0.23)
+const GRASS_B := Color(0.46, 0.63, 0.23)
 
 ## 그래픽 품질 3 높음 · 2 보통 · 1 낮음 (환경 변수 AA_QUALITY 로 바꿀 수 있음, 기본: PC 3 / 웹·모바일 2)
 var quality := 3
@@ -55,8 +55,13 @@ var sun: DirectionalLight3D
 var _outside := {}                     # 동굴 밖 조명 값 (되돌릴 때 씀)
 var _darkness := 0.0
 var player: CharacterBody3D
-var _trunk_mesh: CylinderMesh
-var _leaf_mesh: SphereMesh
+const Grove := preload("res://scripts/world/grove.gd")
+var vegetation := ShaderMaterial.new()
+var canopy: ShaderMaterial
+var trees: Array[Mesh] = []
+var shrubs: Array[Mesh] = []
+var contact := Image.create(512,512,false,Image.FORMAT_R8)
+var ground_mat: ShaderMaterial
 var _scenery_groups := {}
 var noise_tex: NoiseTexture2D
 var rng := RandomNumberGenerator.new()
@@ -82,6 +87,8 @@ func _ready() -> void:
 	budget.apply(get_viewport(),sun)
 	_scatter_trees()
 	_scatter_rocks()
+	ground_mat.set_shader_parameter("contact_map",ImageTexture.create_from_image(contact))
+	contact = null
 	_build_ruins()
 	add_child(cave)
 	cave.build()
@@ -156,7 +163,7 @@ func _build_environment() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.34
+	env.ambient_light_energy = 0.29
 	env.ambient_light_color = Color(0.0, 0.0, 0.0)   # 동굴 안에서 하늘 주변광을 줄이면 남는 색 (검정)
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 1.0
@@ -164,7 +171,7 @@ func _build_environment() -> void:
 	# 대기 원근: 멀리 있는 산이 푸르게 바래 보이게
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.70, 0.80, 0.93)
-	env.fog_density = 0.00145
+	env.fog_density = 0.00164
 	env.fog_aerial_perspective = 0.30
 	env.fog_sky_affect = 0.25
 	env.fog_height = 2.0
@@ -176,8 +183,8 @@ func _build_environment() -> void:
 	env.glow_hdr_threshold = 1.3
 
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.12
-	env.adjustment_contrast = 1.09
+	env.adjustment_saturation = 1.06
+	env.adjustment_contrast = 1.03
 
 	# Forward+ 전용 효과 (Compatibility 렌더러에선 지원 안 됨)
 	if RenderingServer.get_current_rendering_method() == "forward_plus":
@@ -197,7 +204,7 @@ func _build_environment() -> void:
 	sun.name = "Sun"
 	sun.rotation_degrees = Vector3(-38.0, -40.0, 0.0)
 	sun.light_color = Color(1.0, 0.95, 0.85)
-	sun.light_energy = 1.0
+	sun.light_energy = 0.78
 	sun.shadow_enabled = true
 	sun.shadow_blur = 1.5
 	sun.directional_shadow_max_distance = 90.0
@@ -255,6 +262,7 @@ func _apply_darkness(t: float) -> void:
 # ---------------------------------------------------------------- 지형 / 풀
 func _build_terrain() -> void:
 	var mat := ShaderMaterial.new()
+	ground_mat = mat
 	mat.shader = TERRAIN_SHADER
 	mat.set_shader_parameter("noise_tex", noise_tex)
 	mat.set_shader_parameter("grass_a", GRASS_A)
@@ -269,6 +277,7 @@ func _build_terrain() -> void:
 	terrain.flat_spots.append_array(cave.flat_spots())
 	add_child(terrain)
 	mat.set_shader_parameter("roads",terrain.roads.texture())
+	mat.set_shader_parameter("lake_center",TERRAIN_SCRIPT.LAKE)
 	terrain.generate(mat)
 
 
@@ -294,23 +303,31 @@ func _ground_point(x: float, z: float) -> Vector3:
 	return Vector3(x, terrain.get_height(x, z), z)
 
 
+func _stamp(pos: Vector3, size: float) -> void:
+	var center := Vector2(pos.x,pos.z)*2+Vector2(256,256)
+	var radius := size*2
+	var span := ceili(radius)
+	for x in range(-span,span+1):
+		for z in range(-span,span+1):
+			var p := Vector2i(center)+Vector2i(x,z)
+			var value := 1.0-smoothstep(0.0,radius,Vector2(p).distance_to(center))
+			if value>contact.get_pixelv(p).r:
+				contact.set_pixelv(p,Color(value,0,0))
+
+
 func _scatter_trees() -> void:
-	_trunk_mesh = CylinderMesh.new()
-	_trunk_mesh.top_radius = 0.16
-	_trunk_mesh.bottom_radius = 0.30
-	_trunk_mesh.height = 3.4
-	_trunk_mesh.radial_segments = 8
-	_leaf_mesh = SphereMesh.new()
-	_leaf_mesh.radius = 1.0
-	_leaf_mesh.height = 2.0
-	_leaf_mesh.radial_segments = 10
-	_leaf_mesh.rings = 5
-	var trunk_mat := Toon.make(Color(0.42, 0.30, 0.20), {"rim_strength": 0.15})
-	var leaf_mats: Array[ShaderMaterial] = [
-		Toon.make(Color(0.26, 0.47, 0.17), {"shade_softness": 0.15, "rim_strength": 0.45}),
-		Toon.make(Color(0.34, 0.54, 0.19), {"shade_softness": 0.15, "rim_strength": 0.45}),
-		Toon.make(Color(0.42, 0.58, 0.20), {"shade_softness": 0.15, "rim_strength": 0.45}),
-	]
+	vegetation.shader = preload("res://shaders/grove.gdshader")
+	vegetation.set_shader_parameter("grain",noise_tex)
+	vegetation.set_shader_parameter("shade_threshold",0.18)
+	vegetation.set_shader_parameter("rim_strength",0.21)
+	canopy = vegetation.duplicate()
+	if quality>=2:
+		var ink := Toon.outline(Color("#406841"),1.25).duplicate() as ShaderMaterial
+		ink.set_shader_parameter("canopy_wind",true)
+		canopy.next_pass = ink
+	for i in 5:
+		trees.append(Grove.new(128+i).broadleaf(i))
+		shrubs.append(Grove.new(641+i).shrub(i))
 	var placed := 0
 	var tries := 0
 	while placed < tree_count and tries < 3000:
@@ -323,13 +340,14 @@ func _scatter_trees() -> void:
 			continue
 		if terrain.get_slope(x, z) > 0.25 or terrain.get_height(x, z) > 14.0:
 			continue
-		_make_tree(_ground_point(x, z), rng.randf_range(0.8, 1.4), trunk_mat,
-				leaf_mats[rng.randi() % leaf_mats.size()])
+		var scale_factor := rng.randf_range(0.8,1.4)
+		var variant := (rng.randi()%3+placed)%5
+		_make_tree(_ground_point(x,z),scale_factor,variant)
 		placed += 1
 	_flush_scenery(310.0,self,null,112.0)
 
 
-func _make_tree(pos: Vector3, s: float, trunk_mat: Material, leaf_mat: Material) -> void:
+func _make_tree(pos: Vector3, s: float, variant: int) -> void:
 	var body := StaticBody3D.new()
 	body.collision_layer = PROPS_LAYER
 	body.position = pos
@@ -338,13 +356,24 @@ func _make_tree(pos: Vector3, s: float, trunk_mat: Material, leaf_mat: Material)
 
 	var trunk_h := 3.4 * s
 	var lod := _builder(_cell(pos))
-	lod.block(pos + Vector3.UP*1.5*s,Vector3(0.44,3.0,0.44)*s,trunk_mat.get_shader_parameter("albedo"))
-	lod.rounded(pos + Vector3.UP*3.88*s,Vector3(2.18,2.0,2.18)*s,leaf_mat.get_shader_parameter("albedo"))
-	for side in [-1,1]:
-		var branch := Basis(Vector3.FORWARD,side*0.82) * Basis.from_scale(Vector3(0.52,0.46,0.52)*s)
-		_add_scenery(_trunk_mesh,trunk_mat,body.transform * Transform3D(branch,Vector3(side*0.5,2.57,0)*s), pos)
-	var trunk_xf := Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * s), Vector3.UP * (trunk_h * 0.5 - 0.2))
-	_add_scenery(_trunk_mesh, trunk_mat, body.transform * trunk_xf, pos)
+	lod.block(pos + Vector3.UP*1.5*s,Vector3(0.44,3.0,0.44)*s,Color("#754531"))
+	lod.rounded(pos + Vector3.UP*3.88*s,Vector3(2.18,2.0,2.18)*s,Color(Grove.LEAF[variant]))
+	_add_scenery(trees[variant],canopy,body.transform.scaled_local(Vector3.ONE*s))
+	_stamp(pos,2.1*s)
+	# 기존 수관의 난수 소비 순서를 보존해 충돌체 위치를 유지한다.
+	for j in 5:
+		var a := j*TAU/5+rng.randf()*0.5
+		var offset := Vector2(cos(a),sin(a))*(1.35+rng.randf()*1.2)
+		var size := rng.randf_range(0.55,1.2)
+		if j>=quality:
+			continue
+		var p := _ground_point(pos.x+offset.x,pos.z+offset.y)
+		if terrain.is_path(p.x,p.z) or cave.blocks(p.x,p.z):
+			continue
+		var cell := _cell(pos)
+		var shrub_id := posmod(cell.x+cell.y*2,5)
+		_add_scenery(shrubs[shrub_id],vegetation,Transform3D(Basis(Vector3.UP,a).scaled(Vector3.ONE*size),p),pos)
+		_stamp(p,size)
 
 	var shape := CylinderShape3D.new()
 	shape.radius = 0.3 * s
@@ -354,24 +383,13 @@ func _make_tree(pos: Vector3, s: float, trunk_mat: Material, leaf_mat: Material)
 	col.position.y = trunk_h * 0.5
 	body.add_child(col)
 
-	# 잎: 구를 뭉쳐 부드러운 덩어리 실루엣
-	var blobs: Array = [[Vector3(0, 3.7, 0), 1.6], [Vector3(0, 4.8, 0.1), 1.1]]
-	for i in 5:
-		var a := i * TAU / 5.0 + rng.randf() * 0.5
-		blobs.append([Vector3(cos(a) * 1.1, 3.3 + rng.randf() * 0.7, sin(a) * 1.1), rng.randf_range(0.9, 1.25)])
-	for blob in blobs:
-		var r: float = blob[1] * s
-		var leaf_xf := Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * r), (blob[0] as Vector3) * s)
-		_add_scenery(_leaf_mesh, leaf_mat, body.transform * leaf_xf, pos)
-
-
 func _scatter_rocks() -> void:
 	var rock_mats: Array[ShaderMaterial] = [
-		Toon.make(Color(0.44, 0.43, 0.45), {"shade_softness": 0.04, "rim_strength": 0.25}),
-		Toon.make(Color(0.50, 0.48, 0.45), {"shade_softness": 0.04, "rim_strength": 0.25}),
+		Toon.make(Color(0.44, 0.43, 0.45), {"shade_softness": 0.04, "rim_strength": 0.16, "moss": true, "stone_noise": noise_tex}),
+		Toon.make(Color(0.50, 0.48, 0.45), {"shade_softness": 0.04, "rim_strength": 0.16, "moss": true, "stone_noise": noise_tex}),
 	]
 	var meshes: Array[ArrayMesh] = []
-	for i in 4:
+	for i in 6:
 		meshes.append(Procedural.make_rock_mesh(100 + i))
 
 	var placed := 0
@@ -384,7 +402,8 @@ func _scatter_rocks() -> void:
 		if _in_arena_zone(x, z, SCENERY_MARGIN):
 			continue
 		var s := rng.randf_range(0.5, 2.6)
-		var mesh: ArrayMesh = meshes[rng.randi() % meshes.size()]
+		var original := rng.randi()%4
+		var mesh: ArrayMesh = meshes[original]
 
 		var body := StaticBody3D.new()
 		body.collision_layer = PROPS_LAYER
@@ -395,6 +414,12 @@ func _scatter_rocks() -> void:
 
 		var mat := rock_mats[rng.randi() % rock_mats.size()]
 		_add_scenery(mesh, mat, body.transform)
+		_stamp(body.position,1.45*s)
+		if placed%2==0:
+			var edge := body.position+body.basis.x
+			edge.y = terrain.get_height(edge.x,edge.z)
+			if not terrain.is_path(edge.x,edge.z):
+				_add_scenery(meshes[4+(placed/2)%2],mat,Transform3D(body.basis*0.34,edge),body.position)
 		_builder(_cell(body.position)).rounded(body.position,Vector3(1.15,0.8,1)*s,mat.get_shader_parameter("albedo"))
 		var col := CollisionShape3D.new()
 		col.shape = mesh.create_convex_shape()
@@ -532,6 +557,8 @@ func _flush_scenery(distance := 0.0, parent: Node = self, proxy: Mesh = null, st
 		visual.visibility_range_end = distance
 		visual.multimesh = batch
 		visual.material_override = group.material
+		if group.material == vegetation and not proxy:
+			visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(visual)
 		if proxy:
 			# 같은 중심과 여유 폭을 써서 한 셀의 두 단계가 함께 교체된다.

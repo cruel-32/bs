@@ -86,7 +86,7 @@ func _chunk(center: Vector2, rng: RandomNumberGenerator) -> MultiMeshInstance3D:
 
         var rot := rng.randf() * TAU
         var s := rng.randf_range(0.7, 1.3)
-        var sy := s * rng.randf_range(0.8, 1.35)
+        var sy := s * rng.randf_range(0.68, 1.28) * (0.87 + 0.21 * sin(wx*0.62+wz*0.37))
         var c := cos(rot)
         var sn := sin(rot)
         var o := count * 12
@@ -137,7 +137,7 @@ func _make_clump_mesh() -> ArrayMesh:
     var offsets: Array[Vector3] = [Vector3(0, 0, 0), Vector3(0.08, 0, 0.05), Vector3(-0.06, 0, 0.07)]
     var blade_heights: Array[float] = [0.55, 0.45, 0.62]
     var rows: Array[float] = [0.0, 0.35, 0.7]
-    var width := 0.07
+    var width := 0.095
 
     for b in 3:
         var rot := Basis(Vector3.UP, b * TAU / 3.0 + 0.3)

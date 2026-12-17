@@ -6,7 +6,7 @@ const SIZE := 150
 var active := {}
 var pending: Array[Vector2i] = []
 var focus := Vector2i(999,999)
-var tree := Scenery.new().pine()
+var pines: Array[Mesh] = []
 var card := Scenery.silhouette()
 
 
@@ -35,6 +35,10 @@ func _center(key: Vector2i) -> Vector2:
 
 
 func _build(parent: Node, field: Node, key: Vector2i) -> void:
+	if pines.is_empty():
+		for i in 3:
+			pines.append(preload("res://scripts/world/grove.gd").new(873+i).pine(i))
+	var tree := pines[absi(key.x+2*key.y)%3]
 	var region := Node3D.new()
 	parent.add_child(region)
 	active[key] = region
@@ -57,5 +61,5 @@ func _build(parent: Node, field: Node, key: Vector2i) -> void:
 			if root.y > 45:
 				continue
 			var h := rng.randf_range(4,10)
-			field._add_scenery(tree,tree.surface_get_material(0),Transform3D(Basis.from_scale(Vector3.ONE*h),root))
+			field._add_scenery(tree,field.vegetation,Transform3D(Basis.from_scale(Vector3.ONE*h),root))
 	field._flush_scenery(138.0,region,card)

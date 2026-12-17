@@ -1,0 +1,39 @@
+extends SceneTree
+## 환경 비교용 고정 시점. 6번은 플레이어 카메라.
+func _initialize():
+	call_deferred("run")
+
+
+func run():
+	var field = load("res://scenes/main.tscn").instantiate()
+	root.add_child(field)
+	var cam := Camera3D.new()
+	field.add_child(cam)
+	var prefix := OS.get_environment("SHOT_PREFIX")
+	if prefix.is_empty():
+		prefix = "user://grove-"
+	var views := [
+		[0,2,12,10,3,-15],[-16,2.2,0,-46,2,0],[-39,2,3,-54,1,0],
+		[19,1.8,-12,27,2.6,-21],[81,2,82,130,1,82],[145,4,-295,0,0,0],[0,0,6,0,0,0]]
+	var order := [6,0,1,2,3,4,5]
+	var lake := "--lake" in OS.get_cmdline_user_args()
+	if lake:
+		views = [[81,2,82,130,1,82],[97,2.3,65,115,0.3,80],[112,16,54,116,0,82],[4,2,3,30,0,11]]
+		order = [0,1,2,3]
+	for i in order:
+		var v = views[i]
+		var y = field.terrain.get_height(v[0],v[2])
+		if i!=6 and (i>0 or lake):
+			field.player.global_position = Vector3(v[0],y+0.2,v[2])
+		cam.global_position = Vector3(v[0],y+v[1],v[2])
+		if i==6:
+			field.player.camera.current = true
+		else:
+			cam.current = true
+			cam.look_at(Vector3(v[3],v[4],v[5]))
+		for frame in 3:
+			await process_frame
+		await RenderingServer.frame_post_draw
+		print(i," calls/prim/mem/fps ",root.get_render_info(0,2)," ",root.get_render_info(0,1)," ",OS.get_static_memory_usage()," ",Engine.get_frames_per_second())
+		root.get_texture().get_image().save_png(prefix+str(i)+".png")
+	quit()

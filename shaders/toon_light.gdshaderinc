@@ -24,7 +24,7 @@ void light() {
         lit = min(lit, shadow);
 
         vec3 sun = LIGHT_COLOR / PI;
-        vec3 band = mix(shadow_tint.rgb * shadow_strength, vec3(1.0), lit);
+        vec3 band = mix(shadow_tint.rgb * shadow_strength, vec3(0.83 + 0.17*smoothstep(0.45,0.61,ndl)), lit);
         DIFFUSE_LIGHT += sun * band * mix(shadow_fill, 1.0, shadow);
 
         float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), rim_power);

@@ -344,31 +344,27 @@ func _camp() -> void:
 func _wilds() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1734
-	var pine := Color("#216658")
+	var blooms: Array[Mesh] = []
+	for i in 8:
+		blooms.append(preload("res://scripts/world/grove.gd").new(812+i).flowers(i))
 	forest.stream(self,field,Vector3.ZERO)
 	var lake := Terrain.LAKE
-	var water := CylinderMesh.new()
-	water.height = 1
-	_part(Vector3(lake.x,0,lake.y), Vector3(64,0.08,45), Color("#309db3"), Vector3.ZERO, water)
-	_part(Vector3(lake.x,0.48,lake.y), Vector3(68,0.35,3.4), WOOD)
+	var lakeside := preload("res://scripts/world/lakeside.gd").new()
+	lakeside.name = "Lakeside"
+	add_child(lakeside)
+	lakeside.build(field)
 	_solid(Vector3(lake.x,0.48,lake.y), Vector3(68,0.35,3.4), 1)
-	for side in [-1,1]:
-		for i in range(-30,31,5):
-			_part(Vector3(lake.x+i,1,lake.y+side*1.6), Vector3(0.23,2.6,0.23), WOOD)
-		_part(Vector3(lake.x,1.86,lake.y+side*1.6), Vector3(62,0.14,0.14), WOOD)
-	field._flush_scenery()
-	for i in 85:
-		var patch := Vector2(rng.randf_range(-61,61),rng.randf_range(-17,25))
-		var color := [Color("#fff9c7"),Color("#ffbb35"),Color("#b695ff")][i%3] as Color
-		for j in 12:
+	for i in 148:
+		var patch := Vector2(rng.randf_range(-64,64),rng.randf_range(-30,35))
+		for j in 3:
 			var p := patch + Vector2(rng.randf_range(-2,2),rng.randf_range(-2,2))
 			if field.terrain.is_path(p.x,p.y) or field.cave.blocks(p.x,p.y):
 				continue
 			var root := Vector3(p.x,field.terrain.get_height(p.x,p.y),p.y)
-			_part(root + Vector3.UP*0.18, Vector3(0.025,0.37,0.025), pine)
-			_part(root + Vector3.UP*0.37, Vector3(0.24,0.05,0.09), color, Vector3(0,i,0.25))
-			_part(root + Vector3.UP*0.37, Vector3(0.09,0.05,0.24), color, Vector3(0,i,0.25))
-			_part(root + Vector3.UP*0.4, Vector3(0.075,0.05,0.075), GOLD)
+			var basis := Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3.ONE*rng.randf_range(0.72,1.24))
+			var cell: Vector2i = field._cell(root)
+			var species := posmod(cell.x*2+cell.y*4+i%2,8)
+			field._add_scenery(blooms[species],field.vegetation,Transform3D(basis,root))
 
 
 func _interface() -> void:
