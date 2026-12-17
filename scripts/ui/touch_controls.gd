@@ -36,17 +36,18 @@ const PINCH_STILL := 30.0     # 첫 손가락이 이만큼 덜 움직였을 때�
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	process_mode = Node.PROCESS_MODE_ALWAYS
 
 
 func _attack_rect() -> Rect2:
-	var s := get_viewport_rect().size
+	var s := Toon.safe_rect(get_viewport()).end
 	var r := 70.0
 	return Rect2(s.x - 70.0 - r * 2.0, s.y - 60.0 - r * 2.0, r * 2.0, r * 2.0)
 
 
 func _stick_home() -> Vector2:
-	var s := get_viewport_rect().size
-	return Vector2(70.0 + STICK_R, s.y - 60.0 - STICK_R)
+	var s := Toon.safe_rect(get_viewport()).end
+	return Vector2(Toon.safe_rect(get_viewport()).position.x + 70.0 + STICK_R, s.y - 60.0 - STICK_R)
 
 
 ## 점프 버튼: 공격 버튼 바로 위
@@ -65,6 +66,9 @@ func _guard_rect() -> Rect2:
 
 
 func _input(event: InputEvent) -> void:
+	# 안내창을 열기 전에 누른 버튼도 손을 떼면 해제한다.
+	if get_tree().paused and not (event is InputEventScreenTouch and not event.pressed and _pos.has(event.index)):
+		return
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			_pos[event.index] = event.position
@@ -188,37 +192,42 @@ func _start_pinch(index: int, mate: int) -> void:
 	_pinch_dist = _pos[index].distance_to(_pos[mate])
 
 
-const UI := "res://assets/ui/hud/"
-var _tx := {}
+const Toon := preload("res://scripts/ui/toon.gd")
 
 
-func _t(n: String) -> Texture2D:
-	if not _tx.has(n):
-		_tx[n] = load(UI + n + ".png")
-	return _tx[n]
+func _action(rect: Rect2, title: String, fill: Color, down: bool, attack := false) -> void:
+	var center := rect.get_center() + (Vector2(3, 4) if down else Vector2.ZERO)
+	var radius := rect.size.x * 0.5
+	if attack:
+		var extent := Vector2.ONE * radius * (1.18 if down else 1.32)
+		draw_texture_rect(Toon.BURST, Rect2(center - extent, extent * 2), false)
+	else:
+		draw_circle(rect.get_center() + Vector2(4, 5), radius, Toon.INK)
+		draw_circle(center, radius, Toon.INK)
+		draw_circle(center, radius - 4, fill.darkened(0.2) if down else fill)
+		draw_arc(center, radius - 9, 0, TAU, 48, Toon.INK, 2, true)
+	var font := get_theme_default_font()
+	var fs := 30 if attack else 21
+	var at := center + Vector2(-radius, fs * 0.36)
+	draw_string_outline(font, at, title, HORIZONTAL_ALIGNMENT_CENTER, radius * 2, fs, 6, Toon.INK)
+	draw_string(font, at, title, HORIZONTAL_ALIGNMENT_CENTER, radius * 2, fs, Toon.PAPER)
 
 
-## 버튼·조이스틱 그림 (사용자 제공 부품 assets/ui/hud)
 func _draw() -> void:
-	var jr := _attack_rect()
-	var ag := jr.grow(jr.size.x * 0.12)       # 그림 테두리 장식만큼 크게
-	draw_texture_rect(_t("btn_attack_pressed" if _attack_id >= 0 else "btn_attack_normal"), ag, false)
-	var f := get_theme_default_font()
-	draw_string_outline(f, Vector2(jr.position.x, jr.end.y - 18), "공격", HORIZONTAL_ALIGNMENT_CENTER, jr.size.x, 20, 4, Color(0.15, 0.08, 0.02, 0.9))
-	draw_string(f, Vector2(jr.position.x, jr.end.y - 18), "공격", HORIZONTAL_ALIGNMENT_CENTER, jr.size.x, 20, Color(1, 0.93, 0.75))
-	var dr := _guard_rect()
-	draw_texture_rect(_t("btn_defense_pressed" if _guard_id >= 0 else "btn_defense_normal"), dr.grow(dr.size.x * 0.06), false)
-	draw_string_outline(f, Vector2(dr.position.x, dr.end.y - 14), "방어", HORIZONTAL_ALIGNMENT_CENTER, dr.size.x, 15, 4, Color(0.02, 0.05, 0.15, 0.9))
-	draw_string(f, Vector2(dr.position.x, dr.end.y - 14), "방어", HORIZONTAL_ALIGNMENT_CENTER, dr.size.x, 15, Color(0.9, 0.95, 1.0))
-	var jp := _jump_rect()
-	draw_texture_rect(_t("btn_jump_pressed" if _jump_id >= 0 else "btn_jump_normal"), jp.grow(jp.size.x * 0.06), false)
-	draw_string_outline(f, Vector2(jp.position.x, jp.end.y - 12), "점프", HORIZONTAL_ALIGNMENT_CENTER, jp.size.x, 14, 4, Color(0.02, 0.05, 0.15, 0.9))
-	draw_string(f, Vector2(jp.position.x, jp.end.y - 12), "점프", HORIZONTAL_ALIGNMENT_CENTER, jp.size.x, 14, Color(1.0, 0.95, 0.8))
+	_action(_attack_rect(), "공격", Toon.RED, _attack_id >= 0, true)
+	_action(_guard_rect(), "방어", Toon.BLUE, _guard_id >= 0)
+	_action(_jump_rect(), "점프", Toon.GOLD, _jump_id >= 0)
 	var base := _stick_origin if _stick_id >= 0 else _stick_home()
-	var br := STICK_R * 1.15
-	draw_texture_rect(_t("joystick_base"), Rect2(base - Vector2(br, br), Vector2(br, br) * 2.0), false, Color(1, 1, 1, 0.9 if _stick_id >= 0 else 0.6))
-	var k := base
+	draw_circle(base, STICK_R, Color(0, 0, 0, 0.32))
+	draw_arc(base, STICK_R, 0, TAU, 96, Toon.INK, 6, true)
+	draw_arc(base, STICK_R - 6, 0, TAU, 96, Toon.PAPER, 3, true)
+	for i in 4:
+		var d := Vector2.UP.rotated(i * PI / 2)
+		var p := base + d * 57
+		draw_colored_polygon(PackedVector2Array([p + d * 16, p + d.orthogonal() * 10, p - d.orthogonal() * 10]), Toon.PAPER)
+	var knob := base
 	if _stick_id >= 0:
-		k = _stick_origin + (_stick_pos - _stick_origin).limit_length(STICK_R)
-	var kr := 38.0
-	draw_texture_rect(_t("joystick_knob"), Rect2(k - Vector2(kr, kr), Vector2(kr, kr) * 2.0), false, Color(1, 1, 1, 0.95 if _stick_id >= 0 else 0.7))
+		knob += (_stick_pos - base).limit_length(STICK_R)
+	draw_circle(knob, 40, Toon.INK)
+	draw_circle(knob, 35, Toon.GOLD)
+	draw_circle(knob, 26, Toon.INK, false, 2, true)

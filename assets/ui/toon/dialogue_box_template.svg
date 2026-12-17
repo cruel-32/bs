@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="240" viewBox="0 0 800 240">
+  <defs>
+    <pattern id="htDots" width="12" height="12" patternUnits="userSpaceOnUse">
+      <circle cx="6" cy="6" r="2.2" fill="#E6D5B8" opacity="0.6"/>
+    </pattern>
+  </defs>
+  <!-- Hard Offset Black Comic Shadow -->
+  <polygon points="34,30 786,18 766,222 18,234" fill="#111111"/>
+  <!-- Outer White Frame -->
+  <polygon points="24,20 776,8 756,212 8,224" fill="#FFFDF5" stroke="#111111" stroke-width="10" stroke-linejoin="miter"/>
+  <!-- Inner Halftone Accent (Left & Right Corners) -->
+  <polygon points="34,30 220,26 180,210 18,214" fill="url(#htDots)"/>
+  <polygon points="590,22 764,18 746,204 560,208" fill="url(#htDots)"/>
+  <!-- Inner Crisp Border -->
+  <polygon points="38,34 762,24 744,198 22,208" fill="none" stroke="#111111" stroke-width="4"/>
+</svg>
