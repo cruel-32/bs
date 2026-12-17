@@ -166,7 +166,7 @@ func _ready() -> void:
 	Toon.button(sling_btn, GOLD, 16)
 	sling_btn.pressed.connect(func(): player.spawn_goblin("slinger"))
 	add_child(sling_btn)
-	sling_btn.position = Vector2(22, 284)
+	sling_btn.position = Vector2(258, 240)
 	_top = Control.new()
 	_top.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_top.set_anchors_preset(Control.PRESET_FULL_RECT)
