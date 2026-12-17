@@ -13,12 +13,10 @@ const HERO_TITLE := "검은 비단의 구원자"
 const AREA_NAME := "신전 초원"
 
 ## 스킬 → 카드 아이콘·이름
+const SKILL_ATLAS := preload("res://assets/ui/toon/skills.png")
 const SKILL_ICON := {
-	"skill_w": preload("res://assets/ui/toon/dash.svg"),
-	"skill_s": preload("res://assets/ui/toon/stomp.svg"),
-	"skill_a": preload("res://assets/ui/toon/sweep.svg"),
-	"skill_d": preload("res://assets/ui/toon/kick.svg"),
-	"skill_c": preload("res://assets/ui/toon/vortex.svg"),
+	"skill_w": Vector2(0, 0), "skill_s": Vector2(1, 0), "skill_a": Vector2(2, 0),
+	"skill_d": Vector2(0, 1), "skill_c": Vector2(1, 1),
 }
 const SKILL_NAME := {"skill_w": "돌진", "skill_s": "내려찍기", "skill_a": "후리기", "skill_d": "추적", "skill_c": "회오리"}
 const ITEM_ART := preload("res://assets/ui/toon/quick_items.png")
@@ -558,11 +556,11 @@ func _draw_skills() -> void:
 		var r := Rect2(-cell * 0.5, -cell * 0.5, cell, cell)
 		var cd: float = player.combat.cooldown_ratio(sk.skill)
 		var accent := Toon.RED if i % 2 == 0 else Toon.BLUE
-		Toon.plate(_top, r.grow(3), Toon.PAPER, 8)
-		Toon.plate(_top, r.grow(-2), Color("#202539"), 8)
-		Toon.plate(_top, Rect2(r.position + Vector2(-5, cell - 3), Vector2(cell + 3, 25)), accent, 4)
-		var ir := r.grow(-5)
-		_top.draw_texture_rect(SKILL_ICON[sk.skill], ir.grow(-4), false, Color(1, 1, 1, 1) if cd <= 0.0 else Color(0.55, 0.55, 0.65))
+		var ir := r.grow(2)
+		var tile := SKILL_ATLAS.get_size() / Vector2(3, 2)
+		var source := Rect2(tile * SKILL_ICON[sk.skill], tile)
+		_top.draw_texture_rect_region(SKILL_ATLAS, ir, source)
+		Toon.plate(_top, Rect2(r.position + Vector2(-3, cell - 4), Vector2(cell, 25)), accent, 4)
 		if cd > 0.0:
 			# 남은 시간만큼 어둡게 (시계 방향으로 걷힘)
 			var c := ir.get_center()
@@ -570,8 +568,8 @@ func _draw_skills() -> void:
 			var seg := 28
 			for j in seg + 1:
 				var a := -PI * 0.5 + TAU * cd * float(j) / seg
-				pts.append(c + Vector2(cos(a), sin(a)) * ir.size.x * 0.5)
-			_top.draw_rect(ir, Color(0.02, 0.0, 0.08, 0.3))
+				pts.append(c + Vector2(cos(a), sin(a)) * 32.0)
+			_top.draw_circle(c, 32, Color(0.02, 0.0, 0.08, 0.4))
 			_top.draw_colored_polygon(pts, Color(0.02, 0.0, 0.08, 0.5))
 			var left: float = player.combat.cooldowns.get(sk.skill, 0.0)
 			var t := "%d" % int(ceil(left)) if left >= 1.0 else "%.1f" % left
