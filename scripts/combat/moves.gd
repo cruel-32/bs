@@ -1,5 +1,5 @@
 extends RefCounted
-## 주인공 기술 표 (기획서 5.2 평타, 5.3 홀드 링크, 5.4 가드 링크). hero_combat.gd 가 읽는다.
+## 주인공 기술 표 (docs/design/05_전투.md 평타·홀드 링크·가드). hero_combat.gd 가 읽는다.
 ##
 ## ---- 프레임 데이터 (격투 게임 방식, 초 단위). 모션을 바꿔도 이 숫자가 그대로 게임 규칙이다.
 ## startup   선딜레이: 누른 뒤 판정이 나올 때까지
@@ -36,10 +36,13 @@ const COMBO := ["kick_1", "kick_2", "kick_3", "kick_4"]
 const MOVES := {
 	# ---------------------------------------------------------------- 평타 4타
 	# travel_clip은 기존 전진량만 유지한다. 선딜+판정 합계는 그대로 두어 캔슬 시점을 보존한다.
-	"kick_1": {"name": "오른발 하이킥", "clip": "kick_2", "travel_clip": "kick_1", "foot": "right",
-		"clip_from": 0.16, "anim_hit": [0.35, 0.50], "grit": true,
-		"startup": 0.08, "active": 0.06, "recovery": 0.36, "chain": {"attack": [0.0, 0.36], "link": [0.0, 0.2]},
-		"dmg": 10, "hitstop": 0.06, "push": 0.2, "advance": 0.45},
+	# 1타 = 사용자가 만든 모션 motion_exports/TKD-01-Right-High-Kick (원본 0.85~1.83초만 씀, 12-17).
+	# 원본에서: 체중 옮기기 0.28초 → 발이 앞을 쓸고 지나가는 0.14초(발끝이 몸 앞, 머리 높이) → 접어 내리기 0.56초.
+	# 실제 시간(÷SPEED): 선딜 0.20초(원본보다 1.4배 빠르게) · 판정 0.12초 · 후딜 0.45초(1.24배). 이동량은 거의 없어 advance 로만 전진
+	"kick_1": {"name": "오른발 하이킥", "clip": "tkd_high_kick_r", "foot": "right",
+		"anim_hit": [0.30, 0.43], "grit": true,
+		"startup": 0.14, "active": 0.084, "recovery": 0.315, "chain": {"attack": [0.0, 0.315], "link": [0.0, 0.2]},
+		"dmg": 10, "hitstop": 0.07, "push": 0.25, "advance": 0.4},
 	"kick_2": {"name": "왼발 뒤돌려차기", "clip": "kick_3", "travel_clip": "kick_2", "foot": "left",
 		"clip_from": 0.20, "anim_hit": [0.47, 0.61], "grit": true,
 		"startup": 0.10, "active": 0.07, "recovery": 0.38, "chain": {"attack": [0.0, 0.38], "link": [0.0, 0.2]},
@@ -96,8 +99,8 @@ const MOVES := {
 		"reach": {"fwd": 1.0, "up": 1.2, "r": 0.9}},
 }
 
-## 가드 (기획서 5.4, 12-16 사용자): 누르는 순간 가드 이펙트가 잠깐 나오고 그동안만 가드 (패링 느낌), 시간이 지나면 강제로 풀림.
-## 가드 중에도 홀드 링크·따닥 점프 가능
+## 가드 (docs/design/05_전투.md, 12-16 사용자): 누르는 순간 가드 이펙트가 잠깐 나오고 그동안만 가드 (패링 느낌), 시간이 지나면 강제로 풀림.
+## 가드 중에도 홀드 링크·점프(Shift) 가능
 const GUARD := {"active": 0.4, "perfect": 0.15, "recovery": 0.12, "reduce": 0.8}
 
 ## 공격 속도: 프레임 데이터의 모든 시간(선딜·판정·후딜·캔슬 창)을 1/SPEED 배로 늘려 씀. 12-16 사용자: 30% 느리게 → 0.7

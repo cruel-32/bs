@@ -1,5 +1,5 @@
 extends Node
-## 주인공 전투 (기획서 5장): 평타 4타 · 홀드 링크 · 가드 링크 · 캔슬 · 맞는 판정 · 타격감 · 상태(CC).
+## 주인공 전투 (docs/design/05_전투.md): 평타 4타 · 홀드 링크 · 가드 링크 · 캔슬 · 맞는 판정 · 타격감 · 상태(CC).
 ## player.gd 의 자식. 입력은 player 가 넘겨주고(press_attack 등), 몸 이동은 body_velocity() 로 돌려준다.
 ##
 ## 캔슬: 기술마다 recover(후딜레이 시작) 이후에 좌클릭·홀드 링크·가드를 넣으면 남은 후딜레이를 끊고 바로 다음 동작.
@@ -7,7 +7,7 @@ extends Node
 ## 홀드 링크: 공격을 누르고 있는 동안 방향 입력을 넘패드 8방향+중립(5)으로 기록해 커맨드(moves.SKILLS)를 읽음.
 ##       키 그대로(W=8 위, S=2 아래, A=4 왼쪽, D=6 오른쪽, 같이 누르면 7·9·1·3). 방향 하나만 눌러선 아무 기술도 안 나감.
 ## 평타: 누를 때 방향을 넣고 있으면(같이 누름·누르고 있음) 그 방향(카메라 기준)으로 돌아서 참.
-## 가드 링크: Space 유지 = 가드(정면 피해 80% 감소), 맞기 직전 0.15초 안에 누름 = 퍼펙트 가드, 따닥 = 점프, 누른 채 방향 = 돌진.
+## 가드 링크: Space 유지 = 가드(정면 피해 80% 감소), 맞기 직전 0.15초 안에 누름 = 퍼펙트 가드, 점프는 Shift(가드 중이면 가드를 풀고 바로 뜀), 누른 채 방향 = 돌진.
 
 const Moves := preload("res://scripts/combat/moves.gd")
 const HitFx := preload("res://scripts/combat/hit_fx.gd")
@@ -16,7 +16,6 @@ const GuardShield := preload("res://scripts/combat/guard_shield.gd")
 
 const BUFFER := 0.25          ## (12-16 사용자: 다음 타 입력을 넉넉하게 0.12 → 0.25) 선입력: 캔슬 창이 열리기 이만큼 전부터 누른 것은 기억했다가 창이 열리면 냄
 
-const GUARD_TAP := 0.18       ## 가드 따닥 점프 간격. 12-16 사용자: 빡빡하게, 가드 자세가 다 잡히기 전에 뜀
 const AIM_ANGLE := deg_to_rad(45.0)
 const AIM_RANGE := 6.0
 const MARK_TIME := 4.0
@@ -39,7 +38,7 @@ var cooldowns := {}           ## 기술 이름 → 남은 쿨타임
 var attack_held := false
 var guard_held := false
 var hitstop := 0.0            ## > 0 이면 주인공 동작·이동이 멈춤
-## 상태 (기획서 5.7): 무적 = 피해 0 이지만 CC 는 걸림 / 저지불가 = CC 안 걸리고 피해는 받음 / 완전무적 = 둘 다 안 받음
+## 상태 (docs/design/05_전투.md): 무적 = 피해 0 이지만 CC 는 걸림 / 저지불가 = CC 안 걸리고 피해는 받음 / 완전무적 = 둘 다 안 받음
 var invuln := 0.0             ## 무적 남은 시간
 var unstoppable_t := 0.0      ## 저지불가 남은 시간 (기술 자체 저지불가는 moves 의 unstoppable)
 var full_invuln := 0.0        ## 완전무적 남은 시간
@@ -205,17 +204,21 @@ func _read_command() -> void:
 			return
 
 
-## 가드 누름. 따닥이면 true (player 가 점프). 누르고 있어도 가드는 GUARD.active 초 뒤 강제로 풀림
+## 가드 누름. 누르고 있어도 가드는 GUARD.active 초 뒤 강제로 풀림.
+## (12-16 사용자: 점프는 Shift·점프 버튼으로 바뀌어 가드 따닥 점프는 없앰. 늘 false)
 func press_guard() -> bool:
 	guard_held = true
 	_guard_prev_press = _guard_press_t
 	_guard_press_t = _now
-	if _now - _guard_prev_press < GUARD_TAP and _guard_t > 0.0 and _cc.is_empty() and _stagger <= 0.0:
-		# 따닥: 숙인 가드 자세에서 바로 점프
-		_guard_press_t = -10.0
+	_input_guard()
+	return false
+
+
+## 가드 중 점프 키: 가드를 풀고 숙인 자세에서 바로 뜀 (true 면 player 가 가드 점프)
+func jump_from_guard() -> bool:
+	if _guard_t > 0.0 and _cc.is_empty() and _stagger <= 0.0:
 		_end_guard(false)
 		return true
-	_input_guard()
 	return false
 
 
@@ -329,10 +332,28 @@ func _input_link(n: String) -> void:
 		_buffer = {"kind": "link", "skill": n, "t": _now}   # 선입력: link 창이 열리면 나감
 
 
-func _fire_skill(n: String) -> void:
+## HUD에서 직접 발동할 때는 현재 바라보는 방향을 유지한다.
+func press_skill(n: String) -> void:
+	if not SKILLS_ENABLED or move_locked() or frozen():
+		return
+	if float(cooldowns.get(n, 0.0)) > 0:
+		return
+	for sk in Moves.SKILLS:
+		if sk.skill == n:
+			_fire_skill(n, false)
+			return
+
+
+func _fire_skill(n: String, aim := true) -> void:
 	if player.grounded_for_attack() == bool(Moves.MOVES[n].get("air", false)):
 		return
-	_start(n)
+	_start(n, aim)
+	if not aim and _act.def.has("chase"):
+		# 현재 동작의 복사본만 수정한다. 표식과 커맨드 기술은 그대로 둔다.
+		_act.def.erase("chase")
+		_act.def.dist = [0.0, 0.45, 3.0]
+		_act.def.erase("single")
+		_act.def.forward_only = true
 	cooldowns[n] = float(Moves.MOVES[n].get("cd", 0.0))
 	_combo = 0
 
@@ -677,6 +698,8 @@ func _check_hits(def: Dictionary, u: float) -> void:
 			continue
 		if n > 0 and _act.t < float(_act.next_hit.get(e, 0.0)):
 			continue
+		if def.get("forward_only", false) and not _act.hit.is_empty():
+			break
 		if def.get("single", false) and _mark_valid() and e != mark:
 			continue
 		var c: Vector3 = e.global_position
@@ -703,6 +726,7 @@ func _check_hits(def: Dictionary, u: float) -> void:
 			_act.hit[e] = n + 1
 			_act.next_hit[e] = _act.t + float(def.get("interval", 0.1))
 			_deal(e, def, at)
+
 	if shock > 0.0 and not _act.has("shocked") and u >= float(_act.active[0][0]):
 		_act.shocked = true
 		HitFx.ring(player.get_parent(), pos + fwd, float(def.get("ring_fx", 2.5)))

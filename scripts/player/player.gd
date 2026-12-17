@@ -20,7 +20,7 @@ const AtelierGirl := preload("res://scripts/character/atelier_girl.gd")
 const DEFAULT_CHARACTER := "res://assets/characters/office_girl.glb"   # 12-16 삭제됨(사용자 지시) → 없으면 임시 캐릭터
 
 @export var walk_speed := 1.4   ## Quick Walk 모션캡처의 자연스러운 속도 (보폭이 맞아 발이 안 미끄러짐)
-@export var run_speed := 3.0    ## 조깅 모션캡처(Run_03 폭 75%)의 자연스러운 속도
+@export var run_speed := 3.6    ## 12-17 사용자: 20% 빠르게 (전엔 Run_03 폭 75% 모션의 자연 속도 3.0). 걸음 위상은 실제 속도/보폭으로 진행해 발이 안 미끄러지고 발 구르기만 빨라짐
 @export var accel := 14.0
 @export var air_accel := 4.0
 @export var jump_velocity := 5.2
@@ -38,7 +38,7 @@ const DOUBLE_TAP := 0.3          ## 같은 방향을 이 시간 안에 두 번 �
 const JUMP_SQUAT := 0.08         ## 점프 전 웅크리는 시간
 const GUARD_SPEED := 0.45        ## 가드 중 이동 속도 (걷기 대비)
 ## 달리다 가드: 그 자리에 서지 않고 달리던 방향으로 미끄러지며 이만큼(m/s²)씩 느려짐 (12-16 사용자).
-## 가드 따닥 점프는 가드에 들어올 때 속도를 그대로 이어받아 '달리다 점프'처럼 멀리 뜀
+## 가드 중 점프(Shift)는 가드에 들어올 때 속도를 그대로 이어받아 '달리다 점프'처럼 멀리 뜀
 const GUARD_SLIDE_DECEL := 3.5
 const MOVE_ACTIONS := [&"move_forward", &"move_back", &"move_left", &"move_right"]
 ## 홀드 링크 커맨드는 키 그대로: W 위, S 아래, A 왼쪽, D 오른쪽
@@ -153,6 +153,7 @@ func _ready() -> void:
 		add_child(layer)
 		var tc: Control = TouchControls.new()
 		tc.player = self
+		tc.hud = hud
 		layer.add_child(tc)
 	elif OS.get_environment("BS_KEYBOARD") != "":   # 시험용: 키보드 모드로 시작
 		set_keyboard_mode(true, false)
@@ -270,6 +271,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			release_attack()
 	elif event.is_action(&"guard") and not event.is_echo():
 		press_guard(event.is_pressed())
+	elif event.is_action_pressed(&"jump") and not event.is_echo():
+		press_jump()
 	elif event.is_action_pressed(&"ui_cancel"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -298,6 +301,8 @@ func _keyboard_mode_input(event: InputEvent) -> void:
 			release_attack()
 	elif event.physical_keycode == KEY_K:
 		press_guard(event.pressed)
+	elif event.pressed and event.is_action(&"jump"):
+		press_jump()
 
 
 ## 카메라 줌: 거리에 ratio 를 곱함 (1 보다 작으면 가까이)
@@ -446,6 +451,15 @@ func release_attack() -> void:
 
 
 ## 방어(Space·터치 버튼) 누름·뗌. 빠르게 두 번 = 숙인 가드에서 바로 점프
+## 점프 (PC Shift, 모바일 점프 버튼). 가드 중이면 가드를 풀고 숙인 자세에서 바로 뜀(가드 들어올 때 속도 이어받음)
+func press_jump() -> void:
+	if combat.guarding() and is_on_floor():
+		if combat.jump_from_guard():
+			_guard_jump_req = true
+		return
+	sim_jump = true
+
+
 func press_guard(pressed: bool) -> void:
 	if not pressed:
 		combat.release_guard()

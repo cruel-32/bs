@@ -1,6 +1,7 @@
 """Meshy 모션캡처 한 번짜리 동작(킥·가드 등)을 BS 캐릭터 뼈(J_Bip_*)용 회전 표로 굽는다. (반복 걸음은 retarget_gait.py)
 
-사용: python retarget_move.py <Meshy 애니 glb> <출력 json> [--from 초] [--to 초] [--fps 60]
+사용: python retarget_move.py <Meshy 애니 glb> <출력 json> [--from 초] [--to 초] [--fps 60] [--jbip]
+  --jbip: 우리 캐릭터 뼈(J_Bip_*, 앞 +Y) 그대로 만든 애니 glb (예: motion_exports/ 의 사용자 제작 모션). 이름·앞 방향 변환 없음
   (bpy 5.0 venv: python3.11 -m venv v && v/bin/pip install bpy==5.0.1)
 
 - Meshy 리깅 결과(Hips/Spine02/LeftUpLeg ...)는 우리 캐릭터 메시를 그대로 리깅한 것이라 휴식 자세가 같다.
@@ -35,7 +36,19 @@ MAP = {
 	"rightUpperLeg": ("RightUpLeg", "hips"), "rightLowerLeg": ("RightLeg", "rightUpperLeg"),
 	"rightFoot": ("RightFoot", "rightLowerLeg"), "rightToes": ("RightToeBase", "rightFoot"),
 }
-R = Matrix.Rotation(math.pi, 3, "Z")                  # Meshy 앞(-Y) → 우리 앞(+Y)
+JBIP = "--jbip" in argv
+if JBIP:
+	# 우리 뼈 이름 그대로 (vrm_girl.BONES 와 같은 이름)
+	NAMES = {"hips": "J_Bip_C_Hips", "spine": "J_Bip_C_Spine", "chest": "J_Bip_C_Chest", "upperChest": "J_Bip_C_UpperChest",
+		"neck": "J_Bip_C_Neck", "head": "J_Bip_C_Head"}
+	for side, S_ in (("left", "L"), ("right", "R")):
+		for k, n in (("Shoulder", "Shoulder"), ("UpperArm", "UpperArm"), ("LowerArm", "LowerArm"), ("Hand", "Hand"),
+				("UpperLeg", "UpperLeg"), ("LowerLeg", "LowerLeg"), ("Foot", "Foot"), ("Toes", "ToeBase")):
+			NAMES[side + k] = "J_Bip_%s_%s" % (S_, n)
+	MAP = {k: (NAMES[k], p) for k, (_, p) in MAP.items()}
+HIPS = MAP["hips"][0]
+TOES = (MAP["leftToes"][0], MAP["rightToes"][0])
+R = Matrix.Identity(3) if JBIP else Matrix.Rotation(math.pi, 3, "Z")   # Meshy 앞(-Y) → 우리 앞(+Y)
 C = Matrix(((1, 0, 0), (0, 0, 1), (0, -1, 0)))        # Blender (x,y,z) → Godot (x, z, -y)
 K = C @ R
 KI = K.inverted()
@@ -48,7 +61,7 @@ src_fps = bpy.context.scene.render.fps
 sc = bpy.context.scene
 Mw = arm.matrix_world
 rest = {k: (Mw @ arm.data.bones[m].matrix_local).to_3x3().normalized() for k, (m, _) in MAP.items()}
-hips_rest = Mw @ arm.data.bones["Hips"].head_local
+hips_rest = Mw @ arm.data.bones[HIPS].head_local
 
 
 def sample(fr):
@@ -61,9 +74,9 @@ def sample(fr):
 	for k, (_, p) in MAP.items():
 		rm = D[k] if p is None else D[p].inverted() @ D[k]
 		rot[k] = rm.to_quaternion().normalized()
-	hw = Mw @ arm.pose.bones["Hips"].head
+	hw = Mw @ arm.pose.bones[HIPS].head
 	hp = K @ (hw - hips_rest)
-	toes = [K @ ((Mw @ arm.pose.bones[t].head) - hw) for t in ("LeftToeBase", "RightToeBase")]
+	toes = [K @ ((Mw @ arm.pose.bones[t].head) - hw) for t in TOES]
 	return rot, hp, toes
 
 

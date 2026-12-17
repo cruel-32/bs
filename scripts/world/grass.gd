@@ -4,84 +4,118 @@ extends Node3D
 const CHUNK := 16.0
 
 
-## lawn_half > 0 이면 그 사각형 안쪽 풀은 짧게 깎는다 (낙석 표시가 풀에 가리지 않도록)
-## 아레나에서 OUTER_MARGIN 보다 먼 바깥은 OUTER_KEEP 비율만 심는다 (배경이라 듬성듬성해도 충분, 그리기 부담 감소)
-const OUTER_MARGIN := 6.0
-const OUTER_KEEP := 0.3
+var terrain: Node
+var mesh: Mesh
+var per_chunk: int
+var radius: float
+var holes: Array[Vector3]
+var active := {}
+var pending: Array[Vector2i] = []
+var focus := Vector2i(999,999)
 
-func generate(terrain: Node, material: Material, density: float, radius: float,
-        rng: RandomNumberGenerator, lawn_half: float = -1.0, holes: Array[Vector3] = []) -> void:
-    var mesh := _make_clump_mesh()
+
+func generate(ground: Node, material: Material, density: float, extent: float, exclusions: Array[Vector3]) -> void:
+    terrain = ground
+    radius = extent
+    holes = exclusions
+    mesh = _make_clump_mesh()
     mesh.surface_set_material(0, material)
+    per_chunk = int(CHUNK * CHUNK * density * 0.45)
+    material.set_shader_parameter("fade_start", radius * 0.55)
+    material.set_shader_parameter("fade_end", radius * 0.85)
+    stream(Vector3.ZERO)
+    for i in 12:
+        _load_next()
 
-    var per_chunk := int(CHUNK * CHUNK * density)
-    var cells := int(ceil(radius / CHUNK))
 
-    for cz in range(-cells, cells):
-        for cx in range(-cells, cells):
-            var center := Vector2((cx + 0.5) * CHUNK, (cz + 0.5) * CHUNK)
-            if center.length() > radius + CHUNK:
-                continue
+func stream(pos: Vector3) -> void:
+    var key := Vector2i((Vector2(pos.x, pos.z) / CHUNK).floor())
+    if key != focus:
+        focus = key
+        var cells := ceili(radius / CHUNK)
+        for old in active.keys():
+            if Vector2(old).distance_to(Vector2(focus)) > cells + 2:
+                if active[old]:
+                    active[old].queue_free()
+                active.erase(old)
+        pending.clear()
+        for z in range(-cells, cells+1):
+            for x in range(-cells, cells+1):
+                var next := focus + Vector2i(x,z)
+                if not active.has(next) and x*x + z*z <= cells*cells:
+                    pending.append(next)
+        pending.sort_custom(func(a,b): return a.distance_squared_to(focus) < b.distance_squared_to(focus))
+    _load_next()
 
-            var buf := PackedFloat32Array()
-            buf.resize(per_chunk * 12)
-            var count := 0
-            var min_y := INF
-            var max_y := -INF
 
-            for i in per_chunk:
-                var lx := rng.randf_range(-CHUNK * 0.5, CHUNK * 0.5)
-                var lz := rng.randf_range(-CHUNK * 0.5, CHUNK * 0.5)
-                var wx := center.x + lx
-                var wz := center.y + lz
-                if Vector2(wx, wz).length() > radius:
-                    continue
-                if _in_hole(wx, wz, holes):
-                    continue
-                var outer := maxf(absf(wx), absf(wz)) > maxf(lawn_half, 0.0) + OUTER_MARGIN
-                if outer and rng.randf() > OUTER_KEEP:
-                    continue
-                var slope: float = terrain.get_slope(wx, wz)
-                if slope > 0.3:
-                    continue
-                var h: float = terrain.get_height(wx, wz)
-                if h > 18.0:
-                    continue
+func _load_next() -> void:
+    if pending.is_empty():
+        return
+    var key: Vector2i = pending.pop_front()
+    var rng := RandomNumberGenerator.new()
+    rng.seed = hash(key) + terrain.noise_seed
+    var chunk := _chunk((Vector2(key) + Vector2.ONE * 0.5) * CHUNK, rng)
+    active[key] = chunk
+    if chunk:
+        add_child(chunk)
 
-                var rot := rng.randf() * TAU
-                var s := rng.randf_range(0.7, 1.3)
-                var sy := s * rng.randf_range(0.8, 1.35)
-                if lawn_half > 0.0 and absf(wx) < lawn_half and absf(wz) < lawn_half:
-                    sy *= 0.4
-                var c := cos(rot)
-                var sn := sin(rot)
-                var o := count * 12
-                # Transform3D 행 우선 3x4: [basis 행 | origin]
-                buf[o + 0] = c * s;   buf[o + 1] = 0.0; buf[o + 2] = sn * s;  buf[o + 3] = lx
-                buf[o + 4] = 0.0;     buf[o + 5] = sy;  buf[o + 6] = 0.0;     buf[o + 7] = h - 0.05
-                buf[o + 8] = -sn * s; buf[o + 9] = 0.0; buf[o + 10] = c * s;  buf[o + 11] = lz
-                count += 1
-                min_y = minf(min_y, h)
-                max_y = maxf(max_y, h)
 
-            if count == 0:
-                continue
-            buf.resize(count * 12)
+func _chunk(center: Vector2, rng: RandomNumberGenerator) -> MultiMeshInstance3D:
+    var buf := PackedFloat32Array()
+    buf.resize(per_chunk * 12)
+    var count := 0
+    var min_y := INF
+    var max_y := -INF
 
-            var mm := MultiMesh.new()
-            mm.transform_format = MultiMesh.TRANSFORM_3D
-            mm.mesh = mesh
-            mm.instance_count = count
-            mm.buffer = buf
+    for i in per_chunk:
+        var lx := rng.randf_range(-CHUNK * 0.5, CHUNK * 0.5)
+        var lz := rng.randf_range(-CHUNK * 0.5, CHUNK * 0.5)
+        var wx := center.x + lx
+        var wz := center.y + lz
+        if absf(wx) >= 510 or absf(wz) >= 510 or terrain.is_path(wx, wz):
+            continue
+        if _in_hole(wx, wz, holes):
+            continue
+        var slope: float = terrain.get_slope(wx, wz)
+        if slope > 0.3:
+            continue
+        var h: float = terrain.get_height(wx, wz)
+        if h > 18.0:
+            continue
 
-            var mmi := MultiMeshInstance3D.new()
-            mmi.multimesh = mm
-            mmi.position = Vector3(center.x, 0.0, center.y)
-            mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-            mmi.visibility_range_end = 80.0
-            mmi.custom_aabb = AABB(Vector3(-CHUNK * 0.5 - 1.0, min_y - 1.0, -CHUNK * 0.5 - 1.0),
-                    Vector3(CHUNK + 2.0, max_y - min_y + 3.0, CHUNK + 2.0))
-            add_child(mmi)
+        var rot := rng.randf() * TAU
+        var s := rng.randf_range(0.7, 1.3)
+        var sy := s * rng.randf_range(0.8, 1.35)
+        var c := cos(rot)
+        var sn := sin(rot)
+        var o := count * 12
+        # Transform3D 행 우선 3x4: [basis 행 | origin]
+        buf[o + 0] = c * s;   buf[o + 1] = 0.0; buf[o + 2] = sn * s;  buf[o + 3] = lx
+        buf[o + 4] = 0.0;     buf[o + 5] = sy;  buf[o + 6] = 0.0;     buf[o + 7] = h - 0.05
+        buf[o + 8] = -sn * s; buf[o + 9] = 0.0; buf[o + 10] = c * s;  buf[o + 11] = lz
+        count += 1
+        min_y = minf(min_y, h)
+        max_y = maxf(max_y, h)
+
+    if count == 0:
+        return null
+    buf.resize(count * 12)
+
+    var mm := MultiMesh.new()
+    mm.transform_format = MultiMesh.TRANSFORM_3D
+    mm.mesh = mesh
+    mm.instance_count = count
+    mm.buffer = buf
+
+    var mmi := MultiMeshInstance3D.new()
+    mmi.multimesh = mm
+    mmi.position = Vector3(center.x, 0.0, center.y)
+    mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    mmi.visibility_range_end = 80.0
+    mmi.custom_aabb = AABB(Vector3(-CHUNK * 0.5 - 1.0, min_y - 1.0, -CHUNK * 0.5 - 1.0),
+            Vector3(CHUNK + 2.0, max_y - min_y + 3.0, CHUNK + 2.0))
+    return mmi
+
 
 
 ## holes: Vector3(x, z, 반지름) 원 안엔 풀을 심지 않음 (동굴 자리)

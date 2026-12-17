@@ -1,5 +1,5 @@
 extends Node
-## 적 공격권(토큰) 관리 (docs/enemy_pacing_plan.md). 적이 아무리 많아도 공격권을 쥔 적만 주인공을 친다.
+## 적 공격권(토큰) 관리 (docs/design/06_적.md). 적이 아무리 많아도 공격권을 쥔 적만 주인공을 친다.
 ## 필드에 하나 (EnemyDirector.of(적) 이 없으면 만든다). 난이도는 DIFFICULTY 표의 숫자만 바꾸면 된다.
 ## 적 쪽 사용법: 칠 준비가 되면 매 틱 request(self, 비용) → true 면 다가가서 준비 동작,
 ##              준비 동작 시작할 때 can_start(self)/started(self), 공격이 끝나거나 끊기면 release(self).

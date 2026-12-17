@@ -7,6 +7,7 @@ extends Control
 ## player.gd 가 터치 화면일 때만 붙인다.
 
 var player: Node
+var hud: Control
 
 const STICK_R := 90.0       # 조이스틱 반경 (720p 기준)
 const STICK_ZONE := 170.0   # 조이스틱 자리(왼쪽 아래 '이동' 원) 중심에서 이 안을 눌러야 조이스틱. 나머지는 카메라
@@ -20,6 +21,7 @@ var _cam_id := -1
 var _cam_last := Vector2.ZERO
 var _attack_id := -1
 var _guard_id := -1
+var _jump_id := -1
 var _pinch_id := -1          # 오른쪽 두 번째 손가락 (줌)
 var _pinch_dist := 0.0
 var _pinch_other := -1       # 줌 짝 손가락 (_cam_id 또는 조이스틱이던 손가락)
@@ -33,38 +35,57 @@ const PINCH_STILL := 30.0     # 첫 손가락이 이만큼 덜 움직였을 때�
 
 
 func _ready() -> void:
+	add_to_group("battle_overlay")
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	process_mode = Node.PROCESS_MODE_ALWAYS
 
 
 func _attack_rect() -> Rect2:
-	var s := get_viewport_rect().size
+	var s := Toon.safe_rect(get_viewport()).end
 	var r := 70.0
 	return Rect2(s.x - 70.0 - r * 2.0, s.y - 60.0 - r * 2.0, r * 2.0, r * 2.0)
 
 
 func _stick_home() -> Vector2:
-	var s := get_viewport_rect().size
-	return Vector2(70.0 + STICK_R, s.y - 60.0 - STICK_R)
+	var s := Toon.safe_rect(get_viewport()).end
+	return Vector2(Toon.safe_rect(get_viewport()).position.x + 70.0 + STICK_R, s.y - 36.0 - STICK_R)
+
+
+## 점프 버튼: 공격 버튼 바로 위
+func _jump_rect() -> Rect2:
+	var r := 44.0
+	var c := _attack_rect().get_center() + Vector2(-2.0, -171.0)
+	return Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0)
 
 
 func _guard_rect() -> Rect2:
 	# 공격 버튼 왼쪽 위에 붙여 둔다 (두 그림 테두리 사이 약 10px)
 	var jr := _attack_rect()
 	var r := 48.0
-	var c := jr.get_center() + Vector2(-118.0, -62.0)
+	var c := jr.get_center() + Vector2(-145.0, -68.0)
 	return Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0)
 
 
 func _input(event: InputEvent) -> void:
+	# 안내창을 열기 전에 누른 버튼도 손을 떼면 해제한다.
+	if get_tree().paused and not (event is InputEventScreenTouch and not event.pressed and _pos.has(event.index)):
+		return
+	if not get_tree().paused and hud.handle_card_touch(event):
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			_pos[event.index] = event.position
 			_down[event.index] = [Time.get_ticks_msec(), event.position]
-			var on_button := _guard_rect().grow(16.0).has_point(event.position) or _attack_rect().grow(20.0).has_point(event.position)
+			var on_button := _guard_rect().grow(16.0).has_point(event.position) or _attack_rect().grow(20.0).has_point(event.position) \
+				or _jump_rect().grow(12.0).has_point(event.position)
 			var mate := -1 if on_button else _pinch_mate(event.index)
 			if _pinch_id < 0 and mate >= 0:
 				_start_pinch(event.index, mate)
+			elif _jump_rect().grow(12.0).has_point(event.position):
+				_jump_id = event.index
+				player.press_jump()
 			elif _guard_rect().grow(16.0).has_point(event.position):
 				_guard_id = event.index
 				_drag_slot[event.index] = ""
@@ -105,6 +126,8 @@ func _input(event: InputEvent) -> void:
 				_attack_id = -1
 				player.cmd_drag = Vector2.ZERO
 				player.release_attack()
+			elif event.index == _jump_id:
+				_jump_id = -1
 			elif event.index == _guard_id:
 				_guard_id = -1
 				player.press_guard(false)
@@ -174,33 +197,39 @@ func _start_pinch(index: int, mate: int) -> void:
 	_pinch_dist = _pos[index].distance_to(_pos[mate])
 
 
-const UI := "res://assets/ui/hud/"
-var _tx := {}
+const Toon := preload("res://scripts/ui/toon.gd")
 
 
-func _t(n: String) -> Texture2D:
-	if not _tx.has(n):
-		_tx[n] = load(UI + n + ".png")
-	return _tx[n]
+const ATTACK := preload("res://assets/ui/toon/hud_btn_attack_burst.png")
+const DEFEND := preload("res://assets/ui/toon/hud_btn_defense.png")
+const JUMP := preload("res://assets/ui/toon/hud_btn_jump.png")
+const BASE := preload("res://assets/ui/toon/hud_joystick_base.png")
+const KNOB := preload("res://assets/ui/toon/hud_joystick_knob.png")
 
 
-## 버튼·조이스틱 그림 (사용자 제공 부품 assets/ui/hud)
+func _action(rect: Rect2, title: String, art: Texture2D, down: bool) -> void:
+	var center := rect.get_center() + (Vector2(2, 4) if down else Vector2.ZERO)
+	var extent := Vector2(258, 222) if art == ATTACK else Vector2(128, 128)
+	if down:
+		extent *= 0.93
+	draw_texture_rect(art, Rect2(center - extent * 0.5, extent), false, Color.WHITE.darkened(0.18) if down else Color.WHITE)
+	var fs := 36 if art == ATTACK else 28
+	var at := center + Vector2(-70, extent.y * 0.44)
+	Toon.lettering(self, Toon.headline, at, title, fs, Toon.PAPER, 10, HORIZONTAL_ALIGNMENT_CENTER, 140)
+
+
 func _draw() -> void:
-	var jr := _attack_rect()
-	var ag := jr.grow(jr.size.x * 0.12)       # 그림 테두리 장식만큼 크게
-	draw_texture_rect(_t("btn_attack_pressed" if _attack_id >= 0 else "btn_attack_normal"), ag, false)
-	var f := get_theme_default_font()
-	draw_string_outline(f, Vector2(jr.position.x, jr.end.y - 18), "공격", HORIZONTAL_ALIGNMENT_CENTER, jr.size.x, 20, 4, Color(0.15, 0.08, 0.02, 0.9))
-	draw_string(f, Vector2(jr.position.x, jr.end.y - 18), "공격", HORIZONTAL_ALIGNMENT_CENTER, jr.size.x, 20, Color(1, 0.93, 0.75))
-	var dr := _guard_rect()
-	draw_texture_rect(_t("btn_defense_pressed" if _guard_id >= 0 else "btn_defense_normal"), dr.grow(dr.size.x * 0.06), false)
-	draw_string_outline(f, Vector2(dr.position.x, dr.end.y - 14), "방어", HORIZONTAL_ALIGNMENT_CENTER, dr.size.x, 15, 4, Color(0.02, 0.05, 0.15, 0.9))
-	draw_string(f, Vector2(dr.position.x, dr.end.y - 14), "방어", HORIZONTAL_ALIGNMENT_CENTER, dr.size.x, 15, Color(0.9, 0.95, 1.0))
+	var corner := get_viewport_rect().size
+	draw_colored_polygon(PackedVector2Array([corner, corner - Vector2(268, 0), corner - Vector2(0, 181)]), Toon.GOLD)
+	draw_line(corner - Vector2(268, 0), corner - Vector2(0, 181), Toon.INK, 20, true)
+	draw_line(corner - Vector2(268, 0), corner - Vector2(0, 181), Toon.PAPER, 9, true)
+	_action(_attack_rect(), "공격", ATTACK, _attack_id >= 0)
+	_action(_guard_rect(), "방어", DEFEND, _guard_id >= 0)
+	_action(_jump_rect(), "점프", JUMP, _jump_id >= 0)
 	var base := _stick_origin if _stick_id >= 0 else _stick_home()
-	var br := STICK_R * 1.15
-	draw_texture_rect(_t("joystick_base"), Rect2(base - Vector2(br, br), Vector2(br, br) * 2.0), false, Color(1, 1, 1, 0.9 if _stick_id >= 0 else 0.6))
-	var k := base
+	draw_texture_rect(BASE, Rect2(base - Vector2(100, 100), Vector2(200, 200)), false)
 	if _stick_id >= 0:
-		k = _stick_origin + (_stick_pos - _stick_origin).limit_length(STICK_R)
-	var kr := 38.0
-	draw_texture_rect(_t("joystick_knob"), Rect2(k - Vector2(kr, kr), Vector2(kr, kr) * 2.0), false, Color(1, 1, 1, 0.95 if _stick_id >= 0 else 0.7))
+		# 원화 중앙의 고정 손잡이를 가리고 실제 드래그 위치에 손잡이를 그린다.
+		draw_circle(base, 44, Color("#556139"))
+		var knob := base + (_stick_pos - base).limit_length(STICK_R)
+		draw_texture_rect(KNOB, Rect2(knob - Vector2(48, 48), Vector2(96, 96)), false)

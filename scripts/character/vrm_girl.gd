@@ -83,7 +83,7 @@ var gait_run := "jog"
 ## 실제 이동 속도(m/s). 플레이어가 매 물리 틱 넣어 준다. 음수면 move01/run01 과 아래 기준 속도로 짐작
 var move_speed := -1.0
 var walk_speed_ref := 1.4
-var run_speed_ref := 3.0
+var run_speed_ref := 3.6
 static var _gait_cache := {}    # 이름 → {n, period, speed, q: {키: Array[Quaternion]}, hips: Array[Vector3]}
 var _gait_phase := 0.0          # 0~1 한 주기
 var _gait_w := 0.0              # 모션캡처 섞는 비율 (0 = 코드 자세)
