@@ -38,7 +38,14 @@ void fragment() {
     float mask = (1.0-smoothstep(1.45,2.35,road))*smoothstep(-67.0,-63.0,p.x)*(1.0-smoothstep(-8.0,-4.0,p.x));
     float square = 1.0 - smoothstep(8.0,11.0,length(p+vec2(46.,0.))+n2);
     vec3 soil = mix(vec3(0.32,0.18,0.08),vec3(0.65,0.46,0.23),n2);
-    ALBEDO = mix(col, soil, max(mask,square));
+    // Staggered paving around the well, fading into the dirt road.
+    vec2 cell = p * vec2(1.65, 2.5) + 0.13 * vec2(n1, n2);
+    cell.x += 0.5 * mod(floor(cell.y), 2.0);
+    float tint = fract(sin(dot(floor(cell), vec2(27.1, 61.7))) * 4375.3);
+    vec2 edge = abs(fract(cell) - 0.5);
+    float joint = smoothstep(0.41, 0.49, length(max(edge - 0.34, 0.0)) + 0.34);
+    vec3 stone = vec3(0.26, 0.205, 0.155) * (0.82 + 0.32*tint - 0.36*joint);
+    ALBEDO = mix(mix(col, soil, mask), stone, square);
     ROUGHNESS = 1.0;
     SPECULAR = 0.0;
 }

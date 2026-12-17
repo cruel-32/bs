@@ -3,10 +3,8 @@ extends Node3D
 const Terrain := preload("res://scripts/world/terrain.gd")
 const Toon := preload("res://scripts/ui/toon.gd")
 const WOOD := Color("#643931")
-const PLASTER := Color("#ffe3af")
 const STONE := Color("#857e88")
 const GOLD := Color("#ffc05c")
-const TEAL := Color("#277384")
 const RED := Color("#a33837")
 const CENTER := Vector3(-46, 0, 0)
 var field: Node
@@ -52,10 +50,11 @@ func _part(position_: Vector3, dimensions: Vector3, color: Color, rotation_ := V
 	field._add_scenery(mesh, materials[color], Transform3D(basis_, position_))
 
 
-func _solid(at: Vector3, dimensions: Vector3, layer := 2) -> void:
+func _solid(at: Vector3, dimensions: Vector3, layer := 2, yaw := 0.0) -> void:
 	var body := StaticBody3D.new()
 	body.collision_layer = layer
 	body.position = at
+	body.rotation.y = yaw
 	var collision := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = dimensions
@@ -64,52 +63,124 @@ func _solid(at: Vector3, dimensions: Vector3, layer := 2) -> void:
 	add_child(body)
 
 
-func _house(at: Vector3, yaw: float, roof: Color) -> void:
+const OAK := Color("#39251f")
+const BOARD := Color("#815132")
+const LIME := Color("#c6ac81")
+const SLATE := Color("#394052")
+const THATCH := Color("#946334")
+const CLAY := Color("#793d2a")
+const ASH := Color("#625a53")
+
+
+func _house(at: Vector3, yaw: float, roof: Color, tall := false) -> void:
 	var axes := Basis(Vector3.UP, yaw)
-	var box := func(local: Vector3, dims: Vector3, color: Color, tilt := 0.0):
-		_part(at + axes * local, dims, color, Vector3(0,yaw,tilt))
-	_solid(at + Vector3.UP * 2.5, (axes * Vector3(6,5,5)).abs())
-	box.call(Vector3(0,1.9,0), Vector3(6,3.8,5), PLASTER)
-	box.call(Vector3(0,0.3,0), Vector3(6.3,0.65,5.3), STONE)
-	for y in [0.7, 3.45]:
-		box.call(Vector3(0,y,0), Vector3(6.2,0.19,5.2), WOOD)
-	for i in 10:
-		box.call(Vector3(0,3.9+i*0.25,0), Vector3(6.0-i*0.58,0.28,4.99), PLASTER)
+	var box := func(x, y, z, w, h, d, color, roll := 0.0):
+		_part(at + axes * Vector3(x,y,z), Vector3(w,h,d), color, Vector3(0,yaw,roll))
+	var eaves := 5.5 if tall else 3.1
+	var wall := LIME if roof != THATCH else Color("#ae895e")
+	_solid(at + Vector3.UP*eaves/2, Vector3(6,eaves,5), 2, yaw)
+	box.call(0,1.5,0,6,3,5,wall)
+	box.call(0,0.32,0,6.2,0.72,5.2,ASH)
+	if tall:
+		box.call(0,4.2,0,6,2.5,5.55,wall)
+		box.call(0,2.97,0,6.35,0.3,5.88,OAK)
+		for x in range(-3,4):
+			box.call(x,2.73,0,0.2,0.26,5.8,BOARD)
+	var face := 2.78 if tall else 2.5
+	for y in [0.74,2.89,eaves]:
+		box.call(0,y,0,6.26,0.18,2*face+0.18,OAK)
+	# Close the gable under the deep overhang.
+	for i in 20:
+		box.call(0,eaves+0.09+i*0.18,0,5.98-i*0.3,0.19,face*2,wall)
 	for side in [-1,1]:
-		for x in [-2.9,-0.83,0.83,2.9]:
-			box.call(Vector3(x,2,side*2.5), Vector3(0.17,4,0.2), WOOD)
-		box.call(Vector3(side*1.78,5.0,0), Vector3(4.95,0.35,6.3), WOOD, -side*0.73)
-		for i in 6:
-			box.call(Vector3(side*(0.34+i*0.6),6.55-i*0.54,0), Vector3(0.99,0.32,6.12), roof, -side*0.66)
-		box.call(Vector3(side*1.85,2,2.56), Vector3(1.28,1.52,0.16), WOOD)
-		box.call(Vector3(side*1.85,2,2.66), Vector3(1.04,1.26,0.06), GOLD)
-		box.call(Vector3(side*1.85,2,2.71), Vector3(0.1,1.3,0.06), WOOD)
-		box.call(Vector3(side*1.85,2,2.71), Vector3(1.1,0.1,0.06), WOOD)
-		box.call(Vector3(side*1.85,1.24,2.72), Vector3(1.5,0.18,0.4), roof)
-		box.call(Vector3(side*1.5,4.44,2.56), Vector3(0.18,2.3,0.12), WOOD, -side*0.8)
-	box.call(Vector3(0,1.25,2.63), Vector3(1.5,2.5,0.15), WOOD)
-	box.call(Vector3(0.48,1.1,2.76), Vector3.ONE*0.16, GOLD)
-	box.call(Vector3(0,4.64,2.59), Vector3(1,1,0.12), WOOD, PI/4)
-	box.call(Vector3(0,4.64,2.67), Vector3(0.72,0.72,0.1), GOLD, PI/4)
-	box.call(Vector3(-1.6,5.9,-1), Vector3(0.77,3,0.77), STONE)
-	box.call(Vector3(-1.6,7.45,-1), Vector3(1,0.3,1), WOOD)
+		for x in [-2.94,-0.88,0.88,2.94]:
+			box.call(x,1.5,side*2.5,0.2,3,0.2,OAK)
+			if tall:
+				box.call(x,4.2,side*face,0.2,2.5,0.2,OAK)
+		for z in [-1.3,0,1.3]:
+			box.call(side*3,eaves/2,z,0.17,eaves,0.19,OAK)
+		for x in [-1.54,1.54]:
+			box.call(x,eaves+1.8,side*face,0.23,4.8,0.21,OAK,signf(x)*0.876)
+			box.call(x*0.60,eaves+0.73,side*face,0.15,1.95,0.16,OAK,-signf(x)*0.72)
+			if tall:
+				box.call(x,4.2,side*face,0.18,3.15,0.16,OAK,signf(x)*0.68)
+		box.call(0,eaves+1.8,side*face,0.22,3.6,0.24,OAK)
+		box.call(0,eaves+1.46,side*face,3.65,0.17,0.24,OAK)
+		box.call(side*1.8,eaves+1.52,0,5.75,0.28,face*2+1.3,OAK,-side*0.876)
+		for row in 10:
+			var x := 0.17+row*0.365
+			box.call(side*x,eaves+3.98-1.2*x,0,0.77,0.27,face*2+1.14,roof,-side*0.79)
+		for floor_index in (2 if tall else 1):
+			var y := 1.78+floor_index*2.42
+			var z := 2.62 if floor_index == 0 else face+0.12
+			var x: float = side*1.88
+			box.call(x,y,z,1.12,1.42,0.18,OAK)
+			box.call(x,y,z+0.1,0.84,1.15,0.06,Color("#db953e"))
+			box.call(x,y,z+0.16,0.09,1.2,0.07,OAK)
+			box.call(x,y+0.1,z+0.16,1,0.1,0.07,OAK)
+			box.call(x,y-0.71,z+0.1,1.38,0.14,0.4,BOARD)
+			for s in [-1,1]:
+				box.call(x+s*0.71,y,z,0.32,1.22,0.13,BOARD)
+	box.call(0,eaves+3.99,0,0.39,0.35,face*2+1.5,OAK)
+	box.call(0,1.24,2.57,1.72,2.52,0.2,OAK)
+	for i in 6:
+		box.call(-0.59+i*0.236,1.14,2.7,0.215,2.26,0.11,BOARD)
+	for y in [0.38,1.88]:
+		box.call(0,y,2.81,1.42,0.12,0.1,OAK)
+	box.call(0.48,1.08,2.86,0.16,0.16,0.16,GOLD)
+	box.call(-1.75,eaves+2.25,-1.2,0.82,4.1,0.82,ASH)
+	box.call(-1.75,eaves+4.3,-1.2,1,0.31,1,STONE)
+
+
+func _watchtower(at: Vector3) -> void:
+	_solid(at+Vector3.UP*6,Vector3(5,12,5))
+	_part(at+Vector3.UP*6,Vector3(5,12,5),ASH)
+	for side in [-1,1]:
+		for row in 16:
+			for i in 4:
+				var x := -1.94+i*1.29
+				var c := STONE if (i+row)%3 == 0 else Color("#766e63")
+				var p := Vector3(x,0.38+row*0.75,side*2.5)
+				_part(at+p,Vector3(1.25,0.71,0.18),c)
+				_part(at+Vector3(p.z,p.y,p.x),Vector3(0.18,0.71,1.25),c)
+		for i in range(-2,3):
+			_part(at+Vector3(i*1.24,13,side*2.84),Vector3(0.76,1.35,0.58),ASH)
+			_part(at+Vector3(side*2.84,13,i*1.24),Vector3(0.58,1.35,0.76),ASH)
+		for y in [5,9]:
+			_part(at+Vector3(2.62,y,side*1.3),Vector3(0.12,1.65,0.29),OAK)
+	for y in [0.5,11.8,12.25]:
+		_part(at+Vector3.UP*y,Vector3(6.2,0.5,6.2),ASH)
+	_part(at+Vector3.UP*15,Vector3(0.15,6,0.15),OAK)
+	_part(at+Vector3(0,17,1.6),Vector3(0.14,1.48,3.2),RED)
+	_part(at+Vector3(2.68,9.5,0),Vector3(0.16,4,1.44),RED)
+	_part(at+Vector3(2.79,9.7,0),Vector3(0.1,0.78,0.78),GOLD,Vector3(PI/4,0,0))
+
+
+func _market(at: Vector3) -> void:
+	_solid(at+Vector3.UP*0.5,Vector3(1.6,1,4))
+	_part(at+Vector3.UP*0.5,Vector3(1.6,1,4),BOARD)
+	for s in [-1,1]:
+		for x in [-0.7,0.7]:
+			_part(at+Vector3(x,1.45,s*1.88),Vector3(0.14,2.9,0.14),OAK)
+	for i in 9:
+		var c := RED if i%2 else LIME
+		var z := (i-4)*0.5
+		_part(at+Vector3(0,2.88,z),Vector3(2.7,0.12,0.5),c,Vector3(0,0,-0.22))
+		_part(at+Vector3(1.29,2.44,z),Vector3(0.09,0.36,0.5),c)
+		for j in 4:
+			_part(at+Vector3(j*0.31-0.5,1.14,z*0.86),Vector3.ONE*0.24,RED if i<5 else GOLD,Vector3(i,j,0))
 
 
 func _village() -> void:
-	for side in [-1,1]:
-		for x in [-8, 3, 13]:
-			_house(CENTER + Vector3(x,0,side*10), PI if side == 1 else 0.0, TEAL if x == 3 else RED)
-	_house(CENTER + Vector3(-15,0,0), PI/2, TEAL)
-	var tower := CENTER + Vector3(-15,0,-6)
-	_solid(tower + Vector3.UP*5, Vector3(4,10,4))
-	_part(tower + Vector3.UP*5, Vector3(4,10,4), PLASTER)
-	for y in [1,7,10]:
-		_part(tower + Vector3.UP*y, Vector3(4.6,0.5,4.6), WOOD)
-	for side in [-1,1]:
-		_part(tower + Vector3(2.02,8.5,side*0.8), Vector3(0.1,1.7,0.75), WOOD)
-	_part(tower + Vector3.UP*13, Vector3(8,7,8), TEAL, Vector3.ZERO, cone)
-	_part(tower + Vector3.UP*17, Vector3(0.13,3,0.13), WOOD)
-	_part(tower + Vector3(1.15,18,0), Vector3(2.3,1,0.12), RED)
+	_house(CENTER+Vector3(13,0,-10),-0.62,THATCH)
+	_house(CENTER+Vector3(3,0,-12),-0.16,CLAY,true)
+	_house(CENTER+Vector3(-8,0,-10),0.54,SLATE)
+	_house(CENTER+Vector3(-16,0,3),1.7,CLAY,true)
+	_house(CENTER+Vector3(-8,0,12),2.56,THATCH)
+	_house(CENTER+Vector3(2,0,10),3.31,SLATE,true)
+	_house(CENTER+Vector3(14,0,9),3.94,CLAY)
+	_watchtower(CENTER+Vector3(-16,0,-6))
+	_market(CENTER+Vector3(-9,0,1))
 	var sign := Vector3(-10,0,1)
 	spots["표지판 읽기"] = sign
 	_part(sign + Vector3.UP, Vector3(0.19,2,0.19), WOOD)
@@ -124,17 +195,24 @@ func _village() -> void:
 	var well := CENTER + Vector3(0,0,-2)
 	spots["우물물 마시기"] = well
 	_solid(well + Vector3.UP*0.5, Vector3(2.5,1,2.5))
-	for i in 12:
-		var a := TAU*i/12
-		_part(well + Vector3(sin(a)*1.22,0.5,cos(a)*1.22), Vector3(0.65,1,0.38), STONE, Vector3(0,a,0))
+	for course in 4:
+		for i in 14:
+			var a := TAU*(i+0.5*(course%2))/14
+			var rim := course == 3
+			var stone := ASH if (course+i)%3 == 0 else STONE
+			_part(well + Vector3(sin(a)*1.22,0.14+course*0.28,cos(a)*1.22),
+				Vector3(0.58,0.26,0.52 if rim else 0.35),stone,Vector3(0,a,0))
+	_part(well + Vector3.UP*2.25, Vector3(3.1,0.18,0.18), OAK)
+	_part(well + Vector3.UP*1.86, Vector3(0.055,0.86,0.055), BOARD)
+	_part(well + Vector3.UP*1.36, Vector3(0.46,0.46,0.46), BOARD)
 	_part(well + Vector3.UP*0.8, Vector3(2.35,0.1,2.35), Color("#4aaccd"), Vector3.ZERO, cone)
 	for side in [-1,1]:
 		_part(well + Vector3(side*1.25,1.7,0), Vector3(0.18,3,0.18), WOOD)
-		_part(well + Vector3(side*0.9,3.3,0), Vector3(2.2,0.22,2.7), RED, Vector3(0,0,-side*0.45))
+		_part(well + Vector3(side*0.9,3.3,0), Vector3(2.2,0.22,2.7), CLAY, Vector3(0,0,-side*0.45))
 	var post := CENTER + Vector3(9,0,3)
 	spots["마법등 전환"] = post
 	_part(post + Vector3.UP*1.2, Vector3(0.22,2.4,0.22), WOOD)
-	_part(post + Vector3.UP*3.4, Vector3(1.2,0.9,1.2), TEAL, Vector3.ZERO, cone)
+	_part(post + Vector3.UP*3.4, Vector3(1.2,0.9,1.2), SLATE, Vector3.ZERO, cone)
 	bulb.mesh = BoxMesh.new()
 	bulb.scale = Vector3(0.65,0.85,0.65)
 	bulb.position = post + Vector3.UP*2.65
