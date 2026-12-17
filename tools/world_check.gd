@@ -6,9 +6,30 @@ func _initialize():
 func check():
 	var field = load("res://scenes/main.tscn").instantiate()
 	root.add_child(field)
+	field.meadow.atlas = preload("res://scripts/world/exploration.gd").new("")
 	var village = field.get_node("Meadow")
 	var player = field.player
 	var failures := []
+	# 근거리 묶음에서 실제로 도달할 수 있는 원경 메시와 전환 순서를 검사한다.
+	var stages := {}
+	for item in field.find_children("*", "MultiMeshInstance3D", true, false):
+		if item.visibility_parent.is_empty():
+			continue
+		var parent = item.get_node(item.visibility_parent)
+		if parent is MultiMeshInstance3D:
+			if parent.visibility_parent.is_empty() or parent.multimesh.instance_count != item.multimesh.instance_count:
+				failures.append("pine billboard")
+				continue
+			var forest = parent.get_node(parent.visibility_parent)
+			if forest.visibility_range_begin <= parent.visibility_range_begin:
+				failures.append("pine range")
+		elif parent is MeshInstance3D:
+			stages[int(parent.visibility_range_begin)] = true
+			if parent.mesh.get_surface_count() != 1 or parent.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+				failures.append("cluster surface")
+	for distance in [92,112,355]:
+		if not stages.has(distance):
+			failures.append(distance)
 	if village.distant.mesh.get_surface_count() != 1:
 		failures.append("village batch")
 	for pair in [[94,false],[102,false],[111,true],[102,true],[94,false]]:

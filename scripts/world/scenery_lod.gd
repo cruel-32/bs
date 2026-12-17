@@ -67,3 +67,25 @@ static func silhouette() -> Mesh:
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	st.set_material(mat)
 	return st.commit()
+
+
+func rounded(at: Vector3, radii: Vector3, color: Color) -> void:
+	var mesh := SphereMesh.new()
+	mesh.radial_segments = 6
+	mesh.rings = 2
+	mesh.radius = 1
+	mesh.height = 2
+	append(mesh, Transform3D(Basis.from_scale(radii),at),color)
+
+
+# 가장 먼 숲은 셀 전체를 한 표면으로 만든다. 교차한 두 면은 위에서
+# 내려다볼 때에도 나무의 높이와 지형에 닿는 위치를 유지한다.
+func forest_peak(xf: Transform3D) -> void:
+	var h := xf.basis.x.length()
+	var base := xf.origin - Vector3.UP * 0.4
+	for axis in [Vector3.RIGHT,Vector3.BACK]:
+		var edge: Vector3 = axis * h * 0.32
+		for point in [base-edge,base+Vector3.UP*(h+0.4),base+edge]:
+			surface.set_normal(Vector3.UP)
+			surface.set_color(Color("#205948") if point.y == base.y else Color("#488068"))
+			surface.add_vertex(point)

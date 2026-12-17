@@ -1,0 +1,10 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/world/regions/region.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+post = Vector2(224, -736)
+roof = Color(0.4745098039215686,0.23921568627450981,0.16470588235294117,1)
+groves = 5
+seed_offset = 1729

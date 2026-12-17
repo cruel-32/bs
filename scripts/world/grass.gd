@@ -28,7 +28,7 @@ func generate(ground: Node, material: Material, density: float, extent: float, e
         _load_next()
 
 
-func stream(pos: Vector3) -> void:
+func stream(pos: Vector3, load_chunk := true) -> void:
     var key := Vector2i((Vector2(pos.x, pos.z) / CHUNK).floor())
     if key != focus:
         focus = key
@@ -45,7 +45,8 @@ func stream(pos: Vector3) -> void:
                 if not active.has(next) and x*x + z*z <= cells*cells:
                     pending.append(next)
         pending.sort_custom(func(a,b): return a.distance_squared_to(focus) < b.distance_squared_to(focus))
-    _load_next()
+    if load_chunk:
+        _load_next()
 
 
 func _load_next() -> void:
@@ -72,7 +73,7 @@ func _chunk(center: Vector2, rng: RandomNumberGenerator) -> MultiMeshInstance3D:
         var lz := rng.randf_range(-CHUNK * 0.5, CHUNK * 0.5)
         var wx := center.x + lx
         var wz := center.y + lz
-        if absf(wx) >= 510 or absf(wz) >= 510 or terrain.is_path(wx, wz):
+        if absf(wx) >= terrain.HALF-2 or absf(wz) >= terrain.HALF-2 or terrain.is_path(wx, wz):
             continue
         if _in_hole(wx, wz, holes):
             continue

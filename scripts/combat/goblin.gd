@@ -59,6 +59,7 @@ var attack_range := ATTACK_RANGE
 var lunge := 1.5                   ## 휘두를 때 앞으로 내딛는 속도
 var windup_scale := 1.0           ## 난이도용: 준비 동작 길이 배수 (쉬움 1.3, 어려움 0.8 같은 식)
 var show_bar := false              ## 머리 위 3D HP 막대 (화면 HUD 가 이름판을 그리면 끔)
+var ground_loaded: Callable
 var target: Node3D                 ## 주인공 (player)
 var spawn_pos := Vector3.ZERO
 
@@ -474,6 +475,8 @@ func _play(name_: String, restart := false, blend := 0.12) -> void:
 
 # ---------------------------------------------------------------- 매 틱
 func _physics_process(delta: float) -> void:
+	if ground_loaded.is_valid() and not ground_loaded.call(global_position):
+		return
 	if _anim:
 		_anim.speed_scale = 0.0 if _hitstop > 0.0 else _anim_speed
 	if _hitstop > 0.0:
