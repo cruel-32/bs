@@ -1,6 +1,6 @@
 extends Control
 ## 히어로툰 HUD · 1280×720 기준
-## 왼쪽 위: 초상화·이름·HP·SP·EXP·레벨 / 그 아래: 퀘스트 판(지금은 시험 전투 처치 수), 전투 기록 창
+## 왼쪽 위: 초상화·이름·HP·SP·레벨 / 그 아래: 퀘스트 판(지금은 시험 전투 처치 수), 전투 기록 창
 ## 오른쪽 위: 업데이트·메뉴·줌 +/-·지도 버튼, 미니맵(위에서 본 실제 화면), 지역 이름·좌표
 ## 가운데 아래: 스킬 1~5 카드(아이콘·커맨드 화살표·쿨타임) / 왼쪽: 아이템 칸 3개(1~3 키, 아직 아이템 없음)
 ## 머리 위: 주인공 상태 아이콘, 적 이름·레벨·HP·CC 남은 시간. 맞으면 화면 가장자리 붉게.
@@ -25,8 +25,8 @@ const Toon := preload("res://scripts/ui/toon.gd")
 const GOLD := Toon.GOLD
 const LOG_LINES := 4
 const LOG_LIFE := 9.0
-const MAP_SIZE := 170.0
-const MAP_INNER := 136.0 / 192.0   ## minimap_frame 안쪽 구멍 반지름 비율
+const MAP_SIZE := 198.0
+const MAP_INNER := 0.834   ## minimap_frame 안쪽 구멍 반지름 비율
 const MAP_RANGE := 36.0     ## 미니맵 반지름이 나타내는 거리(m)
 
 var player: Node
@@ -37,6 +37,7 @@ var _tex := {}
 var _font: Font
 var _log: Array = []          ## [글, 색, 시각]
 var _now := 0.0
+var _ring := TextureRect.new()
 var _map_rect: TextureRect
 var _map_vp: SubViewport
 var _map_cam: Camera3D
@@ -77,17 +78,33 @@ func _ready() -> void:
 	# 원래 오른쪽 위 글자 업데이트 버튼은 둥근 버튼으로 대신하고, 받는 중 막대·상태 글만 미니맵 아래에 남김
 	var ub := player.get_parent().get_node_or_null("UpdateLayer/UpdateButton")
 	if ub:
+		ub.add_to_group("battle_overlay")
 		var b := ub.get_node_or_null("Button")
 		if b:
 			b.visible = false
-		ub.offset_top = 196.0
-		ub.offset_bottom = 236.0
-	add_log("[안내] G 키 또는 왼쪽 버튼으로 시험용 고블린을 부를 수 있다", Color(0.8, 0.85, 0.95))
+		ub.offset_top = 240.0
+		ub.offset_bottom = 280.0
+	add_log("[안내] G 키 또는 소환 버튼으로 고블린을 부를 수 있다", Color(0.8, 0.85, 0.95))
 
 
 func _open_guide() -> void:
+	if get_tree().paused:
+		return
+	if player.combat.attack_held:
+		player.release_attack()
+	player.press_guard(false)
 	var guide := preload("res://scripts/ui/trial_guide.gd").new()
 	guide.player = player
+	var hidden: Array[CanvasItem] = []
+	for element in get_children() + get_tree().get_nodes_in_group("battle_overlay"):
+		if element is CanvasItem and element.visible:
+			hidden.append(element)
+			element.hide()
+	guide.tree_exiting.connect(func():
+		for element in hidden:
+			if is_instance_valid(element):
+				element.show()
+	)
 	add_child(guide)
 
 
@@ -116,6 +133,14 @@ func _make_minimap() -> void:
 	_map_cam.near = 1.0
 	_map_cam.far = 200.0
 	_map_vp.add_child(_map_cam)
+	var atlas := AtlasTexture.new()
+	atlas.atlas = preload("res://assets/ui/toon/hud_minimap_ring_empty.png")
+	atlas.region = Rect2(15, 15, 400, 400)
+	_ring.texture = atlas
+	_ring.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_ring.mouse_filter = MOUSE_FILTER_IGNORE
+	_ring.size = Vector2.ONE * 184
+	add_child(_ring)
 	_map_rect = TextureRect.new()
 	_map_rect.texture = _map_vp.get_texture()
 	_map_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -164,6 +189,7 @@ func _make_buttons() -> void:
 func _layout(s: Vector2) -> void:
 	var mx := s.x - 12.0 - MAP_SIZE
 	var ir := MAP_SIZE * 0.5 * MAP_INNER + 2.0
+	_ring.position = Vector2(mx + 7, 17)
 	_map_rect.position = Vector2(mx, 10) + Vector2(MAP_SIZE, MAP_SIZE) * 0.5 - Vector2(ir, ir)
 	_map_rect.size = Vector2(ir, ir) * 2.0
 	var bx := mx - 8.0
@@ -199,7 +225,7 @@ func _draw_all() -> void:
 	var s := size
 	_draw_player_frame()
 	_draw_quest()
-	_draw_log(s)
+	_draw_log()
 	_draw_minimap(s)
 	_draw_overheads()
 	_draw_skills(s)
@@ -225,51 +251,49 @@ func _text(p: Vector2, t: String, size: int, col := Color.WHITE, outline := 4, a
 
 func _draw_player_frame() -> void:
 	var c: Node = player.combat
-	Toon.plate(_top, Rect2(84, 19, 331, 110), Toon.PAPER, 20, true)
-	Toon.plate(_top, Rect2(113, 12, 263, 34), GOLD, 7, true)
-	_text(Vector2(147, 36), HERO_NAME, 19, Toon.INK, 0)
-	_text(Vector2(215, 35), HERO_TITLE, 12, Toon.INK, 0)
-	var hp := Rect2(117, 53, 274, 29)
-	Toon.plate(_top, hp, Color("#472432"))
+	# 새 원화의 게이지 부분만 사용해 시안의 사선 액자와 겹친다.
+	_top.draw_texture_rect_region(preload("res://assets/ui/toon/hud_player_frame_empty.png"),
+		Rect2(131, 14, 347, 134), Rect2(260, 0, 734, 283))
+	var frame := PackedVector2Array([Vector2(17, 41), Vector2(134, 25), Vector2(124, 126), Vector2(29, 140)])
+	_top.draw_colored_polygon(frame, Color("#256088"))
+	frame.append(frame[0])
+	_top.draw_polyline(frame, Toon.INK, 10, true)
+	_top.draw_polyline(frame, Toon.PAPER, 5, true)
+	var face := PackedVector2Array([Vector2(28, 7), Vector2(129, 7), Vector2(119, 122), Vector2(34, 134)])
+	var uv := PackedVector2Array()
+	for point in face:
+		uv.append((point - Vector2(5, 7)) / Vector2(146, 237))
+	_top.draw_colored_polygon(face, Color.WHITE, uv, tex("char_kimjinah_portrait"))
+	_text(Vector2(137, 52), HERO_NAME, 22, Color.WHITE, 6)
+	_text(Vector2(218, 50), HERO_TITLE, 14, GOLD, 4)
 	for ratio in [_hp_shown, _hp]:
-		var w := hp.size.x * clampf(ratio, 0, 1)
-		if w > 1:
-			Toon.plate(_top, Rect2(hp.position, Vector2(w, hp.size.y)), Toon.RED if ratio == _hp else Color("#ffa589"), minf(6, w * 0.5))
-	_text(Vector2(155, 74), "HP", 16)
-	_text(Vector2(230, 74), "%d / %d" % [int(c.hp), int(c.MAX_HP)], 16, Color.WHITE, 4, HORIZONTAL_ALIGNMENT_CENTER, 145)
-	Toon.plate(_top, Rect2(112, 90, 242, 19), Color("#193449"), 4)
-	_text(Vector2(150, 105), "SP    0", 13, Toon.BLUE, 2)
-	_top.draw_rect(Rect2(140, 116, 184, 5), Toon.INK)
-	var center := Vector2(79, 78)
-	_top.draw_circle(center + Vector2(3, 4), 66, Toon.INK)
-	_top.draw_circle(center, 66, Toon.INK)
-	_top.draw_circle(center, 62, GOLD)
-	_top.draw_circle(center, 57, Toon.BLUE)
-	_top.draw_texture_rect(tex("char_kimjinah_portrait_round"), Rect2(22, 21, 114, 114), false)
-	_top.draw_texture_rect(Toon.BURST, Rect2(84, 91, 70, 70), false)
-	_text(Vector2(104, 133), "1", 20, Toon.INK, 0, HORIZONTAL_ALIGNMENT_CENTER, 30)
+		var w := 317.0 * clampf(ratio, 0, 1)
+		if w > 0.0:
+			var skew := minf(11, w)
+			var points := PackedVector2Array([Vector2(132, 67), Vector2(132 + w, 67 - 8 * ratio), Vector2(132 + w - skew, 91 - 7 * ratio), Vector2(132, 91)])
+			_top.draw_colored_polygon(points, Toon.RED if ratio == _hp else Color("#ffa589"))
+	_text(Vector2(143, 85), "HP %d / %d" % [int(c.hp), int(c.MAX_HP)], 19, Color.WHITE, 5)
+	_text(Vector2(395, 111), "SP 0", 17, Toon.BLUE, 5)
+	_top.draw_texture_rect(Toon.BURST, Rect2(82, 87, 65, 65), false)
+	_text(Vector2(99, 118), "Lv", 11, Toon.INK, 0, HORIZONTAL_ALIGNMENT_CENTER, 30)
+	_text(Vector2(99, 132), "1", 15, Toon.INK, 0, HORIZONTAL_ALIGNMENT_CENTER, 30)
 
 
 func _draw_quest() -> void:
-	Toon.plate(_top, Rect2(17, 166, 300, 56), Toon.PAPER, 10, true)
-	Toon.plate(_top, Rect2(25, 151, 106, 26), GOLD)
-	_text(Vector2(41, 170), "!  시험 전투", 14, Toon.INK, 0)
-	_text(Vector2(36, 207), "고블린을 물리쳐라", 16, Toon.INK, 0)
-	_text(Vector2(189, 208), "%d 처치" % int(player.combat.kills), 17, GOLD, 5, HORIZONTAL_ALIGNMENT_CENTER, 98)
+	_top.draw_texture_rect(preload("res://assets/ui/toon/hud_quest_banner_empty.png"), Rect2(6, 151, 300, 85), false)
+	_text(Vector2(54, 180), "시험 전투", 16, GOLD, 5)
+	_text(Vector2(32, 213), "고블린을 물리쳐라  %d 처치" % int(player.combat.kills), 16, Toon.INK, 0)
 
 
 ## 전투 기록 창 (오래된 줄은 흐려지다 사라짐)
-func _draw_log(s: Vector2) -> void:
+func _draw_log() -> void:
 	var live: Array = []
 	for l in _log:
 		if _now - float(l[2]) < LOG_LIFE:
 			live.append(l)
 	if live.is_empty():
 		return
-	var lh := 18.0
-	var touch := DisplayServer.is_touchscreen_available() or OS.get_environment("BS_TOUCH") != ""
-	if touch and live.size() > 3:
-		live = live.slice(live.size() - 3)   # 터치 화면은 아래 아이템 칸에 닿지 않게 3줄까지
+	var lh := 20.0
 	var r := Rect2(14, 278, 360, live.size() * lh + 12)
 	Toon.plate(_top, r, Color(0.067, 0.067, 0.067, 0.78), 0)
 	for i in live.size():
@@ -277,7 +301,15 @@ func _draw_log(s: Vector2) -> void:
 		var age := _now - float(l[2])
 		var col: Color = l[1]
 		col.a = clampf((LOG_LIFE - age) / 1.5, 0.0, 1.0)
-		_text(r.position + Vector2(12, 20 + i * lh), l[0], 12, col, 3)
+		var line: String = l[0]
+		var at := r.position + Vector2(10, 21 + i * lh)
+		if line.begins_with("[") and line.contains("]"):
+			var tag := line.left(line.find("]") + 1)
+			var tint: Color = {"[전투]": Toon.RED, "[획득]": Toon.BLUE}.get(tag, GOLD)
+			_text(at, tag, 13, Color(tint, col.a), 3)
+			at.x += _font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+			line = line.trim_prefix(tag)
+		_text(at, line, 13, col, 3)
 
 
 ## 미니맵 테두리·주인공 화살표·적 점·북쪽·지역 이름
@@ -299,14 +331,12 @@ func _draw_minimap(s: Vector2) -> void:
 	var side := Vector2(-dir.y, dir.x)
 	_top.draw_colored_polygon(PackedVector2Array([center + dir * 9, center - dir * 6 + side * 6, center - dir * 3, center - dir * 6 - side * 6]), Color.WHITE)
 	_top.draw_polyline(PackedVector2Array([center + dir * 9, center - dir * 6 + side * 6, center - dir * 3, center - dir * 6 - side * 6, center + dir * 9]), Color(0.1, 0.1, 0.2), 1.5)
-	for ring in [[5, 11, Toon.INK], [5, 5, GOLD], [0, 3, Toon.INK]]:
-		_top.draw_arc(center, rad + ring[0], 0, TAU, 96, ring[2], ring[1], true)
-	var n := center - Vector2(0, rad + 6)
-	Toon.plate(_top, Rect2(o.x - 21, o.y + MAP_SIZE - 12, 184, 28), Toon.BLUE)
+	var n := center - Vector2(0, rad + 5)
+	Toon.plate(_top, Rect2(o.x + 22, o.y + MAP_SIZE + 3, 154, 26), Toon.BLUE)
 	_top.draw_circle(n, 9, Color(0.06, 0.08, 0.16))
 	_top.draw_arc(n, 9, 0, TAU, 20, GOLD, 1.5)
 	_text(n + Vector2(-9, 5), "N", 11, Color.WHITE, 0, HORIZONTAL_ALIGNMENT_CENTER, 18)
-	_text(Vector2(o.x - 21, o.y + MAP_SIZE + 8), "%s · %d, %d" % [AREA_NAME, int(p.x), int(p.z)], 13, Toon.INK, 0, HORIZONTAL_ALIGNMENT_CENTER, 184)
+	_text(Vector2(o.x + 22, o.y + MAP_SIZE + 22), "%s · %d, %d" % [AREA_NAME, int(p.x), int(p.z)], 13, Toon.INK, 0, HORIZONTAL_ALIGNMENT_CENTER, 154)
 	_text(Vector2(_btns.update.position.x - 6, 70), "업데이트 · 메뉴", 10, Color(0.9, 0.9, 0.95), 3, HORIZONTAL_ALIGNMENT_CENTER, 106)
 
 
@@ -360,17 +390,20 @@ func _draw_overheads() -> void:
 func _draw_skills(s: Vector2) -> void:
 	if not player.combat.SKILLS_ENABLED:
 		return
-	var cell := 58.0
-	var gap := 12.0
+	var cell := 66.0
+	var gap := 13.0
 	var n := Moves.SKILLS.size()
 	var x0 := s.x * 0.5 - (n * cell + (n - 1) * gap) * 0.5
-	var y0 := s.y - cell - 84.0   # 아래 커맨드 화살표가 화면 끝·브라우저 막대에 가리지 않게
+	var touch := DisplayServer.is_touchscreen_available() or OS.get_environment("BS_TOUCH") != ""
+	var y0 := s.y - (103 if touch else 153)
 	for i in n:
 		var sk: Dictionary = Moves.SKILLS[i]
 		var r := Rect2(x0 + i * (cell + gap), y0, cell, cell)
 		var cd: float = player.combat.cooldown_ratio(sk.skill)
-		Toon.plate(_top, r.grow(2), GOLD if cd <= 0 else Toon.BLUE, 5)
-		Toon.plate(_top, Rect2(r.position + Vector2(-2, cell), Vector2(cell, 21)), Toon.PAPER, 4)
+		var accent := Toon.RED if i % 2 == 0 else Toon.BLUE
+		Toon.plate(_top, r.grow(3), Toon.PAPER, 8)
+		Toon.plate(_top, r.grow(-2), Color("#532334"), 8)
+		Toon.plate(_top, Rect2(r.position + Vector2(-5, cell - 3), Vector2(cell, 23)), accent, 4)
 		var ir := r.grow(-5)
 		_top.draw_texture_rect(tex(SKILL_ICON.get(sk.skill, "icon_skill_kick")), ir, false, Color(1, 1, 1, 1) if cd <= 0.0 else Color(0.55, 0.55, 0.65))
 		if cd > 0.0:
@@ -386,31 +419,27 @@ func _draw_skills(s: Vector2) -> void:
 			var left: float = player.combat.cooldowns.get(sk.skill, 0.0)
 			var t := "%d" % int(ceil(left)) if left >= 1.0 else "%.1f" % left
 			_text(r.position + Vector2(0, cell * 0.66), t, 24, Color.WHITE, 5, HORIZONTAL_ALIGNMENT_CENTER, cell)
-		_text(r.position + Vector2(-10, cell + 16), SKILL_NAME.get(sk.skill, ""), 12, Toon.INK, 0, HORIZONTAL_ALIGNMENT_CENTER, cell + 20)
-		_draw_cmd(sk.cmd, r.position + Vector2(cell * 0.5, cell + 36), 0.5 if cd > 0.0 else 1.0)
+		_text(r.position + Vector2(-10, cell + 16), SKILL_NAME.get(sk.skill, ""), 14, Color.WHITE, 4, HORIZONTAL_ALIGNMENT_CENTER, cell + 20)
+		if not touch:
+			_draw_cmd(sk.cmd, r.position + Vector2(cell * 0.5, cell + 36), 0.5 if cd > 0.0 else 1.0)
 		_text(r.position + Vector2(4, 13), str(i + 1), 10, Color(1, 1, 1, 0.7), 3)
 
 
 ## 왼쪽: 아이템 칸 (아직 아이템이 없어 잠긴 모습). PC 는 1~3 키
 func _draw_items(s: Vector2) -> void:
-	# slot_item_frame = slot_item_normal 에서 왼쪽 떨어진 조각을 지우고 흰 안쪽을 남색으로 칠해 틀만 잘라 둔 것 (163×188)
-	var ch := 64.0
-	var cw := ch * 163.0 / 188.0
 	var touch := DisplayServer.is_touchscreen_available() or OS.get_environment("BS_TOUCH") != ""
-	# 터치: 조이스틱(반경 약 104) 위로 띄움
-	var y0 := s.y - (60.0 + 90.0 * 2.0 + 30.0 + ch + 34.0 if touch else 124.0)
+	var home := Vector2(159, s.y - (126 if touch else -36))
 	for i in ITEMS.size():
-		var r := Rect2(40 + i * (cw + 18), y0, cw, ch)
-		Toon.plate(_top, r, Color("#333344"), 6, true)
-		_text(r.position + Vector2(cw - 15, ch - 4), "0", 13, GOLD)
-		# 안쪽 칸 (원본 x 22~140, y 25~162) 가운데에 아이콘. 아직 아이템이 없어 흐리게
-		var k := cw / 163.0
-		var inner := Rect2(r.position + Vector2(22, 25) * k, Vector2(118, 137) * k)
-		var side := inner.size.x * 1.02
-		_top.draw_texture_rect(tex(ITEMS[i][0]), Rect2(inner.get_center() - Vector2(side, side) * 0.5, Vector2(side, side)), false, Color(1, 1, 1, 0.6))
-		_text(r.position + Vector2(-12, ch + 15), ITEMS[i][1], 11, Color(0.85, 0.85, 0.9), 3, HORIZONTAL_ALIGNMENT_CENTER, cw + 24)
+		var angle := deg_to_rad((i - 1) * 27.0)
+		_top.draw_set_transform(home + Vector2.UP.rotated(angle) * 148 + Vector2((i - 1) * 12, 0), angle)
+		Toon.plate(_top, Rect2(-34, -35, 68, 72), Toon.PAPER, 3)
+		_top.draw_rect(Rect2(-29, -30, 58, 61), [Color("#95275e"), Color("#145073"), Color("#964824")][i])
+		_top.draw_texture_rect(tex(ITEMS[i][0]), Rect2(-29, -29, 58, 58), false)
+		_text(Vector2(11, 27), "0", 15, Color.WHITE, 6)
+		_text(Vector2(-44, 51), ITEMS[i][1], 14, Color.WHITE, 5, HORIZONTAL_ALIGNMENT_CENTER, 88)
 		if not touch:
-			_text(r.position + Vector2(6, 14), str(i + 1), 10, Color(1, 1, 1, 0.7), 3)
+			_text(Vector2(-29, -17), str(i + 1), 13, GOLD)
+	_top.draw_set_transform(Vector2.ZERO)
 
 
 func _draw_cmd(cmd: String, center: Vector2, alpha: float) -> void:

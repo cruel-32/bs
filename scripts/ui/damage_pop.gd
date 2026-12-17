@@ -10,9 +10,9 @@ func show_hit(pos: Vector3, value: int, color: Color, strong: bool) -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
 	rotation_degrees = -5
 	var burst := TextureRect.new()
-	burst.texture = Toon.BURST
+	burst.texture = preload("res://assets/ui/toon/pop_starburst_header_empty.png")
 	burst.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	burst.size = Vector2.ONE * (106 if strong else 78)
+	burst.size = Vector2(142, 106) if strong else Vector2(109, 78)
 	burst.position = -burst.size * 0.5
 	burst.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(burst)

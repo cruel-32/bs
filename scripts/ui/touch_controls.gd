@@ -34,6 +34,7 @@ const PINCH_STILL := 30.0     # 첫 손가락이 이만큼 덜 움직였을 때�
 
 
 func _ready() -> void:
+	add_to_group("battle_overlay")
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -47,13 +48,13 @@ func _attack_rect() -> Rect2:
 
 func _stick_home() -> Vector2:
 	var s := Toon.safe_rect(get_viewport()).end
-	return Vector2(Toon.safe_rect(get_viewport()).position.x + 70.0 + STICK_R, s.y - 60.0 - STICK_R)
+	return Vector2(Toon.safe_rect(get_viewport()).position.x + 70.0 + STICK_R, s.y - 36.0 - STICK_R)
 
 
 ## 점프 버튼: 공격 버튼 바로 위
 func _jump_rect() -> Rect2:
 	var r := 44.0
-	var c := _attack_rect().get_center() + Vector2(-6.0, -140.0)
+	var c := _attack_rect().get_center() + Vector2(-2.0, -165.0)
 	return Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0)
 
 
@@ -61,7 +62,7 @@ func _guard_rect() -> Rect2:
 	# 공격 버튼 왼쪽 위에 붙여 둔다 (두 그림 테두리 사이 약 10px)
 	var jr := _attack_rect()
 	var r := 48.0
-	var c := jr.get_center() + Vector2(-118.0, -62.0)
+	var c := jr.get_center() + Vector2(-145.0, -68.0)
 	return Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0)
 
 
@@ -195,39 +196,38 @@ func _start_pinch(index: int, mate: int) -> void:
 const Toon := preload("res://scripts/ui/toon.gd")
 
 
-func _action(rect: Rect2, title: String, fill: Color, down: bool, attack := false) -> void:
-	var center := rect.get_center() + (Vector2(3, 4) if down else Vector2.ZERO)
-	var radius := rect.size.x * 0.5
-	if attack:
-		var extent := Vector2.ONE * radius * (1.18 if down else 1.32)
-		draw_texture_rect(Toon.BURST, Rect2(center - extent, extent * 2), false)
-	else:
-		draw_circle(rect.get_center() + Vector2(4, 5), radius, Toon.INK)
-		draw_circle(center, radius, Toon.INK)
-		draw_circle(center, radius - 4, fill.darkened(0.2) if down else fill)
-		draw_arc(center, radius - 9, 0, TAU, 48, Toon.INK, 2, true)
+const ATTACK := preload("res://assets/ui/toon/hud_btn_attack_burst.png")
+const DEFEND := preload("res://assets/ui/toon/hud_btn_defense.png")
+const JUMP := preload("res://assets/ui/toon/hud_btn_jump.png")
+const BASE := preload("res://assets/ui/toon/hud_joystick_base.png")
+const KNOB := preload("res://assets/ui/toon/hud_joystick_knob.png")
+
+
+func _action(rect: Rect2, title: String, art: Texture2D, down: bool) -> void:
+	var center := rect.get_center() + (Vector2(2, 4) if down else Vector2.ZERO)
+	var extent := Vector2(258, 222) if art == ATTACK else Vector2(128, 128)
+	if down:
+		extent *= 0.93
+	draw_texture_rect(art, Rect2(center - extent * 0.5, extent), false, Color.WHITE.darkened(0.18) if down else Color.WHITE)
 	var font := get_theme_default_font()
-	var fs := 30 if attack else 21
-	var at := center + Vector2(-radius, fs * 0.36)
-	draw_string_outline(font, at, title, HORIZONTAL_ALIGNMENT_CENTER, radius * 2, fs, 6, Toon.INK)
-	draw_string(font, at, title, HORIZONTAL_ALIGNMENT_CENTER, radius * 2, fs, Toon.PAPER)
+	var fs := 32 if art == ATTACK else 24
+	var at := center + Vector2(-70, extent.y * 0.46)
+	draw_string_outline(font, at, title, HORIZONTAL_ALIGNMENT_CENTER, 140, fs, 10, Toon.INK)
+	draw_string(font, at, title, HORIZONTAL_ALIGNMENT_CENTER, 140, fs, Toon.PAPER)
 
 
 func _draw() -> void:
-	_action(_attack_rect(), "공격", Toon.RED, _attack_id >= 0, true)
-	_action(_guard_rect(), "방어", Toon.BLUE, _guard_id >= 0)
-	_action(_jump_rect(), "점프", Toon.GOLD, _jump_id >= 0)
+	var corner := get_viewport_rect().size
+	draw_colored_polygon(PackedVector2Array([corner, corner - Vector2(268, 0), corner - Vector2(0, 181)]), Toon.GOLD)
+	draw_line(corner - Vector2(268, 0), corner - Vector2(0, 181), Toon.INK, 20, true)
+	draw_line(corner - Vector2(268, 0), corner - Vector2(0, 181), Toon.PAPER, 9, true)
+	_action(_attack_rect(), "공격", ATTACK, _attack_id >= 0)
+	_action(_guard_rect(), "방어", DEFEND, _guard_id >= 0)
+	_action(_jump_rect(), "점프", JUMP, _jump_id >= 0)
 	var base := _stick_origin if _stick_id >= 0 else _stick_home()
-	draw_circle(base, STICK_R, Color(0, 0, 0, 0.32))
-	draw_arc(base, STICK_R, 0, TAU, 96, Toon.INK, 6, true)
-	draw_arc(base, STICK_R - 6, 0, TAU, 96, Toon.PAPER, 3, true)
-	for i in 4:
-		var d := Vector2.UP.rotated(i * PI / 2)
-		var p := base + d * 57
-		draw_colored_polygon(PackedVector2Array([p + d * 16, p + d.orthogonal() * 10, p - d.orthogonal() * 10]), Toon.PAPER)
-	var knob := base
+	draw_texture_rect(BASE, Rect2(base - Vector2(100, 100), Vector2(200, 200)), false)
 	if _stick_id >= 0:
-		knob += (_stick_pos - base).limit_length(STICK_R)
-	draw_circle(knob, 40, Toon.INK)
-	draw_circle(knob, 35, Toon.GOLD)
-	draw_circle(knob, 26, Toon.INK, false, 2, true)
+		# 원화 중앙의 고정 손잡이를 가리고 실제 드래그 위치에 손잡이를 그린다.
+		draw_circle(base, 44, Color("#556139"))
+		var knob := base + (_stick_pos - base).limit_length(STICK_R)
+		draw_texture_rect(KNOB, Rect2(knob - Vector2(48, 48), Vector2(96, 96)), false)
