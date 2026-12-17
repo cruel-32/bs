@@ -1,11 +1,20 @@
 extends StaticBody3D
-## 충돌 높이는 상시 유지하고 64m 타일의 시각 메시만 교체한다.
+## 원경 높이만 상주하고 정밀 지형과 충돌은 64m 단위로 교체한다.
 const TILE := 64
 const STEP := 2
 const FAR_STEP := 8
-const HALF := 512
-const EDGE := 8
-const N := 513
+const HALF := 1024
+const EDGE := HALF / TILE
+const N := HALF * 2 / FAR_STEP + 1
+const WIDTH := TILE / STEP + 1
+var collisions := {}
+const REGIONS := [
+	preload("res://scripts/world/regions/east.tres"),
+	preload("res://scripts/world/regions/west.tres"),
+	preload("res://scripts/world/regions/north.tres"),
+	preload("res://scripts/world/regions/south.tres")
+]
+var _samples := {}
 const VILLAGE := Vector2(-46, 0)
 const CAMP := Vector2(92,-73)
 const LAKE := Vector2(116, 82)
@@ -18,6 +27,9 @@ var near_tiles := {}
 var installed_this_frame := false
 var _tiles := {}
 var _coarse := {}
+const GROUP := 4
+var blocks := {}
+var _counts := {}
 var _queue: Array[Vector2i] = []
 var _focus := Vector2i(999, 999)
 var _jobs := {}
@@ -34,28 +46,17 @@ func generate(material: Material) -> void:
 	heights.resize(N * N)
 	for z in N:
 		for x in N:
-			var wx := x * STEP - HALF
-			var wz := z * STEP - HALF
-			# 경계는 양쪽 해상도가 같은 직선 구간을 공유한다.
-			if wx % TILE == 0 and wz % FAR_STEP != 0:
-				var dz := posmod(wz, FAR_STEP)
-				heights[z*N+x] = lerpf(_height(wx, wz-dz), _height(wx, wz-dz+FAR_STEP), dz / 8.0)
-			elif wz % TILE == 0 and wx % FAR_STEP != 0:
-				var dx := posmod(wx, FAR_STEP)
-				heights[z*N+x] = lerpf(_height(wx-dx, wz), _height(wx-dx+FAR_STEP, wz), dx / 8.0)
-			else:
-				heights[z*N+x] = _height(wx, wz)
-	var shape := HeightMapShape3D.new()
-	shape.map_width = N
-	shape.map_depth = N
-	var scaled := heights.duplicate()
-	for i in scaled.size():
-		scaled[i] /= STEP
-	shape.map_data = scaled
-	var col := CollisionShape3D.new()
-	col.shape = shape
-	col.scale = Vector3.ONE * STEP
-	add_child(col)
+			heights[z*N+x] = _height(x*FAR_STEP-HALF,z*FAR_STEP-HALF)
+	for z in range(-EDGE, EDGE, GROUP):
+		for x in range(-EDGE, EDGE, GROUP):
+			var key := Vector2i(x,z)
+			var block := MeshInstance3D.new()
+			block.material_override = material
+			block.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			block.mesh = _mesh(_arrays(key,FAR_STEP,GROUP))
+			blocks[key] = block
+			_counts[key] = 0
+			add_child(block)
 	for z in range(-EDGE, EDGE):
 		for x in range(-EDGE, EDGE):
 			var key := Vector2i(x, z)
@@ -65,15 +66,18 @@ func generate(material: Material) -> void:
 			_coarse[key] = _mesh(_arrays(key, FAR_STEP))
 			tile.mesh = _coarse[key]
 			_tiles[key] = tile
+			tile.hide()
 			add_child(tile)
-			if x in [-1, 0] and z in [-1, 0]:
-				_install(key, _arrays(key, STEP))
+	for z in [-1,0]:
+		for x in [-1,0]:
+			var key := Vector2i(x,z)
+			_install(key, _arrays(key, STEP))
 	for axis in [Vector3.RIGHT, Vector3.BACK]:
 		for side in [-1, 1]:
 			var wall := CollisionShape3D.new()
 			var box := BoxShape3D.new()
-			box.size = Vector3(1024, 300, 1024) - axis * 1022
-			wall.position = axis * side * 510
+			box.size = Vector3(HALF*2, 400, HALF*2) - axis * (HALF*2-2)
+			wall.position = axis * side * (HALF-2)
 			wall.shape = box
 			add_child(wall)
 
@@ -84,27 +88,57 @@ func _height(x: float, z: float) -> float:
 	var edge := absf(p[d])
 	var h := _hills.get_noise_2d(x, z) * 24.0 + _detail.get_noise_2d(x, z) * 1.3
 	h *= smoothstep(flat_half, 85.0, edge)
-	h += smoothstep(340, 508, edge) * (74 + 52 * _hills.get_noise_2d(x*2, z*2))
+	h += smoothstep(840, 1020, edge) * (74 + 52 * _hills.get_noise_2d(x*2, z*2))
 	h += 78 * (1.0 - smoothstep(0, 125, p.distance_to(Vector2(145,-295))))
 	if edge < 110:
 		for spot in flat_spots:
 			h *= smoothstep(spot.z, spot.z + 10, p.distance_to(Vector2(spot.x, spot.y)))
 	h *= smoothstep(24, 36, p.distance_to(VILLAGE))
 	h *= smoothstep(10, 22, p.distance_to(CAMP))
+	if edge > 400:
+		for region in REGIONS:
+			h *= smoothstep(15,30,p.distance_to(region.post))
 	var lake := (p - LAKE) * Vector2(0.8, 1.15)
 	return lerpf(lerpf(-1.4, 1.0, smoothstep(18, 26, lake.length())), h, smoothstep(27, 55, lake.length()))
 
 
+static func at_post(p: Vector2, radius: float) -> bool:
+	for region in REGIONS:
+		if p.distance_squared_to(region.post) < radius*radius:
+			return true
+	return false
+
+
 func is_path(x: float, z: float) -> bool:
-	return Vector2(x,z).distance_to(CAMP) < 8 or (x > -66 and x < -4 and absf(z - 1.6*sin(x*0.15)) < 2.1) or Vector2(x,z).distance_to(VILLAGE) < 17 or (Vector2(x,z)-LAKE).length() < 30
+	return at_post(Vector2(x,z),10) or Vector2(x,z).distance_to(CAMP) < 8 or (x > -66 and x < -4 and absf(z - 1.6*sin(x*0.15)) < 2.1) or Vector2(x,z).distance_to(VILLAGE) < 17 or (Vector2(x,z)-LAKE).length() < 30
 
 
-func get_height(x: float, z: float) -> float:
-	var fx := clampf((x + HALF) / STEP, 0, N - 1.001)
-	var fz := clampf((z + HALF) / STEP, 0, N - 1.001)
+func _grid(x: int, z: int) -> float:
+	# 경계의 중간 점은 양쪽 LOD 모두 같은 선분을 공유한다.
+	if x % TILE != 0 and z % TILE != 0:
+		return _height(x,z)
+	return _coarse_height(x,z)
+
+
+func _coarse_height(x: float, z: float) -> float:
+	var fx := clampf((x + HALF) / FAR_STEP, 0, N - 1.001)
+	var fz := clampf((z + HALF) / FAR_STEP, 0, N - 1.001)
 	var i := int(fz) * N + int(fx)
 	return lerpf(lerpf(heights[i], heights[i+1], fx-int(fx)),
 		lerpf(heights[i+N], heights[i+N+1], fx-int(fx)), fz-int(fz))
+
+
+func get_height(x: float, z: float) -> float:
+	var a := floori(x/STEP)*STEP
+	var b := floori(z/STEP)*STEP
+	var key := Vector2i(floori(x/TILE),floori(z/TILE))
+	var t := (x-a)/STEP
+	if _samples.has(key):
+		var v: PackedVector3Array = _samples[key]
+		var i := ((b-key.y*TILE)/STEP)*WIDTH + (a-key.x*TILE)/STEP
+		return lerpf(lerpf(v[i].y,v[i+1].y,t),lerpf(v[i+WIDTH].y,v[i+WIDTH+1].y,t),(z-b)/STEP)
+	return lerpf(lerpf(_grid(a,b),_grid(a+STEP,b),t),
+		lerpf(_grid(a,b+STEP),_grid(a+STEP,b+STEP),t),(z-b)/STEP)
 
 
 func get_slope(x: float, z: float) -> float:
@@ -115,17 +149,25 @@ func get_normal(x: float, z: float) -> Vector3:
 	return Vector3(get_height(x-2,z)-get_height(x+2,z), 4, get_height(x,z-2)-get_height(x,z+2)).normalized()
 
 
-func _arrays(key: Vector2i, stride: int) -> Array:
+func _arrays(key: Vector2i, stride: int, span := 1) -> Array:
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var indices := PackedInt32Array()
-	var width := TILE / stride + 1
+	var width := TILE * span / stride + 1
+	# 한 칸씩 여유를 두어 법선 계산에서 높이 노이즈를 반복하지 않는다.
+	var pitch := width+2
+	var grid := PackedFloat32Array()
+	grid.resize(pitch*pitch)
+	for row in pitch:
+		for col in pitch:
+			var x := key.x*TILE + (col-1)*stride
+			var z := key.y*TILE + (row-1)*stride
+			grid[row*pitch+col] = _coarse_height(x,z) if stride == FAR_STEP else _grid(x,z)
 	for row in width:
 		for col in width:
-			var x := key.x * TILE + col * stride
-			var z := key.y * TILE + row * stride
-			verts.append(Vector3(x, heights[((z+HALF)/STEP)*N + (x+HALF)/STEP], z))
-			normals.append(get_normal(x,z))
+			var i := (row+1)*pitch+col+1
+			verts.append(Vector3(key.x*TILE+col*stride,grid[i],key.y*TILE+row*stride))
+			normals.append(Vector3(grid[i-1]-grid[i+1],stride*2,grid[i-pitch]-grid[i+pitch]).normalized())
 			if row < width-1 and col < width-1:
 				var a := row * width + col
 				indices.append_array(PackedInt32Array([a,a+1,a+width,a+1,a+width+1,a+width]))
@@ -143,16 +185,51 @@ func _mesh(data: Array) -> ArrayMesh:
 	return mesh
 
 
+# 한 블록에 정밀 타일이 하나라도 있으면 그 블록만 16개 타일로 나눈다.
+func _update_block(key: Vector2i, delta: int) -> void:
+	var origin := Vector2i((Vector2(key)/GROUP).floor())*GROUP
+	_counts[origin] += delta
+	var split: bool = _counts[origin] > 0
+	if blocks[origin].visible != split:
+		return
+	blocks[origin].visible = not split
+	for z in GROUP:
+		for x in GROUP:
+			_tiles[origin+Vector2i(x,z)].visible = split
+
+
 func _install(key: Vector2i, data: Array) -> void:
+	if collisions.has(key):
+		return
+	var shape := HeightMapShape3D.new()
+	shape.map_width = WIDTH
+	shape.map_depth = WIDTH
+	var values := PackedFloat32Array()
+	values.resize(WIDTH*WIDTH)
+	for i in values.size():
+		values[i] = data[Mesh.ARRAY_VERTEX][i].y / STEP
+	shape.map_data = values
+	var col := CollisionShape3D.new()
+	col.shape = shape
+	col.position = Vector3(key.x+0.5,0,key.y+0.5)*TILE
+	col.scale = Vector3.ONE*STEP
+	add_child(col)
+	collisions[key] = col
+	_samples[key] = data[Mesh.ARRAY_VERTEX]
 	_tiles[key].mesh = _mesh(data)
 	_tiles[key].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	near_tiles[key] = true
+	_update_block(key,1)
 	installed_this_frame = true
 
 
 func _distance(key: Vector2i) -> int:
 	var diff := (key - _focus).abs()
 	return maxi(diff.x, diff.y)
+
+
+func ground_loaded(pos: Vector3) -> bool:
+	return collisions.has(Vector2i(floori(pos.x/TILE),floori(pos.z/TILE)))
 
 
 func stream(pos: Vector3, velocity: Vector3) -> void:
@@ -165,11 +242,21 @@ func stream(pos: Vector3, velocity: Vector3) -> void:
 			if _distance(key) > 3:
 				_tiles[key].mesh = _coarse[key]
 				_tiles[key].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				collisions[key].queue_free()
+				collisions.erase(key)
+				_samples.erase(key)
 				near_tiles.erase(key)
+				_update_block(key,-1)
 		for key in _tiles:
 			if _distance(key) <= 2 and not near_tiles.has(key) and not _jobs.has(key):
 				_queue.append(key)
 		_queue.sort_custom(func(a,b): return _distance(a) < _distance(b))
+	# 순간 이동 시 발밑은 작업 스레드를 기다리지 않는다.
+	var foot := Vector2i((Vector2(pos.x,pos.z)/TILE).floor())
+	if _tiles.has(foot) and not collisions.has(foot):
+		_queue.erase(foot)
+		_install(foot,_arrays(foot,STEP))
+		return
 	for key in _jobs.keys():
 		var job: Dictionary = _jobs[key]
 		if WorkerThreadPool.is_task_completed(job.id):

@@ -73,7 +73,7 @@ func _chunk(center: Vector2, rng: RandomNumberGenerator) -> MultiMeshInstance3D:
         var lz := rng.randf_range(-CHUNK * 0.5, CHUNK * 0.5)
         var wx := center.x + lx
         var wz := center.y + lz
-        if absf(wx) >= 510 or absf(wz) >= 510 or terrain.is_path(wx, wz):
+        if absf(wx) >= terrain.HALF-2 or absf(wz) >= terrain.HALF-2 or terrain.is_path(wx, wz):
             continue
         if _in_hole(wx, wz, holes):
             continue

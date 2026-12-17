@@ -42,6 +42,7 @@ const CAVE_EXPOSURE := 0.9
 const CAVE_FOG_COLOR := Color(0.03, 0.04, 0.06)
 const CAVE_FOG_DENSITY := 0.02
 
+var meadow: Node
 var grass: Node
 var terrain: Node
 var cave: Node3D
@@ -81,7 +82,7 @@ func _ready() -> void:
 	add_child(cave)
 	cave.build()
 	_spawn_player()
-	var meadow := preload("res://scripts/world/meadow.gd").new()
+	meadow = preload("res://scripts/world/meadow.gd").new()
 	meadow.name = "Meadow"
 	add_child(meadow)
 
@@ -225,6 +226,7 @@ func _process(delta: float) -> void:
 	# 지형 설치와 풀 생성을 분산하되 풀은 연속 두 프레임 미루지 않는다.
 	grass_deferred = quality <= 2 and not grass_deferred and (terrain.installed_this_frame or Time.get_ticks_usec()-started > 1500)
 	grass.stream(player.global_position,not grass_deferred)
+	meadow.stream_regions(player.global_position+player.velocity.limit_length(8))
 	stream_ms = (Time.get_ticks_usec()-started)/1000.0
 	var target: float = cave.darkness_at(player.camera.global_position)
 	# 눈이 적응하듯 부드럽게 (약 0.4초)
@@ -566,6 +568,7 @@ func spawn_goblin(at: Vector3) -> void:
 	g.name = "Goblin"
 	g.position = _ground_point(at.x, at.z) + Vector3.UP * 0.1
 	g.target = player
+	g.ground_loaded = terrain.ground_loaded
 	add_child(g)
 
 

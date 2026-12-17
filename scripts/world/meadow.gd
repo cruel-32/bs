@@ -11,6 +11,11 @@ const Scenery := preload("res://scripts/world/scenery_lod.gd")
 var village_mesh := Scenery.new()
 var detailed := Node3D.new()
 var distant := MeshInstance3D.new()
+var forest := preload("res://scripts/world/forest_regions.gd").new()
+var buildings := {}
+var post_views := {}
+var solid_parent: Node3D
+var lamp_on := true
 var field: Node
 var cube := BoxMesh.new()
 var cone := CylinderMesh.new()
@@ -33,6 +38,7 @@ func _ready() -> void:
 	cone.top_radius = 0
 	cone.bottom_radius = 0.5
 	cone.height = 1
+	solid_parent = detailed
 	add_child(detailed)
 	_village()
 	field._flush_scenery(0.0,detailed)
@@ -40,7 +46,18 @@ func _ready() -> void:
 	distant.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	distant.hide()
 	add_child(distant)
+	for settings in Terrain.REGIONS:
+		var base := Vector3(settings.post.x,0,settings.post.y)
+		village_mesh = Scenery.new()
+		_tower_view(base+Vector3(-6,0,-4))
+		_roof_view(base+Vector3(5,0,-4),-0.3,settings.roof,3.1)
+		var view := MeshInstance3D.new()
+		view.mesh = village_mesh.finish()
+		view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		post_views[settings.post] = view
+		add_child(view)
 	village_mesh = null
+	solid_parent = self
 	_camp()
 	field._flush_scenery()
 	_wilds()
@@ -69,7 +86,7 @@ func _solid(at: Vector3, dimensions: Vector3, layer := 2, yaw := 0.0) -> void:
 	shape.size = dimensions
 	collision.shape = shape
 	body.add_child(collision)
-	add_child(body)
+	solid_parent.add_child(body)
 
 
 const OAK := Color("#39251f")
@@ -81,17 +98,23 @@ const CLAY := Color("#793d2a")
 const ASH := Color("#625a53")
 
 
-func _house(at: Vector3, yaw: float, roof: Color, tall := false) -> void:
-	var axes := Basis(Vector3.UP, yaw)
-	var box := func(x, y, z, w, h, d, color, roll := 0.0):
-		_part(at + axes * Vector3(x,y,z), Vector3(w,h,d), color, Vector3(0,yaw,roll))
-	var eaves := 5.5 if tall else 3.1
+func _roof_view(at: Vector3, yaw: float, roof: Color, eaves: float) -> void:
+	var axes := Basis(Vector3.UP,yaw)
 	village_mesh.block(at+Vector3.UP*eaves*0.5,Vector3(6,eaves,5.4),LIME,yaw)
 	for side in [-1,1]:
 		var offset := axes*Vector3(side*1.8,eaves+1.61,0)
 		village_mesh.block(at+offset,Vector3(5.76,0.56,6.5),roof,yaw,-side*0.876)
 	# 박공면은 용마루 아래의 빈 공간을 닫는다.
 	village_mesh.block(at+Vector3.UP*eaves,Vector3(4.24,4.24,5.4),LIME,yaw,PI/4)
+
+
+func _house(at: Vector3, yaw: float, roof: Color, tall := false) -> void:
+	var axes := Basis(Vector3.UP, yaw)
+	var box := func(x, y, z, w, h, d, color, roll := 0.0):
+		_part(at + axes * Vector3(x,y,z), Vector3(w,h,d), color, Vector3(0,yaw,roll))
+	var eaves := 5.5 if tall else 3.1
+	if village_mesh:
+		_roof_view(at,yaw,roof,eaves)
 	var wall := LIME if roof != THATCH else Color("#ae895e")
 	_solid(at + Vector3.UP*eaves/2, Vector3(6,eaves,5), 2, yaw)
 	box.call(0,1.5,0,6,3,5,wall)
@@ -147,11 +170,16 @@ func _house(at: Vector3, yaw: float, roof: Color, tall := false) -> void:
 	box.call(-1.75,eaves+4.3,-1.2,1,0.31,1,STONE)
 
 
-func _watchtower(at: Vector3) -> void:
+func _tower_view(at: Vector3) -> void:
 	village_mesh.block(at+Vector3.UP*6,Vector3(5.2,12,5.2),STONE)
 	village_mesh.block(at+Vector3.UP*12.35,Vector3(6.2,1.5,6.2),ASH)
 	village_mesh.block(at+Vector3.UP*15,Vector3(0.22,6,0.22),OAK)
 	village_mesh.block(at+Vector3(0,17,1.6),Vector3(0.2,1.5,3.2),RED)
+
+
+func _watchtower(at: Vector3) -> void:
+	if village_mesh:
+		_tower_view(at)
 	_solid(at+Vector3.UP*6,Vector3(5,12,5))
 	_part(at+Vector3.UP*6,Vector3(5,12,5),ASH)
 	for side in [-1,1]:
@@ -210,7 +238,7 @@ func _village() -> void:
 	text.font_size = 48
 	text.pixel_size = 0.007
 	text.position = sign + Vector3(0,1.6,0.13)
-	add_child(text)
+	detailed.add_child(text)
 	var well := CENTER + Vector3(0,0,-2)
 	spots["우물물 마시기"] = well
 	_solid(well + Vector3.UP*0.5, Vector3(2.5,1,2.5))
@@ -236,16 +264,17 @@ func _village() -> void:
 	bulb.scale = Vector3(0.65,0.85,0.65)
 	bulb.position = post + Vector3.UP*2.65
 	bulb.material_override = StandardMaterial3D.new()
-	add_child(bulb)
+	detailed.add_child(bulb)
 	lamp.position = bulb.position
 	lamp.light_color = GOLD
 	lamp.light_energy = 4
 	lamp.omni_range = 7
-	add_child(lamp)
-	_light(true)
+	detailed.add_child(lamp)
+	_light(lamp_on)
 
 
 func _light(on: bool) -> void:
+	lamp_on = on
 	lamp.visible = on
 	var mat := bulb.material_override as StandardMaterial3D
 	mat.albedo_color = GOLD if on else WOOD
@@ -279,17 +308,7 @@ func _wilds() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1734
 	var pine := Color("#216658")
-	var tree := Scenery.new().pine()
-	for i in 90:
-		var grove := Vector2(rng.randf_range(-390,390),rng.randf_range(-390,390))
-		for j in 16:
-			var p := grove + Vector2(rng.randf_range(-28,28),rng.randf_range(-28,28))
-			if p.length() < 100 or p.distance_to(Terrain.CAMP) < 14 or p.distance_to(Terrain.LAKE) < 54:
-				continue
-			var root := Vector3(p.x,field.terrain.get_height(p.x,p.y),p.y)
-			var h := rng.randf_range(4,10)
-			field._add_scenery(tree, tree.surface_get_material(0), Transform3D(Basis.from_scale(Vector3.ONE*h),root))
-	field._flush_scenery(138.0,self,Scenery.silhouette())
+	forest.stream(self,field,Vector3.ZERO)
 	var lake := Terrain.LAKE
 	var water := CylinderMesh.new()
 	water.height = 1
@@ -382,7 +401,48 @@ func _use() -> void:
 			_notify("마법등을 켰다." if lamp.visible else "마법등을 껐다.")
 
 
+func stream_regions(pos: Vector3) -> void:
+	var distance := pos.distance_to(CENTER)
+	if detailed != null and distance > 260:
+		detailed.queue_free()
+		detailed = null
+		distant.show()
+	elif detailed == null and distance < 210:
+		detailed = Node3D.new()
+		detailed.visible = not distant.visible
+		add_child(detailed)
+		solid_parent = detailed
+		lamp = OmniLight3D.new()
+		bulb = MeshInstance3D.new()
+		_village()
+		field._flush_scenery(0.0,detailed)
+		solid_parent = self
+	var point := Vector2(pos.x,pos.z)
+	for settings in Terrain.REGIONS:
+		var post: Vector2 = settings.post
+		var d := point.distance_to(post)
+		if buildings.has(post):
+			if d > 180:
+				post_views[post].show()
+				buildings[post].queue_free()
+				buildings.erase(post)
+		elif d < 145:
+			post_views[post].hide()
+			var region := Node3D.new()
+			add_child(region)
+			buildings[post] = region
+			solid_parent = region
+			var base := Vector3(post.x,0,post.y)
+			_watchtower(base+Vector3(-6,0,-4))
+			_house(base+Vector3(5,0,-4),-0.3,settings.roof)
+			field._flush_scenery(0.0,region)
+			solid_parent = self
+	forest.stream(self,field,pos)
+
+
 func update_village_lod(camera: Vector3) -> void:
+	if detailed == null:
+		return
 	var distance := camera.distance_to(CENTER)
 	if distance > 110 or distance < 95:
 		var far := distance > 110
