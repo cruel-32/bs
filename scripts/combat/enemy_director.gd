@@ -46,6 +46,15 @@ func _physics_process(delta: float) -> void:
 			_holders.erase(e)
 
 
+## 구역 해제 또는 적 제거 시 공격권과 대기열을 모두 정리한다.
+func forget(enemy: Node) -> void:
+	_holders.erase(enemy)
+	_pool.erase(enemy)
+	_since.erase(enemy)
+	_rest_until.erase(enemy)
+	_wanting.erase(enemy)
+
+
 func used(pool := "melee") -> int:
 	var n := 0
 	for e in _holders:

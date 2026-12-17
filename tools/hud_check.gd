@@ -17,6 +17,11 @@ func _run() -> void:
 			hud = control
 			break
 	assert(hud != null)
+	var meadow = field.get_node("Meadow")
+	hud._btns.menu.pressed.emit()
+	assert(meadow.stats.visible and meadow.record_button.visible)
+	hud._btns.menu.pressed.emit()
+	assert(not meadow.stats.visible and not meadow.record_button.visible)
 	var pop := preload("res://scripts/ui/damage_pop.gd").new()
 	field.add_child(pop)
 	pop.show_hit(field.player.global_position + Vector3.UP, 16, Color.WHITE, true)

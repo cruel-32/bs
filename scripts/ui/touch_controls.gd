@@ -41,6 +41,23 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
 
+func _notification(what: int) -> void:
+	if what not in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT]:
+		return
+	# 운영체제가 손을 뗀 이벤트를 전달하지 않아도 복귀 시 새 입력을 받는다.
+	_stick_id = -1
+	_cam_id = -1
+	_attack_id = -1
+	_guard_id = -1
+	_jump_id = -1
+	_pinch_id = -1
+	_pinch_other = -1
+	_drag_slot.clear()
+	_pos.clear()
+	_down.clear()
+	queue_redraw()
+
+
 func _attack_rect() -> Rect2:
 	var s := Toon.safe_rect(get_viewport()).end
 	var r := 70.0

@@ -11,6 +11,12 @@ const Scenery := preload("res://scripts/world/scenery_lod.gd")
 var village_mesh := Scenery.new()
 var detailed := Node3D.new()
 var distant := MeshInstance3D.new()
+var forest := preload("res://scripts/world/forest_regions.gd").new()
+var buildings := {}
+var post_views := {}
+var solid_parent: Node3D
+var lamp_on := true
+var atlas := preload("res://scripts/world/exploration.gd").new()
 var field: Node
 var cube := BoxMesh.new()
 var cone := CylinderMesh.new()
@@ -23,9 +29,7 @@ var prompt := Button.new()
 var stats := Label.new()
 var message := Label.new()
 var remaining := 0.0
-var sample_time := 0.0
-var frames := 0
-var worst := 0.0
+var record_button := Button.new()
 var previous_tick := 0
 
 
@@ -35,6 +39,7 @@ func _ready() -> void:
 	cone.top_radius = 0
 	cone.bottom_radius = 0.5
 	cone.height = 1
+	solid_parent = detailed
 	add_child(detailed)
 	_village()
 	field._flush_scenery(0.0,detailed)
@@ -42,11 +47,23 @@ func _ready() -> void:
 	distant.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	distant.hide()
 	add_child(distant)
+	for settings in Terrain.REGIONS:
+		var base := Vector3(settings.post.x,0,settings.post.y)
+		village_mesh = Scenery.new()
+		_tower_view(base+Vector3(-6,0,-4))
+		_roof_view(base+Vector3(5,0,-4),-0.3,settings.roof,3.1)
+		var view := MeshInstance3D.new()
+		view.mesh = village_mesh.finish()
+		view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		post_views[settings.post] = view
+		add_child(view)
 	village_mesh = null
+	solid_parent = self
 	_camp()
 	field._flush_scenery()
 	_wilds()
 	field._flush_scenery(92.0)
+	_landmarks()
 	_interface()
 	_notify("서쪽 흙길을 따라가면 바람꽃 마을이 나와요.", 7)
 
@@ -71,7 +88,7 @@ func _solid(at: Vector3, dimensions: Vector3, layer := 2, yaw := 0.0) -> void:
 	shape.size = dimensions
 	collision.shape = shape
 	body.add_child(collision)
-	add_child(body)
+	solid_parent.add_child(body)
 
 
 const OAK := Color("#39251f")
@@ -83,17 +100,23 @@ const CLAY := Color("#793d2a")
 const ASH := Color("#625a53")
 
 
-func _house(at: Vector3, yaw: float, roof: Color, tall := false) -> void:
-	var axes := Basis(Vector3.UP, yaw)
-	var box := func(x, y, z, w, h, d, color, roll := 0.0):
-		_part(at + axes * Vector3(x,y,z), Vector3(w,h,d), color, Vector3(0,yaw,roll))
-	var eaves := 5.5 if tall else 3.1
+func _roof_view(at: Vector3, yaw: float, roof: Color, eaves: float) -> void:
+	var axes := Basis(Vector3.UP,yaw)
 	village_mesh.block(at+Vector3.UP*eaves*0.5,Vector3(6,eaves,5.4),LIME,yaw)
 	for side in [-1,1]:
 		var offset := axes*Vector3(side*1.8,eaves+1.61,0)
 		village_mesh.block(at+offset,Vector3(5.76,0.56,6.5),roof,yaw,-side*0.876)
 	# 박공면은 용마루 아래의 빈 공간을 닫는다.
 	village_mesh.block(at+Vector3.UP*eaves,Vector3(4.24,4.24,5.4),LIME,yaw,PI/4)
+
+
+func _house(at: Vector3, yaw: float, roof: Color, tall := false) -> void:
+	var axes := Basis(Vector3.UP, yaw)
+	var box := func(x, y, z, w, h, d, color, roll := 0.0):
+		_part(at + axes * Vector3(x,y,z), Vector3(w,h,d), color, Vector3(0,yaw,roll))
+	var eaves := 5.5 if tall else 3.1
+	if village_mesh:
+		_roof_view(at,yaw,roof,eaves)
 	var wall := LIME if roof != THATCH else Color("#ae895e")
 	_solid(at + Vector3.UP*eaves/2, Vector3(6,eaves,5), 2, yaw)
 	box.call(0,1.5,0,6,3,5,wall)
@@ -149,11 +172,16 @@ func _house(at: Vector3, yaw: float, roof: Color, tall := false) -> void:
 	box.call(-1.75,eaves+4.3,-1.2,1,0.31,1,STONE)
 
 
-func _watchtower(at: Vector3) -> void:
+func _tower_view(at: Vector3) -> void:
 	village_mesh.block(at+Vector3.UP*6,Vector3(5.2,12,5.2),STONE)
 	village_mesh.block(at+Vector3.UP*12.35,Vector3(6.2,1.5,6.2),ASH)
 	village_mesh.block(at+Vector3.UP*15,Vector3(0.22,6,0.22),OAK)
 	village_mesh.block(at+Vector3(0,17,1.6),Vector3(0.2,1.5,3.2),RED)
+
+
+func _watchtower(at: Vector3) -> void:
+	if village_mesh:
+		_tower_view(at)
 	_solid(at+Vector3.UP*6,Vector3(5,12,5))
 	_part(at+Vector3.UP*6,Vector3(5,12,5),ASH)
 	for side in [-1,1]:
@@ -212,7 +240,7 @@ func _village() -> void:
 	text.font_size = 48
 	text.pixel_size = 0.007
 	text.position = sign + Vector3(0,1.6,0.13)
-	add_child(text)
+	detailed.add_child(text)
 	var well := CENTER + Vector3(0,0,-2)
 	spots["우물물 마시기"] = well
 	_solid(well + Vector3.UP*0.5, Vector3(2.5,1,2.5))
@@ -238,16 +266,17 @@ func _village() -> void:
 	bulb.scale = Vector3(0.65,0.85,0.65)
 	bulb.position = post + Vector3.UP*2.65
 	bulb.material_override = StandardMaterial3D.new()
-	add_child(bulb)
+	detailed.add_child(bulb)
 	lamp.position = bulb.position
 	lamp.light_color = GOLD
 	lamp.light_energy = 4
 	lamp.omni_range = 7
-	add_child(lamp)
-	_light(true)
+	detailed.add_child(lamp)
+	_light(lamp_on)
 
 
 func _light(on: bool) -> void:
+	lamp_on = on
 	lamp.visible = on
 	var mat := bulb.material_override as StandardMaterial3D
 	mat.albedo_color = GOLD if on else WOOD
@@ -281,17 +310,7 @@ func _wilds() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1734
 	var pine := Color("#216658")
-	var tree := Scenery.new().pine()
-	for i in 90:
-		var grove := Vector2(rng.randf_range(-390,390),rng.randf_range(-390,390))
-		for j in 16:
-			var p := grove + Vector2(rng.randf_range(-28,28),rng.randf_range(-28,28))
-			if p.length() < 100 or p.distance_to(Terrain.CAMP) < 14 or p.distance_to(Terrain.LAKE) < 54:
-				continue
-			var root := Vector3(p.x,field.terrain.get_height(p.x,p.y),p.y)
-			var h := rng.randf_range(4,10)
-			field._add_scenery(tree, tree.surface_get_material(0), Transform3D(Basis.from_scale(Vector3.ONE*h),root))
-	field._flush_scenery(138.0,self,Scenery.silhouette())
+	forest.stream(self,field,Vector3.ZERO)
 	var lake := Terrain.LAKE
 	var water := CylinderMesh.new()
 	water.height = 1
@@ -324,7 +343,8 @@ func _interface() -> void:
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	overlay.add_to_group("battle_overlay")
-	for control in [prompt, stats, message]:
+	add_to_group("performance_overlay")
+	for control in [prompt, stats, message, record_button]:
 		overlay.add_child(control)
 		control.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 		control.add_theme_font_override("font", Toon.BODY)
@@ -339,8 +359,17 @@ func _interface() -> void:
 	prompt.pressed.connect(_use)
 	message.position += Vector2(-270,-225)
 	message.size = Vector2(540,34)
-	stats.position += Vector2(-270,-311)
-	stats.size = Vector2(540,58)
+	stats.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	stats.position += Vector2(-220,6)
+	stats.size = Vector2(440,80)
+	stats.add_theme_font_size_override("font_size",14)
+	stats.text = "프레임 측정 중…"
+	record_button.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	record_button.position += Vector2(-90,85)
+	record_button.size = Vector2(180,44)
+	record_button.focus_mode = Control.FOCUS_NONE
+	record_button.text = "20분 기록 시작"
+	record_button.pressed.connect(_toggle_log)
 	stats.modulate = Toon.GOLD
 	for label in [stats,message]:
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -349,7 +378,7 @@ func _interface() -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_F3:
-			stats.visible = not stats.visible
+			toggle_stats()
 		elif event.physical_keycode == KEY_E and prompt.is_visible_in_tree():
 			_use()
 
@@ -374,7 +403,48 @@ func _use() -> void:
 			_notify("마법등을 켰다." if lamp.visible else "마법등을 껐다.")
 
 
+func stream_regions(pos: Vector3) -> void:
+	var distance := pos.distance_to(CENTER)
+	if detailed != null and distance > 260:
+		detailed.queue_free()
+		detailed = null
+		distant.show()
+	elif detailed == null and distance < 210:
+		detailed = Node3D.new()
+		detailed.visible = not distant.visible
+		add_child(detailed)
+		solid_parent = detailed
+		lamp = OmniLight3D.new()
+		bulb = MeshInstance3D.new()
+		_village()
+		field._flush_scenery(0.0,detailed)
+		solid_parent = self
+	var point := Vector2(pos.x,pos.z)
+	for settings in Terrain.REGIONS:
+		var post: Vector2 = settings.post
+		var d := point.distance_to(post)
+		if buildings.has(post):
+			if d > 180:
+				post_views[post].show()
+				buildings[post].queue_free()
+				buildings.erase(post)
+		elif d < 145:
+			post_views[post].hide()
+			var region := Node3D.new()
+			add_child(region)
+			buildings[post] = region
+			solid_parent = region
+			var base := Vector3(post.x,0,post.y)
+			_watchtower(base+Vector3(-6,0,-4))
+			_house(base+Vector3(5,0,-4),-0.3,settings.roof)
+			field._flush_scenery(0.0,region)
+			solid_parent = self
+	forest.stream(self,field,pos)
+
+
 func update_village_lod(camera: Vector3) -> void:
+	if detailed == null:
+		return
 	var distance := camera.distance_to(CENTER)
 	if distance > 110 or distance < 95:
 		var far := distance > 110
@@ -388,6 +458,9 @@ func _process(delta: float) -> void:
 	if camera:
 		update_village_lod(camera.global_position)
 	var pos: Vector3 = field.player.global_position
+	var found := atlas.visit(Vector2(pos.x,pos.z))
+	if not found.is_empty():
+		_notify("장소 발견 · " + found)
 	nearest = ""
 	for key in spots:
 		if pos.distance_to(spots[key]) < 3.6:
@@ -398,14 +471,97 @@ func _process(delta: float) -> void:
 	message.visible = remaining > 0
 	var now := Time.get_ticks_usec()
 	if previous_tick > 0:
-		worst = maxf(worst, (now-previous_tick)/1000.0)
+		_measure((now-previous_tick)/1000.0,pos)
 	previous_tick = now
-	frames += 1
-	sample_time += delta
-	if sample_time >= 0.5:
-		stats.text = "%d FPS · %.1f ms · 최대 %.1f ms · 메모리 %.0f MiB\n드로우콜 %d · 프리미티브 %d · 정밀 지형 %d · 풀 %d · X %.0f  Z %.0f" % [
-			Engine.get_frames_per_second(),sample_time*1000/frames,worst,Performance.get_monitor(Performance.MEMORY_STATIC)/1048576,
-			Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),field.terrain.near_tiles.size(),field.grass.active.size(),pos.x,pos.z]
-		frames = 0
-		worst = 0
-		sample_time = 0
+
+
+func toggle_stats() -> void:
+	stats.visible = not stats.visible
+	record_button.visible = stats.visible
+	message.position.y = get_viewport().get_visible_rect().size.y/2 - (195 if stats.visible else 225)
+
+
+func _toggle_log() -> void:
+	var starting: bool = field.budget.log_file == null
+	field.budget.toggle_log()
+	if starting and not field.budget.log_file:
+		_notify("성능 기록 파일을 열 수 없습니다.")
+	record_button.text = "기록 중지" if field.budget.log_file else "20분 기록 시작"
+
+
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_PAUSED,NOTIFICATION_UNPAUSED,NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_APPLICATION_RESUMED]:
+		previous_tick = 0
+		if is_instance_valid(field):
+			field.budget.interrupt()
+
+
+func _measure(ms: float, pos: Vector3) -> void:
+	var budget = field.budget
+	if not budget.sample(ms,field.stream_ms):
+		return
+	var memory := OS.get_static_memory_usage()/1048576.0
+	var draws := int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
+	var primitives := int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
+	var scale_3d := get_viewport().scaling_3d_scale
+	if budget.log_file:
+		budget.record(scale_3d,memory,draws,primitives,pos)
+		if budget.log_file:
+			record_button.text = "기록 중지 · %02d:%02d" % [int(budget.recorded/60),int(budget.recorded)%60]
+		else:
+			record_button.text = "20분 기록 시작"
+			_notify("20분 성능 기록을 저장했습니다.")
+	stats.text = "%.0f FPS · 평균 %.1f ms · P95 %.1f · P99 %.1f
+최대 %.1f ms · 스트리밍 %.1f ms · 3D %.0f%% · %.0f MiB
+드로우콜 %d · 프리미티브 %d · 지형 %d · 풀 %d
+X %.0f  Z %.0f" % [
+		1000.0/budget.average,budget.average,budget.p95,budget.p99,budget.worst,budget.stream_peak,scale_3d*100,memory,
+		draws,primitives,field.terrain.near_tiles.size(),field.grass.active.size(),pos.x,pos.z]
+	if budget.adjust():
+		budget.apply(get_viewport(),field.sun)
+	budget.reset_window()
+
+
+func _landmarks() -> void:
+	for i in Terrain.OUTER.size():
+		var site: Vector2 = Terrain.OUTER[i]
+		var base := Vector3(site.x,0,site.y)
+		match i:
+			0: # 동쪽 관문
+				for arch in [-1,1]:
+					for side in [-1,1]:
+						var column := base+Vector3(6*side,9,6*arch)
+						_part(column,Vector3(3,18,3),ASH)
+						_solid(column,Vector3(3,18,3))
+						var front := column+Vector3(0,1,arch*1.55)
+						_part(front,Vector3(1.95,10,0.15),RED)
+						_part(front+Vector3(0,1,arch*0.12),Vector3(1.18,1.18,0.15),GOLD,Vector3(0,0,PI/4))
+						_part(front+Vector3(0,-4.4,arch*0.12),Vector3(1.95,0.26,0.15),GOLD)
+						for y in [1,16,18]:
+							_part(column+Vector3.UP*(y-9),Vector3(4,1,4),CLAY)
+						_part(column+Vector3(-3*side,11.6,0),Vector3(8.8,2,3),ASH,Vector3(0,0,-side*0.7))
+					_part(base+Vector3(0,23.5,6*arch),Vector3(3,3,3),GOLD,Vector3(0,0,PI/4))
+			1: # 서쪽 환상 열석
+				for j in 12:
+					var angle := j*TAU/12
+					var foot := base+Vector3(sin(angle),0,cos(angle))*13
+					var h := 9.0+4*cos(angle*3)
+					_part(foot+Vector3.UP*h/2,Vector3(3,h,2.5),ASH,Vector3(0,angle,0))
+					_solid(foot+Vector3.UP*h/2,Vector3(3,h,2.5),2,angle)
+					_part(foot+Vector3.UP*(h+0.6),Vector3(3.5,1.2,3),GOLD)
+			2: # 북쪽 수정군
+				for j in 7:
+					var angle := j*TAU/7
+					var foot := base+Vector3(sin(angle),0,cos(angle))*9
+					var h := 26.0+14*cos(angle*2)
+					_part(foot+Vector3.UP*h/2,Vector3(8,h,8),Color("#49c6d7"),Vector3.ZERO,cone)
+					_solid(foot+Vector3.UP*3,Vector3(4,6,4))
+			3: # 남쪽 신전
+				for side in [-1,1]:
+					for j in 5:
+						var column := base+Vector3(side*8,6,j*5-10)
+						_part(column,Vector3(2,12,2),LIME)
+						_solid(column,Vector3(2,12,2))
+						_part(column+Vector3.UP*6,Vector3(3,1,3),GOLD)
+					_part(base+Vector3(side*5,15,0),Vector3(12,1,25),CLAY,Vector3(0,0,-side*0.45))
+		field._flush_scenery(600.0,self)
