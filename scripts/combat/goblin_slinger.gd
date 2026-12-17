@@ -16,6 +16,7 @@ const SLINGER_KINDS := {
 		"raise_from": 0.3, "raise_to": 3.8, "strike_to": 4.1, "recover_to": 4.9},
 }
 const ROCK_DMG := 12.0
+const FORK_TIP := Vector3(0.11, 0.24, 0.0)   ## 새총 오른쪽 가지 끝 (화면에서 잘 보이게 실제보다 크게)
 
 var _fork: Node3D
 var _bands: Array[MeshInstance3D] = []
@@ -128,9 +129,9 @@ func _make_weapon(m: Node) -> void:
 	_fork = Node3D.new()
 	_fork.top_level = true
 	add_child(_fork)
-	_fork.add_child(_stick(Vector3(0, -0.11, 0), Vector3(0, 0.0, 0), 0.022, wood))
-	_fork.add_child(_stick(Vector3(0, 0.0, 0), Vector3(-0.07, 0.15, 0), 0.016, wood))
-	_fork.add_child(_stick(Vector3(0, 0.0, 0), Vector3(0.07, 0.15, 0), 0.016, wood))
+	_fork.add_child(_stick(Vector3(0, -0.17, 0), Vector3(0, 0.0, 0), 0.032, wood))
+	_fork.add_child(_stick(Vector3(0, 0.0, 0), -FORK_TIP * Vector3(1, -1, 1), 0.024, wood))
+	_fork.add_child(_stick(Vector3(0, 0.0, 0), FORK_TIP, 0.024, wood))
 	var band_mat := Toon.make(Color(0.25, 0.18, 0.14), {"outline": 0.0})
 	for i in 2:
 		var b := MeshInstance3D.new()
@@ -209,7 +210,7 @@ func _update_sling() -> void:
 	side = side.normalized()
 	var z := side.cross(up).normalized()
 	_fork.global_transform = Transform3D(Basis(side, up, z), grip)
-	var tips := [_fork.global_transform * Vector3(-0.07, 0.15, 0), _fork.global_transform * Vector3(0.07, 0.15, 0)]
+	var tips := [_fork.global_transform * (FORK_TIP * Vector3(-1, 1, 1)), _fork.global_transform * FORK_TIP]
 	var end: Vector3 = pouch if drawing else (tips[0] + tips[1]) * 0.5 - up * 0.02
 	for i in 2:
 		_seg(_bands[i], tips[i], end)
