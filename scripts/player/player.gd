@@ -442,6 +442,22 @@ func grounded_for_attack() -> bool:
 	return is_on_floor() or (_coyote > 0.0 and velocity.y <= 0.5)
 
 
+func _notification(what: int) -> void:
+	if what not in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT]:
+		return
+	sim_move = Vector2.ZERO
+	sim_run = false
+	sim_jump = false
+	cmd_drag = Vector2.ZERO
+	_run_latched = false
+	_guard_jump_req = false
+	_jump_buf = 0.0
+	if is_instance_valid(combat):
+		if combat.attack_held:
+			release_attack()
+		press_guard(false)
+
+
 func press_attack(source := "touch") -> void:
 	combat.press_attack(source)
 

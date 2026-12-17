@@ -185,6 +185,11 @@ func _ready() -> void:
 	add_log("[안내] G 키 또는 소환 버튼으로 고블린을 부를 수 있다", Color(0.8, 0.85, 0.95))
 
 
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT]:
+		_fingers.clear()
+
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_M:
 		get_viewport().set_input_as_handled()
@@ -249,6 +254,8 @@ func _make_minimap() -> void:
 	_map_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 	add_child(_map_vp)
 	_map_cam = Camera3D.new()
+	# 지도는 0.5초 간격으로 위치를 즉시 갱신하므로 물리 보간을 사용하지 않는다.
+	_map_cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_map_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	_map_cam.size = MAP_RANGE * 2.0
 	_map_cam.near = 1.0
