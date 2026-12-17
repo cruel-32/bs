@@ -122,25 +122,9 @@ static func ring(parent: Node, pos: Vector3, radius := 2.0, color := Color(1, 0.
 
 ## 피해 숫자: 맞은 곳 위로 톡 튀어 올랐다 사라짐
 static func number(parent: Node, pos: Vector3, value: int, color := Color(1, 1, 1), big := false) -> void:
-	var l := Label3D.new()
-	l.text = str(value)
-	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	l.no_depth_test = true
-	l.render_priority = 6
-	l.font_size = 64 if big else 48
-	l.outline_size = 12
-	l.modulate = color
-	l.outline_modulate = Color(0.15, 0.05, 0.05)
-	l.pixel_size = 0.005
-	parent.add_child(l)
-	l.global_position = pos + Vector3(randf_range(-0.2, 0.2), 0.0, randf_range(-0.2, 0.2))
-	l.scale = Vector3.ONE * 0.6
-	var tw := l.create_tween().set_parallel()
-	tw.tween_property(l, "scale", Vector3.ONE * (1.25 if big else 1.0), 0.12).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
-	tw.tween_property(l, "position:y", l.position.y + 0.7, 0.7).set_ease(Tween.EASE_OUT)
-	tw.tween_property(l, "modulate:a", 0.0, 0.3).set_delay(0.45)
-	tw.tween_property(l, "outline_modulate:a", 0.0, 0.3).set_delay(0.45)
-	tw.chain().tween_callback(l.queue_free)
+	var pop := preload("res://scripts/ui/damage_pop.gd").new()
+	parent.add_child(pop)
+	pop.show_hit(pos, value, color, big)
 
 
 ## 머리 위 상태 글씨 (스턴·반려 등)
@@ -150,8 +134,10 @@ static func tag(parent: Node, pos: Vector3, text: String, color: Color, dur := 0
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	l.no_depth_test = true
 	l.render_priority = 6
+	l.font = preload("res://scripts/ui/toon.gd").DISPLAY
 	l.font_size = 44
-	l.outline_size = 10
+	l.outline_modulate = Color("#111111")
+	l.outline_size = 14
 	l.modulate = color
 	l.pixel_size = 0.005
 	parent.add_child(l)
