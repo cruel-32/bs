@@ -20,7 +20,7 @@ const AtelierGirl := preload("res://scripts/character/atelier_girl.gd")
 const DEFAULT_CHARACTER := "res://assets/characters/office_girl.glb"   # 12-16 삭제됨(사용자 지시) → 없으면 임시 캐릭터
 
 @export var walk_speed := 1.4   ## Quick Walk 모션캡처의 자연스러운 속도 (보폭이 맞아 발이 안 미끄러짐)
-@export var run_speed := 3.0    ## 조깅 모션캡처(Run_03 폭 75%)의 자연스러운 속도
+@export var run_speed := 3.6    ## 12-17 사용자: 20% 빠르게 (전엔 Run_03 폭 75% 모션의 자연 속도 3.0). 걸음 위상은 실제 속도/보폭으로 진행해 발이 안 미끄러지고 발 구르기만 빨라짐
 @export var accel := 14.0
 @export var air_accel := 4.0
 @export var jump_velocity := 5.2
