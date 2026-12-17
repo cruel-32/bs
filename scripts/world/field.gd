@@ -12,6 +12,7 @@ const GOBLIN_SCRIPT := preload("res://scripts/combat/goblin.gd")
 const SLINGER_SCRIPT := preload("res://scripts/combat/goblin_slinger.gd")
 const OGRE_SCRIPT := preload("res://scripts/combat/ogre.gd")
 const PLAYER_SCRIPT := preload("res://scripts/player/player.gd")
+const Horizon := preload("res://scripts/world/horizon.gd")
 const SKY_SHADER := preload("res://shaders/sky.gdshader")
 const TERRAIN_SHADER := preload("res://shaders/terrain.gdshader")
 const GRASS_SHADER := preload("res://shaders/grass.gdshader")
@@ -154,6 +155,8 @@ func _make_noise_texture(px: int, freq: float, octaves: int, seed_value: int) ->
 func _build_environment() -> void:
 	var sky_mat := ShaderMaterial.new()
 	sky_mat.shader = SKY_SHADER
+	sky_mat.set_shader_parameter("ridges",Horizon.panorama())
+	sky_mat.set_shader_parameter("linear_sky",RenderingServer.get_current_rendering_method()!="gl_compatibility")
 	sky_mat.set_shader_parameter("cloud_noise", _make_noise_texture(512, 0.006, 5, 99))
 
 	var sky := Sky.new()
@@ -171,11 +174,11 @@ func _build_environment() -> void:
 	# 대기 원근: 멀리 있는 산이 푸르게 바래 보이게
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.70, 0.80, 0.93)
-	env.fog_density = 0.00164
+	env.fog_density = 0.00145
 	env.fog_aerial_perspective = 0.30
 	env.fog_sky_affect = 0.25
 	env.fog_height = 2.0
-	env.fog_height_density = 0.008
+	env.fog_height_density = 0.0025
 
 	env.glow_enabled = true
 	env.glow_intensity = 0.3
@@ -278,6 +281,7 @@ func _build_terrain() -> void:
 	add_child(terrain)
 	mat.set_shader_parameter("roads",terrain.roads.texture())
 	mat.set_shader_parameter("lake_center",TERRAIN_SCRIPT.LAKE)
+	mat.set_shader_parameter("horizon_end",Horizon.FAR[quality])
 	terrain.generate(mat)
 
 
@@ -528,7 +532,7 @@ func _add_scenery(mesh: Mesh, mat: Material, xf: Transform3D, anchor := Vector3.
 	_scenery_groups[key].transforms.append(xf)
 
 
-func _flush_scenery(distance := 0.0, parent: Node = self, proxy: Mesh = null, start := 0.0) -> void:
+func _flush_scenery(distance := 0.0, parent: Node = self, proxy: Mesh = null, start := 0.0, treeline: Material = null) -> void:
 	var clusters := {}
 	if proxy:
 		# 3×3 소나무 셀을 원경에서 하나로 묶는다.
@@ -538,7 +542,7 @@ func _flush_scenery(distance := 0.0, parent: Node = self, proxy: Mesh = null, st
 				_builder(region).forest_peak(xf)
 		for region in _proxies:
 			var cluster := _cluster(_proxies[region],355.0,0.0,parent)
-			cluster.mesh.surface_get_material(0).cull_mode = BaseMaterial3D.CULL_DISABLED
+			cluster.mesh.surface_set_material(0,treeline)
 			clusters[region] = cluster
 	else:
 		for cell in _proxies:
@@ -592,6 +596,7 @@ func _spawn_player() -> void:
 	player.name = "Player"
 	player.position = _ground_point(0.0, 6.0) + Vector3.UP * 0.1
 	add_child(player)
+	player.camera.far = Horizon.FAR[quality]
 
 
 ## 전투 시험용 고블린 한 마리 (플레이어의 소환 버튼·G 키). 쓰러지면 사라짐

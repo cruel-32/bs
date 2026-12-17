@@ -64,6 +64,7 @@ func _ready() -> void:
 		add_child(view)
 	village_mesh = null
 	solid_parent = self
+	_keeps()
 	_camp()
 	field._flush_scenery()
 	_wilds()
@@ -627,6 +628,22 @@ X %.0f  Z %.0f" % [
 	budget.reset_window()
 
 
+func _keeps() -> void:
+	const Keep := preload("res://scripts/world/watch_keep.gd")
+	for i in Terrain.REGIONS.size():
+		var site: Vector2 = Terrain.REGIONS[i].post
+		var keep := MeshInstance3D.new()
+		keep.name = "Keep%d" % i
+		keep.mesh = Keep.new().build(i)
+		keep.position = Vector3(site.x,0,site.y)+Keep.OFFSET[i]
+		keep.rotation.y = Keep.YAW[i]
+		add_child(keep)
+		var h: float = Keep.HEIGHTS[i]
+		_solid(keep.position+Vector3.UP*(h-6)/2,Vector3(6,h+6,6),2,keep.rotation.y)
+		for side in [-1,1]:
+			_solid(keep.position+keep.basis.z*side*5.85,Vector3(5.4,12,5.6),2,keep.rotation.y)
+
+
 func _landmarks() -> void:
 	for i in Terrain.OUTER.size():
 		var site: Vector2 = Terrain.OUTER[i]
@@ -669,4 +686,4 @@ func _landmarks() -> void:
 						_solid(column,Vector3(2,12,2))
 						_part(column+Vector3.UP*6,Vector3(3,1,3),GOLD)
 					_part(base+Vector3(side*5,15,0),Vector3(12,1,25),CLAY,Vector3(0,0,-side*0.45))
-		field._flush_scenery(600.0,self)
+		field._flush_scenery(field.player.camera.far+30.0,self)
