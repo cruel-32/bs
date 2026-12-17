@@ -1,5 +1,6 @@
 extends StaticBody3D
 ## 원경 높이만 상주하고 정밀 지형과 충돌은 64m 단위로 교체한다.
+var roads := preload("res://scripts/world/roads.gd").new()
 const TILE := 64
 const STEP := 2
 const FAR_STEP := 8
@@ -106,7 +107,7 @@ static func at_post(p: Vector2, radius: float) -> bool:
 
 
 func is_path(x: float, z: float) -> bool:
-	return at_post(Vector2(x,z),10) or Vector2(x,z).distance_to(CAMP) < 8 or (x > -66 and x < -4 and absf(z - 1.6*sin(x*0.15)) < 2.1) or Vector2(x,z).distance_to(VILLAGE) < 17 or (Vector2(x,z)-LAKE).length() < 30
+	return roads.contains(x,z) or at_post(Vector2(x,z),10) or Vector2(x,z).distance_to(CAMP) < 8 or Vector2(x,z).distance_to(VILLAGE) < 17 or (Vector2(x,z)-LAKE).length() < 30
 
 
 func _grid(x: int, z: int) -> float:

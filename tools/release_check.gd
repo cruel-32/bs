@@ -57,6 +57,7 @@ func run() -> void:
 	if director.holds(enemy) or enemy._state == "windup":
 		errors.append("distant enemy holds attack")
 	player.spawn_goblin("slinger")
+	var next = get_nodes_in_group("enemy")[-1]
 	player.spawn_goblin()
 	var shots := []
 	field.child_entered_tree.connect(func(node):
@@ -66,7 +67,6 @@ func run() -> void:
 	var acquired := false
 	for i in 220:
 		await physics_frame
-		var next = get_nodes_in_group("enemy")[1]
 		if director.holds(next):
 			acquired = true
 		if not shots.is_empty():

@@ -16,8 +16,8 @@ const SKY_SHADER := preload("res://shaders/sky.gdshader")
 const TERRAIN_SHADER := preload("res://shaders/terrain.gdshader")
 const GRASS_SHADER := preload("res://shaders/grass.gdshader")
 
-const GRASS_A := Color(0.14, 0.33, 0.20)
-const GRASS_B := Color(0.39, 0.54, 0.19)
+const GRASS_A := Color(0.23, 0.45, 0.25)
+const GRASS_B := Color(0.58, 0.69, 0.29)
 
 ## 그래픽 품질 3 높음 · 2 보통 · 1 낮음 (환경 변수 AA_QUALITY 로 바꿀 수 있음, 기본: PC 3 / 웹·모바일 2)
 var quality := 3
@@ -44,6 +44,8 @@ const CAVE_EXPOSURE := 0.9
 const CAVE_FOG_COLOR := Color(0.03, 0.04, 0.06)
 const CAVE_FOG_DENSITY := 0.02
 
+var bag := preload("res://scripts/world/trade.gd").new()
+var patrols := preload("res://scripts/world/patrols.gd").new()
 var meadow: Node
 var grass: Node
 var terrain: Node
@@ -106,7 +108,6 @@ func _setup_input() -> void:
 	_add_key_action(&"move_right", [KEY_D, KEY_RIGHT])
 	_add_key_action(&"attack", [KEY_J])
 	_add_key_action(&"guard", [KEY_SPACE])
-	_add_key_action(&"jump", [KEY_SHIFT])   # 12-16 사용자: 점프 = Shift (가드 따닥 점프 대신)
 	_add_key_action(&"talk", [KEY_T])
 	_add_key_action(&"outfit", [KEY_O])
 	# 숫자 1~3 은 아이템 칸 (예정). 감정표현 키는 없음 (스토리 연출에서만 player.emote 를 부름)
@@ -123,7 +124,7 @@ func _add_key_action(action: StringName, keys: Array) -> void:
 
 
 func _in_arena_zone(x: float, z: float, margin: float) -> bool:
-	if cave.blocks(x, z) or Vector2(x,z).distance_to(TERRAIN_SCRIPT.VILLAGE) < 24:
+	if terrain.roads.contains(x,z,3) or Vector2(x,z).distance_to(TERRAIN_SCRIPT.LAKE)<42 or cave.blocks(x, z) or Vector2(x,z).distance_to(TERRAIN_SCRIPT.VILLAGE) < 24:
 		return true   # 동굴 언덕과 입구 앞은 비워 둠
 	return absf(x) < arena_half + margin and absf(z) < arena_half + margin
 
@@ -175,8 +176,8 @@ func _build_environment() -> void:
 	env.glow_hdr_threshold = 1.3
 
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.32   # spw(1.14)보다 진하게
-	env.adjustment_contrast = 1.24
+	env.adjustment_saturation = 1.12
+	env.adjustment_contrast = 1.09
 
 	# Forward+ 전용 효과 (Compatibility 렌더러에선 지원 안 됨)
 	if RenderingServer.get_current_rendering_method() == "forward_plus":
@@ -229,6 +230,7 @@ func _process(delta: float) -> void:
 	grass_deferred = quality <= 2 and not grass_deferred and (terrain.installed_this_frame or Time.get_ticks_usec()-started > 1500)
 	grass.stream(player.global_position,not grass_deferred)
 	meadow.stream_regions(player.global_position+player.velocity.limit_length(8))
+	patrols.stream(self,Vector2(player.position.x,player.position.z),delta)
 	stream_ms = (Time.get_ticks_usec()-started)/1000.0
 	var target: float = cave.darkness_at(player.camera.global_position)
 	# 눈이 적응하듯 부드럽게 (약 0.4초)
@@ -266,6 +268,7 @@ func _build_terrain() -> void:
 	terrain.flat_half = arena_half + 4.0
 	terrain.flat_spots.append_array(cave.flat_spots())
 	add_child(terrain)
+	mat.set_shader_parameter("roads",terrain.roads.texture())
 	terrain.generate(mat)
 
 
@@ -565,14 +568,17 @@ func _spawn_player() -> void:
 
 
 ## 전투 시험용 고블린 한 마리 (플레이어의 소환 버튼·G 키). 쓰러지면 사라짐
-func spawn_goblin(at: Vector3, kind := "melee") -> void:
+func spawn_goblin(at: Vector3, kind := "melee", title := "") -> CharacterBody3D:
 	var scr: Script = {"slinger": SLINGER_SCRIPT, "ogre": OGRE_SCRIPT}.get(kind, GOBLIN_SCRIPT)
 	var g: CharacterBody3D = scr.new()
 	g.name = {"slinger": "GoblinSlinger", "ogre": "Ogre"}.get(kind, "Goblin")
 	g.position = _ground_point(at.x, at.z) + Vector3.UP * 0.1
+	if not title.is_empty():
+		g.display_name = title
 	g.target = player
 	g.ground_loaded = terrain.ground_loaded
 	add_child(g)
+	return g
 
 
 func _exit_tree() -> void:

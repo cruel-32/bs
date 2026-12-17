@@ -7,7 +7,7 @@ extends Node
 ## 홀드 링크: 공격을 누르고 있는 동안 방향 입력을 넘패드 8방향+중립(5)으로 기록해 커맨드(moves.SKILLS)를 읽음.
 ##       키 그대로(W=8 위, S=2 아래, A=4 왼쪽, D=6 오른쪽, 같이 누르면 7·9·1·3). 방향 하나만 눌러선 아무 기술도 안 나감.
 ## 평타: 누를 때 방향을 넣고 있으면(같이 누름·누르고 있음) 그 방향(카메라 기준)으로 돌아서 참.
-## 가드 링크: Space 유지 = 가드(정면 피해 80% 감소), 맞기 직전 0.15초 안에 누름 = 퍼펙트 가드, 점프는 Shift(가드 중이면 가드를 풀고 바로 뜀), 누른 채 방향 = 돌진.
+## 가드 링크: Space 유지 = 가드(정면 피해 80% 감소), 맞기 직전 0.15초 안에 누름 = 퍼펙트 가드, 누른 채 방향 = 돌진.
 
 const Moves := preload("res://scripts/combat/moves.gd")
 const HitFx := preload("res://scripts/combat/hit_fx.gd")
@@ -208,20 +208,11 @@ func _read_command() -> void:
 
 
 ## 가드 누름. 누르고 있어도 가드는 GUARD.active 초 뒤 강제로 풀림.
-## (12-16 사용자: 점프는 Shift·점프 버튼으로 바뀌어 가드 따닥 점프는 없앰. 늘 false)
 func press_guard() -> bool:
 	guard_held = true
 	_guard_prev_press = _guard_press_t
 	_guard_press_t = _now
 	_input_guard()
-	return false
-
-
-## 가드 중 점프 키: 가드를 풀고 숙인 자세에서 바로 뜀 (true 면 player 가 가드 점프)
-func jump_from_guard() -> bool:
-	if _guard_t > 0.0 and _cc.is_empty() and _stagger <= 0.0:
-		_end_guard(false)
-		return true
 	return false
 
 
@@ -288,16 +279,6 @@ func _start_attack(i: int) -> void:
 		_combo = 0
 		return
 	if not player.grounded_for_attack():
-		# 점프 공격: 점프 한 번에 한 번
-		if not _air_used and (_act.is_empty() or _act.get("done", false)):
-			_air_used = true
-			var va: Vector2 = player.command_vec()
-			if va.length() >= 0.35:
-				var wa: Vector3 = player.cam_dir(va)
-				model.rotation.y = atan2(-wa.x, -wa.z)
-				_start("air_kick", false)
-			else:
-				_start("air_kick")
 		return
 	# 방향을 넣고 있으면 그쪽으로 돌아서 참 (자동 겨누기보다 우선)
 	var v: Vector2 = player.command_vec()

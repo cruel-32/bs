@@ -74,6 +74,16 @@ func _paint() -> void:
 			var a: Vector2 = AREA.position+axis*step
 			sheet.draw_line(a,a+(Vector2.ONE-axis)*528,Color(0,0,0,0.14),1)
 	sheet.draw_rect(AREA,Toon.INK,false,5)
+	for path in preload("res://scripts/world/roads.gd").PATHS:
+		var chunks := Geometry2D.intersect_polyline_with_polygon(PackedVector2Array(path),PackedVector2Array([
+			focus+Vector2(-1,-1)*span/2,focus+Vector2(1,-1)*span/2,focus+Vector2(1,1)*span/2,focus+Vector2(-1,1)*span/2]))
+		for chunk in chunks:
+			var line := PackedVector2Array()
+			for point in chunk:
+				line.append(_project(point))
+			if line.size() > 1:
+				sheet.draw_polyline(line,Color("#785031"),4,true)
+				sheet.draw_polyline(line,Color("#ffdd91"),2,true)
 	var village := _project(Terrain.VILLAGE)
 	if span < 1000 and AREA.grow(-25).has_point(village) and AREA.has_point(_project(Vector2.ZERO)):
 		sheet.draw_line(village,_project(Vector2.ZERO),Color("#b28451"),5)

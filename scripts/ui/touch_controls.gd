@@ -1,6 +1,6 @@
 extends Control
 ## 터치 조작 (모바일·태블릿·터치 웹): 왼쪽 아래 '이동' 원 근처 = 이동 조이스틱, 나머지 화면 드래그 = 카메라, 오른쪽 아래 큰 버튼 = 공격
-## 조이스틱을 끝까지 밀면 달리기. 공격 왼쪽 위 '방어' 버튼 = 누르고 있으면 가드, 빠르게 두 번 누르면 가드 자세에서 바로 점프.
+## 조이스틱을 끝까지 밀면 달리기. 공격 왼쪽 위 '방어' 버튼 = 누르고 있으면 가드
 ## 공격 연타 = 킥 4연속 콤보. 공격 버튼을 누른 채 위·아래·왼쪽·오른쪽으로 40px 밀면 홀드 링크 기술(PC 의 W·S·A·D),
 ## 밀지 않고 0.6초 누르면 차지 기술. 방어 버튼을 누른 채 밀면 그쪽(카메라 기준)으로 돌진. 두 손가락을 거의 동시에 대고 벌리거나 오므리면 카메라 줌 (화면 어디든).
 ## 오른쪽으로 카메라를 돌리던 중 오른쪽에 두 번째 손가락을 대도 줌.
@@ -21,7 +21,6 @@ var _cam_id := -1
 var _cam_last := Vector2.ZERO
 var _attack_id := -1
 var _guard_id := -1
-var _jump_id := -1
 var _pinch_id := -1          # 오른쪽 두 번째 손가락 (줌)
 var _pinch_dist := 0.0
 var _pinch_other := -1       # 줌 짝 손가락 (_cam_id 또는 조이스틱이던 손가락)
@@ -49,7 +48,6 @@ func _notification(what: int) -> void:
 	_cam_id = -1
 	_attack_id = -1
 	_guard_id = -1
-	_jump_id = -1
 	_pinch_id = -1
 	_pinch_other = -1
 	_drag_slot.clear()
@@ -67,13 +65,6 @@ func _attack_rect() -> Rect2:
 func _stick_home() -> Vector2:
 	var s := Toon.safe_rect(get_viewport()).end
 	return Vector2(Toon.safe_rect(get_viewport()).position.x + 70.0 + STICK_R, s.y - 36.0 - STICK_R)
-
-
-## 점프 버튼: 공격 버튼 바로 위
-func _jump_rect() -> Rect2:
-	var r := 44.0
-	var c := _attack_rect().get_center() + Vector2(-2.0, -171.0)
-	return Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0)
 
 
 func _guard_rect() -> Rect2:
@@ -95,14 +86,10 @@ func _input(event: InputEvent) -> void:
 		if event.pressed:
 			_pos[event.index] = event.position
 			_down[event.index] = [Time.get_ticks_msec(), event.position]
-			var on_button := _guard_rect().grow(16.0).has_point(event.position) or _attack_rect().grow(20.0).has_point(event.position) \
-				or _jump_rect().grow(12.0).has_point(event.position)
+			var on_button := _guard_rect().grow(16.0).has_point(event.position) or _attack_rect().grow(20.0).has_point(event.position)
 			var mate := -1 if on_button else _pinch_mate(event.index)
 			if _pinch_id < 0 and mate >= 0:
 				_start_pinch(event.index, mate)
-			elif _jump_rect().grow(12.0).has_point(event.position):
-				_jump_id = event.index
-				player.press_jump()
 			elif _guard_rect().grow(16.0).has_point(event.position):
 				_guard_id = event.index
 				_drag_slot[event.index] = ""
@@ -143,8 +130,6 @@ func _input(event: InputEvent) -> void:
 				_attack_id = -1
 				player.cmd_drag = Vector2.ZERO
 				player.release_attack()
-			elif event.index == _jump_id:
-				_jump_id = -1
 			elif event.index == _guard_id:
 				_guard_id = -1
 				player.press_guard(false)
@@ -219,7 +204,6 @@ const Toon := preload("res://scripts/ui/toon.gd")
 
 const ATTACK := preload("res://assets/ui/toon/hud_btn_attack_burst.png")
 const DEFEND := preload("res://assets/ui/toon/hud_btn_defense.png")
-const JUMP := preload("res://assets/ui/toon/hud_btn_jump.png")
 const BASE := preload("res://assets/ui/toon/hud_joystick_base.png")
 const KNOB := preload("res://assets/ui/toon/hud_joystick_knob.png")
 
@@ -242,7 +226,6 @@ func _draw() -> void:
 	draw_line(corner - Vector2(268, 0), corner - Vector2(0, 181), Toon.PAPER, 9, true)
 	_action(_attack_rect(), "공격", ATTACK, _attack_id >= 0)
 	_action(_guard_rect(), "방어", DEFEND, _guard_id >= 0)
-	_action(_jump_rect(), "점프", JUMP, _jump_id >= 0)
 	var base := _stick_origin if _stick_id >= 0 else _stick_home()
 	draw_texture_rect(BASE, Rect2(base - Vector2(100, 100), Vector2(200, 200)), false)
 	if _stick_id >= 0:
