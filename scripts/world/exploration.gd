@@ -49,7 +49,7 @@ func relief(terrain: Node) -> Texture2D:
 			var i := z*n+x
 			var h := heights[i]
 			var light := clampf((heights[maxi(0,i-n)]-h)*0.035,-0.2,0.2)
-			var band := clampi(floori(h*1.7+3.0),0,6) if h < 38 else 7
+			var band := clampi(floori((h+24)/8),0,6) if h < 38 else 7
 			image.set_pixel(x,z,palette[band].lightened(light))
 	texture = ImageTexture.create_from_image(image)
 	return texture

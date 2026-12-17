@@ -40,5 +40,9 @@ func test() -> void:
 		print("bridge ",p.global_position)
 		if (p.global_position.x-116)*direction < 39:
 			errors.append("bridge")
+	p.spawn_goblin("ogre")
+	await physics_frame
+	if not field.has_node("Ogre"):
+		errors.append("ogre spawn")
 	print("trails ",errors)
 	quit(int(not errors.is_empty()))
