@@ -14,8 +14,8 @@ const SKY_SHADER := preload("res://shaders/sky.gdshader")
 const TERRAIN_SHADER := preload("res://shaders/terrain.gdshader")
 const GRASS_SHADER := preload("res://shaders/grass.gdshader")
 
-const GRASS_A := Color(0.22, 0.42, 0.13)
-const GRASS_B := Color(0.36, 0.53, 0.16)
+const GRASS_A := Color(0.14, 0.33, 0.20)
+const GRASS_B := Color(0.39, 0.54, 0.19)
 
 ## 그래픽 품질 3 높음 · 2 보통 · 1 낮음 (환경 변수 AA_QUALITY 로 바꿀 수 있음, 기본: PC 3 / 웹·모바일 2)
 var quality := 3
@@ -39,6 +39,7 @@ const CAVE_EXPOSURE := 0.9
 const CAVE_FOG_COLOR := Color(0.03, 0.04, 0.06)
 const CAVE_FOG_DENSITY := 0.02
 
+var grass: Node
 var terrain: Node
 var cave: Node3D
 var env: Environment
@@ -75,6 +76,9 @@ func _ready() -> void:
 	add_child(cave)
 	cave.build()
 	_spawn_player()
+	var meadow := preload("res://scripts/world/meadow.gd").new()
+	meadow.name = "Meadow"
+	add_child(meadow)
 
 
 func _pick_quality() -> int:
@@ -111,7 +115,7 @@ func _add_key_action(action: StringName, keys: Array) -> void:
 
 
 func _in_arena_zone(x: float, z: float, margin: float) -> bool:
-	if cave.blocks(x, z):
+	if cave.blocks(x, z) or Vector2(x,z).distance_to(TERRAIN_SCRIPT.VILLAGE) < 24:
 		return true   # 동굴 언덕과 입구 앞은 비워 둠
 	return absf(x) < arena_half + margin and absf(z) < arena_half + margin
 
@@ -210,6 +214,8 @@ func _remember_outside() -> void:
 func _process(delta: float) -> void:
 	if player == null or cave == null:
 		return
+	terrain.stream(player.global_position, player.velocity)
+	grass.stream(player.global_position)
 	var target: float = cave.darkness_at(player.camera.global_position)
 	# 눈이 적응하듯 부드럽게 (약 0.4초)
 	_darkness = move_toward(_darkness, target, delta * 2.5) if absf(target - _darkness) < 0.3 \
@@ -255,15 +261,15 @@ func _build_grass() -> void:
 	mat.set_shader_parameter("noise_tex", noise_tex)
 	mat.set_shader_parameter("grass_a", GRASS_A)
 	mat.set_shader_parameter("grass_b", GRASS_B)
-	mat.set_shader_parameter("tip_color", Color(0.60, 0.70, 0.30))
+	mat.set_shader_parameter("tip_color", Color(0.53, 0.66, 0.24))
 	mat.set_shader_parameter("rim_strength", 0.0)
 	mat.set_shader_parameter("shade_softness", 0.25)
 
-	var grass := GRASS_SCRIPT.new()
+	grass = GRASS_SCRIPT.new()
 	grass.name = "Grass"
 	add_child(grass)
 	# lawn_half 를 주지 않음: spw 는 낙석 표시 때문에 중앙 풀을 깎았지만 여기선 필드 전체에 풀
-	grass.generate(terrain, mat, grass_density, grass_radius, rng, -1.0, cave.grass_holes())
+	grass.generate(terrain, mat, grass_density, grass_radius, cave.grass_holes())
 
 
 # ---------------------------------------------------------------- 나무 / 바위 / 유적
@@ -279,8 +285,8 @@ func _scatter_trees() -> void:
 	_leaf_mesh = SphereMesh.new()
 	_leaf_mesh.radius = 1.0
 	_leaf_mesh.height = 2.0
-	_leaf_mesh.radial_segments = 20
-	_leaf_mesh.rings = 10
+	_leaf_mesh.radial_segments = 10
+	_leaf_mesh.rings = 5
 	var trunk_mat := Toon.make(Color(0.42, 0.30, 0.20), {"rim_strength": 0.15})
 	var leaf_mats: Array[ShaderMaterial] = [
 		Toon.make(Color(0.26, 0.47, 0.17), {"shade_softness": 0.15, "rim_strength": 0.45}),
@@ -446,7 +452,7 @@ func _add_scenery(mesh: Mesh, mat: Material, xf: Transform3D) -> void:
 	_scenery_groups[key].transforms.append(xf)
 
 
-func _flush_scenery() -> void:
+func _flush_scenery(distance := 0.0) -> void:
 	for group: Dictionary in _scenery_groups.values():
 		var transforms: Array = group.transforms
 		var batch := MultiMesh.new()
@@ -457,6 +463,7 @@ func _flush_scenery() -> void:
 			batch.set_instance_transform(i, transforms[i])
 		var visual := MultiMeshInstance3D.new()
 		visual.name = "Scenery"
+		visual.visibility_range_end = distance
 		visual.multimesh = batch
 		visual.material_override = group.material
 		add_child(visual)

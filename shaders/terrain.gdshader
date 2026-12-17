@@ -33,7 +33,12 @@ void fragment() {
     snow_w *= 1.0 - smoothstep(0.45, 0.65, slope);
     col = mix(col, snow_color.rgb, snow_w);
 
-    ALBEDO = col;
+    vec2 p = wpos.xz;
+    float road = abs(p.y - 1.6*sin(p.x*0.15)) + (n2-0.5)*0.9;
+    float mask = (1.0-smoothstep(1.45,2.35,road))*smoothstep(-67.0,-63.0,p.x)*(1.0-smoothstep(-8.0,-4.0,p.x));
+    float square = 1.0 - smoothstep(8.0,11.0,length(p+vec2(46.,0.))+n2);
+    vec3 soil = mix(vec3(0.32,0.18,0.08),vec3(0.65,0.46,0.23),n2);
+    ALBEDO = mix(col, soil, max(mask,square));
     ROUGHNESS = 1.0;
     SPECULAR = 0.0;
 }
