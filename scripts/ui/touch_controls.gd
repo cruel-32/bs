@@ -54,7 +54,7 @@ func _stick_home() -> Vector2:
 ## 점프 버튼: 공격 버튼 바로 위
 func _jump_rect() -> Rect2:
 	var r := 44.0
-	var c := _attack_rect().get_center() + Vector2(-2.0, -165.0)
+	var c := _attack_rect().get_center() + Vector2(-2.0, -171.0)
 	return Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0)
 
 
@@ -209,11 +209,9 @@ func _action(rect: Rect2, title: String, art: Texture2D, down: bool) -> void:
 	if down:
 		extent *= 0.93
 	draw_texture_rect(art, Rect2(center - extent * 0.5, extent), false, Color.WHITE.darkened(0.18) if down else Color.WHITE)
-	var font := get_theme_default_font()
-	var fs := 32 if art == ATTACK else 24
-	var at := center + Vector2(-70, extent.y * 0.46)
-	draw_string_outline(font, at, title, HORIZONTAL_ALIGNMENT_CENTER, 140, fs, 10, Toon.INK)
-	draw_string(font, at, title, HORIZONTAL_ALIGNMENT_CENTER, 140, fs, Toon.PAPER)
+	var fs := 36 if art == ATTACK else 28
+	var at := center + Vector2(-70, extent.y * 0.44)
+	Toon.lettering(self, Toon.headline, at, title, fs, Toon.PAPER, 10, HORIZONTAL_ALIGNMENT_CENTER, 140)
 
 
 func _draw() -> void:

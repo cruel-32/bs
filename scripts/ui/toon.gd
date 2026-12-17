@@ -6,6 +6,31 @@ const GOLD := Color("#ffe047")
 const BLUE := Color("#38bdf8")
 const RED := Color("#e63946")
 const BURST := preload("res://assets/ui/toon/attack_starburst_base.svg")
+const HERO := preload("res://assets/ui/toon/jinah.png")
+const BODY := preload("res://assets/fonts/Pretendard-ExtraBold.woff2")
+const DISPLAY := preload("res://assets/fonts/BlackHanSans-Regular.ttf")
+const DAMAGE := preload("res://assets/fonts/Bangers-Regular.ttf")
+static var headline := tracked(DISPLAY, -1)
+static var dialogue := tracked(BODY, -1)
+
+
+static func tracked(base: Font, spacing: int) -> FontVariation:
+	var font := FontVariation.new()
+	font.base_font = base
+	font.spacing_glyph = spacing
+	font.fallbacks = [BODY] if base != BODY else []
+	return font
+
+
+## 같은 기준선과 정렬을 사용해 그림자 → 검은 외곽선 → 글자 순서로 그린다.
+static func lettering(canvas: Control, font: Font, at: Vector2, text: String, fs: int,
+		fill: Color, stroke: int, align := HORIZONTAL_ALIGNMENT_LEFT, width := -1.0) -> void:
+	if stroke > 0:
+		var ink := Color(INK, fill.a)
+		var offset := Vector2.ONE * clampf(roundf(fs * 0.075), 1, 4)
+		canvas.draw_string_outline(font, at + offset, text, align, width, fs, stroke, ink)
+		canvas.draw_string_outline(font, at, text, align, width, fs, stroke, ink)
+	canvas.draw_string(font, at, text, align, width, fs, fill)
 
 
 static func plate(canvas: Control, rect: Rect2, fill: Color, lean := 6.0, dots := false) -> void:
@@ -28,13 +53,14 @@ static func plate(canvas: Control, rect: Rect2, fill: Color, lean := 6.0, dots :
 
 
 static func button(b: Button, fill: Color, font_size := 16) -> void:
+	b.add_theme_font_override("font", DISPLAY)
 	b.add_theme_font_size_override("font_size", font_size)
 	for state in ["normal", "pressed", "hover", "hover_pressed", "disabled"]:
 		var box := StyleBoxFlat.new()
 		box.bg_color = fill.lightened(0.3) if state == "hover" else fill
 		box.border_color = INK
 		box.set_border_width_all(3)
-		box.set_content_margin_all(6)
+		box.set_content_margin_all(8)
 		box.shadow_color = INK
 		box.shadow_offset = Vector2(4, 4) if "pressed" not in state else Vector2.ONE
 		box.shadow_size = 1

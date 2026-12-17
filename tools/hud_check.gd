@@ -17,12 +17,19 @@ func _run() -> void:
 			hud = control
 			break
 	assert(hud != null)
+	var pop := preload("res://scripts/ui/damage_pop.gd").new()
+	field.add_child(pop)
+	pop.show_hit(field.player.global_position + Vector3.UP, 16, Color.WHITE, true)
 	var initial := get_nodes_in_group("enemy").size()
 	for step in ["skip", "cancel", "escape", "accept"]:
 		hud._open_guide()
 		await process_frame
 		var guide = hud.get_child(-1)
 		assert(paused and not hud._top.visible)
+		assert(not pop.visible)
+		guide._line.visible_ratio = 1.0
+		assert(guide._line.get_line_count() == 2)
+		assert(guide._line.get_rect().end.y < 330)
 		assert(guide._panel.global_position.is_equal_approx(hud.get_global_rect().get_center()))
 		if step != "skip":
 			guide._forward.pressed.emit()

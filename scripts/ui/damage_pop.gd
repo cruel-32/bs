@@ -6,6 +6,7 @@ var rise := 0.0
 
 
 func show_hit(pos: Vector3, value: int, color: Color, strong: bool) -> void:
+	add_to_group("battle_overlay")
 	anchor = pos
 	mouse_filter = MOUSE_FILTER_IGNORE
 	rotation_degrees = -5
@@ -19,20 +20,20 @@ func show_hit(pos: Vector3, value: int, color: Color, strong: bool) -> void:
 	var label := Label.new()
 	label.text = str(value) + ("!" if strong else "")
 	label.mouse_filter = MOUSE_FILTER_IGNORE
-	label.add_theme_font_size_override("font_size", 44 if strong else 34)
-	label.add_theme_constant_override("outline_size", 8)
+	label.add_theme_font_size_override("font_size", 54 if strong else 42)
+	label.add_theme_constant_override("outline_size", 14 if strong else 12)
 	label.add_theme_color_override("font_outline_color", Toon.INK)
 	label.add_theme_color_override("font_shadow_color", Toon.INK)
 	label.add_theme_constant_override("shadow_offset_x", 4)
 	label.add_theme_constant_override("shadow_offset_y", 5)
 	label.add_theme_constant_override("shadow_outline_size", 7)
 	var font := FontVariation.new()
-	font.base_font = get_theme_default_font()
-	font.variation_embolden = 0.8
-	font.variation_transform = Transform2D(Vector2.RIGHT, Vector2(-0.21, 1), Vector2.ZERO)
+	font.base_font = Toon.DAMAGE
+	font.spacing_glyph = 1
+	font.variation_transform = Transform2D(Vector2.RIGHT, Vector2(-0.12, 1), Vector2.ZERO)
 	label.add_theme_font_override("font", font)
 	add_child(label)
-	label.position = -label.get_combined_minimum_size() * 0.5
+	label.position = -label.get_combined_minimum_size() * 0.5 - Vector2(4, 2)
 	var material_fx := ShaderMaterial.new()
 	material_fx.shader = preload("res://shaders/toon_damage.gdshader")
 	material_fx.set_shader_parameter("height", label.get_combined_minimum_size().y)

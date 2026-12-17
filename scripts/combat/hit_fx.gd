@@ -134,8 +134,10 @@ static func tag(parent: Node, pos: Vector3, text: String, color: Color, dur := 0
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	l.no_depth_test = true
 	l.render_priority = 6
+	l.font = preload("res://scripts/ui/toon.gd").DISPLAY
 	l.font_size = 44
-	l.outline_size = 10
+	l.outline_modulate = Color("#111111")
+	l.outline_size = 14
 	l.modulate = color
 	l.pixel_size = 0.005
 	parent.add_child(l)
