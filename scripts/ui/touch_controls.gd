@@ -7,6 +7,7 @@ extends Control
 ## player.gd 가 터치 화면일 때만 붙인다.
 
 var player: Node
+var hud: Control
 
 const STICK_R := 90.0       # 조이스틱 반경 (720p 기준)
 const STICK_ZONE := 170.0   # 조이스틱 자리(왼쪽 아래 '이동' 원) 중심에서 이 안을 눌러야 조이스틱. 나머지는 카메라
@@ -69,6 +70,9 @@ func _guard_rect() -> Rect2:
 func _input(event: InputEvent) -> void:
 	# 안내창을 열기 전에 누른 버튼도 손을 떼면 해제한다.
 	if get_tree().paused and not (event is InputEventScreenTouch and not event.pressed and _pos.has(event.index)):
+		return
+	if not get_tree().paused and hud.handle_card_touch(event):
+		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventScreenTouch:
 		if event.pressed:
