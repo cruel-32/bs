@@ -4,7 +4,7 @@ extends Control
 ## 오른쪽 위: 업데이트·메뉴·줌 +/-·지도 버튼, 미니맵(위에서 본 실제 화면), 지역 이름·좌표
 ## 가운데 아래: 스킬 1~5 카드(아이콘·커맨드 화살표·쿨타임) / 왼쪽: 아이템 칸 3개(1~3 키, 아직 아이템 없음)
 ## 머리 위: 주인공 상태 아이콘, 적 이름·레벨·HP·CC 남은 시간. 맞으면 화면 가장자리 붉게.
-## 아직 없는 시스템(SP·경험치·레벨·아이템·지도)은 빈 막대·잠긴 버튼으로 둠
+## 아직 없는 시스템(SP·경험치·레벨·아이템)은 빈 막대·잠긴 버튼으로 둠
 
 const Moves := preload("res://scripts/combat/moves.gd")
 const UI := "res://assets/ui/hud/"
@@ -178,15 +178,37 @@ func _ready() -> void:
 	add_log("[안내] G 키 또는 소환 버튼으로 고블린을 부를 수 있다", Color(0.8, 0.85, 0.95))
 
 
-func _open_guide() -> void:
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_M:
+		get_viewport().set_input_as_handled()
+		_open_map()
+
+
+func _open_map() -> void:
 	if get_tree().paused:
+		return
+	var field = player.get_parent()
+	var map := preload("res://scripts/ui/world_map.gd").new()
+	map.atlas = field.meadow.atlas
+	map.atlas.relief(field.terrain)
+	map.player_pos = Vector2(player.global_position.x,player.global_position.z)
+	_open_modal(map)
+
+
+func _open_guide() -> void:
+	var guide := preload("res://scripts/ui/trial_guide.gd").new()
+	guide.player = player
+	_open_modal(guide)
+
+
+func _open_modal(guide: Control) -> void:
+	if get_tree().paused:
+		guide.free()
 		return
 	if player.combat.attack_held:
 		player.release_attack()
 	player.press_guard(false)
-	var guide := preload("res://scripts/ui/trial_guide.gd").new()
 	_fingers.clear()
-	guide.player = player
 	var hidden: Array[CanvasItem] = []
 	for element in get_children() + get_tree().get_nodes_in_group("battle_overlay"):
 		if element is CanvasItem and element.visible:
@@ -273,9 +295,9 @@ func _make_buttons() -> void:
 	_btns.plus.pressed.connect(func(): player.zoom_camera(0.85))
 	_btns.minus.pressed.connect(func(): player.zoom_camera(1.0 / 0.85))
 	_btns.menu.pressed.connect(func(): get_tree().call_group("performance_overlay","toggle_stats"))
-	_btns.map.disabled = true
+	_btns.map.pressed.connect(_open_map)
 	_btns.menu.tooltip_text = "성능 표시 및 기록"
-	_btns.map.tooltip_text = "지도 (준비 중)"
+	_btns.map.tooltip_text = "세계 지도 (M)"
 
 
 func _layout(s: Vector2) -> void:
@@ -494,7 +516,13 @@ func _draw_minimap(s: Vector2) -> void:
 	_top.draw_circle(n, 9, Color(0.06, 0.08, 0.16))
 	_top.draw_arc(n, 9, 0, TAU, 20, GOLD, 1.5)
 	_text(n + Vector2(-9, 5), "N", 11, Color.WHITE, 0, HORIZONTAL_ALIGNMENT_CENTER, 18)
-	_text(Vector2(o.x + 22, o.y + MAP_SIZE + 21), "%s · %d, %d" % [AREA_NAME, int(p.x), int(p.z)], 14, Color.WHITE, 4, HORIZONTAL_ALIGNMENT_CENTER, 154)
+	var area := AREA_NAME
+	if maxf(absf(p.x),absf(p.z)) > 400:
+		if absf(p.x)>absf(p.z):
+			area = "동부 초원" if p.x>0 else "서부 구릉"
+		else:
+			area = "남부 평야" if p.z>0 else "북부 삼림"
+	_text(Vector2(o.x + 22, o.y + MAP_SIZE + 21), "%s · %d, %d" % [area, int(p.x), int(p.z)], 12, Color.WHITE, 4, HORIZONTAL_ALIGNMENT_CENTER, 154)
 	_text(Vector2(_btns.update.position.x - 6, 73), "업데이트 · 메뉴", 12, Color(0.9, 0.9, 0.95), 3, HORIZONTAL_ALIGNMENT_CENTER, 106)
 
 

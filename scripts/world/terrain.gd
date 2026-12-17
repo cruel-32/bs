@@ -3,7 +3,7 @@ extends StaticBody3D
 const TILE := 64
 const STEP := 2
 const FAR_STEP := 8
-const HALF := 1024
+const HALF := 2048
 const EDGE := HALF / TILE
 const N := HALF * 2 / FAR_STEP + 1
 const WIDTH := TILE / STEP + 1
@@ -15,6 +15,7 @@ const REGIONS := [
 	preload("res://scripts/world/regions/south.tres")
 ]
 var _samples := {}
+const OUTER := [Vector2(1536,352), Vector2(-1480,-480), Vector2(416,-1600), Vector2(-352,1440)]
 const VILLAGE := Vector2(-46, 0)
 const CAMP := Vector2(92,-73)
 const LAKE := Vector2(116, 82)
@@ -57,17 +58,6 @@ func generate(material: Material) -> void:
 			blocks[key] = block
 			_counts[key] = 0
 			add_child(block)
-	for z in range(-EDGE, EDGE):
-		for x in range(-EDGE, EDGE):
-			var key := Vector2i(x, z)
-			var tile := MeshInstance3D.new()
-			tile.material_override = material
-			tile.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			_coarse[key] = _mesh(_arrays(key, FAR_STEP))
-			tile.mesh = _coarse[key]
-			_tiles[key] = tile
-			tile.hide()
-			add_child(tile)
 	for z in [-1,0]:
 		for x in [-1,0]:
 			var key := Vector2i(x,z)
@@ -88,14 +78,17 @@ func _height(x: float, z: float) -> float:
 	var edge := absf(p[d])
 	var h := _hills.get_noise_2d(x, z) * 24.0 + _detail.get_noise_2d(x, z) * 1.3
 	h *= smoothstep(flat_half, 85.0, edge)
-	h += smoothstep(840, 1020, edge) * (74 + 52 * _hills.get_noise_2d(x*2, z*2))
+	h += smoothstep(1780, 2044, edge) * (74 + 52 * _hills.get_noise_2d(x*2, z*2))
 	h += 78 * (1.0 - smoothstep(0, 125, p.distance_to(Vector2(145,-295))))
 	if edge < 110:
 		for spot in flat_spots:
 			h *= smoothstep(spot.z, spot.z + 10, p.distance_to(Vector2(spot.x, spot.y)))
 	h *= smoothstep(24, 36, p.distance_to(VILLAGE))
 	h *= smoothstep(10, 22, p.distance_to(CAMP))
-	if edge > 400:
+	if edge > 1300:
+		for site in OUTER:
+			h *= smoothstep(25,60,p.distance_to(site))
+	elif edge > 400:
 		for region in REGIONS:
 			h *= smoothstep(15,30,p.distance_to(region.post))
 	var lake := (p - LAKE) * Vector2(0.8, 1.15)
@@ -103,6 +96,9 @@ func _height(x: float, z: float) -> float:
 
 
 static func at_post(p: Vector2, radius: float) -> bool:
+	for site in OUTER:
+		if p.distance_squared_to(site) < radius*radius:
+			return true
 	for region in REGIONS:
 		if p.distance_squared_to(region.post) < radius*radius:
 			return true
@@ -195,7 +191,24 @@ func _update_block(key: Vector2i, delta: int) -> void:
 	blocks[origin].visible = not split
 	for z in GROUP:
 		for x in GROUP:
-			_tiles[origin+Vector2i(x,z)].visible = split
+			var cell := origin+Vector2i(x,z)
+			if split:
+				var tile := MeshInstance3D.new()
+				tile.material_override = blocks[origin].material_override
+				tile.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				_coarse[cell] = _mesh(_arrays(cell,FAR_STEP))
+				tile.mesh = _coarse[cell]
+				_tiles[cell] = tile
+				add_child(tile)
+			else:
+				_tiles[cell].hide()
+				_tiles[cell].queue_free()
+				_tiles.erase(cell)
+				_coarse.erase(cell)
+
+
+func _inside(key: Vector2i) -> bool:
+	return key.x >= -EDGE and key.x < EDGE and key.y >= -EDGE and key.y < EDGE
 
 
 func _install(key: Vector2i, data: Array) -> void:
@@ -216,10 +229,10 @@ func _install(key: Vector2i, data: Array) -> void:
 	add_child(col)
 	collisions[key] = col
 	_samples[key] = data[Mesh.ARRAY_VERTEX]
+	_update_block(key,1)
 	_tiles[key].mesh = _mesh(data)
 	_tiles[key].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	near_tiles[key] = true
-	_update_block(key,1)
 	installed_this_frame = true
 
 
@@ -247,13 +260,15 @@ func stream(pos: Vector3, velocity: Vector3) -> void:
 				_samples.erase(key)
 				near_tiles.erase(key)
 				_update_block(key,-1)
-		for key in _tiles:
-			if _distance(key) <= 2 and not near_tiles.has(key) and not _jobs.has(key):
-				_queue.append(key)
+		for x in range(-2,3):
+			for z in range(-2,3):
+				var key := focus+Vector2i(x,z)
+				if _inside(key) and not near_tiles.has(key) and not _jobs.has(key):
+					_queue.append(key)
 		_queue.sort_custom(func(a,b): return _distance(a) < _distance(b))
 	# 순간 이동 시 발밑은 작업 스레드를 기다리지 않는다.
 	var foot := Vector2i((Vector2(pos.x,pos.z)/TILE).floor())
-	if _tiles.has(foot) and not collisions.has(foot):
+	if _inside(foot) and not collisions.has(foot):
 		_queue.erase(foot)
 		_install(foot,_arrays(foot,STEP))
 		return

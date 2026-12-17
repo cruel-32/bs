@@ -7,6 +7,7 @@ func _initialize() -> void:
 func check() -> void:
 	var field = load("res://scenes/main.tscn").instantiate()
 	root.add_child(field)
+	field.meadow.atlas = preload("res://scripts/world/exploration.gd").new("")
 	var terrain = field.terrain
 	var meadow = field.meadow
 	var player = field.player
@@ -16,7 +17,7 @@ func check() -> void:
 	field.spawn_goblin(Vector3(6,0,6))
 	var goblin = get_nodes_in_group("enemy")[0]
 	for lap in 2:
-		for p in [Vector2(672,160),Vector2(224,-736),Vector2(-704,-224),Vector2(-160,704),Vector2(896,0),Vector2(-896,0),Vector2(-46,0)]:
+		for p in [Vector2(672,160),Vector2(224,-736),Vector2(-704,-224),Vector2(-160,704),Vector2(896,0),Vector2(-896,0),Vector2(1900,0),Vector2(-1900,0),Vector2(-46,0)]:
 			var height: float = terrain.get_height(p.x,p.y)
 			player.velocity = Vector3.ZERO
 			player.global_position = Vector3(p.x,height+0.6,p.y)
@@ -31,7 +32,7 @@ func check() -> void:
 				for z in terrain.GROUP:
 					for x in terrain.GROUP:
 						var key: Vector2i = origin+Vector2i(x,z)
-						if whole == terrain._tiles[key].visible or (whole and terrain.near_tiles.has(key)):
+						if whole == terrain._tiles.has(key) or (whole and terrain.near_tiles.has(key)):
 							errors.append(["coverage",key])
 			if terrain.at_post(p,1) and not meadow.buildings.has(p):
 				errors.append(["post",p])

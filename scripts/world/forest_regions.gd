@@ -20,8 +20,8 @@ func stream(parent: Node, field: Node, pos: Vector3) -> void:
 				active[key].queue_free()
 				active.erase(key)
 		pending.clear()
-		for x in range(-7,7):
-			for z in range(-7,7):
+		for x in range(-14,14):
+			for z in range(-14,14):
 				var key := Vector2i(x,z)
 				if not active.has(key) and _center(key).distance_to(p) < 750:
 					pending.append(key)
@@ -43,11 +43,13 @@ func _build(parent: Node, field: Node, key: Vector2i) -> void:
 	var index := (0 if c.x > 0 else 1) if absf(c.x) >= absf(c.y) else (2 if c.y < 0 else 3)
 	var settings = Terrain.REGIONS[index]
 	rng.seed = settings.seed_offset + 1734 + (key.x+7)*14 + key.y+7
+	if absi(key.x)>6 or absi(key.y)>6:
+		rng.seed = settings.seed_offset+22000+(key.x+14)*28+key.y+14
 	for i in settings.groves:
 		var grove := _center(key)+Vector2(rng.randf_range(-47,47),rng.randf_range(-47,47))
 		for j in 13:
 			var p := grove+Vector2(rng.randf_range(-27,27),rng.randf_range(-27,27))
-			if p.length() < 100 or p.abs().x > 950 or p.abs().y > 950:
+			if p.length() < 100 or p.abs().x > 1980 or p.abs().y > 1980:
 				continue
 			if p.distance_to(Terrain.CAMP)<14 or p.distance_to(Terrain.LAKE)<54 or Terrain.at_post(p,18):
 				continue

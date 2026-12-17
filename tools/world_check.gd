@@ -6,6 +6,7 @@ func _initialize():
 func check():
 	var field = load("res://scenes/main.tscn").instantiate()
 	root.add_child(field)
+	field.meadow.atlas = preload("res://scripts/world/exploration.gd").new("")
 	var village = field.get_node("Meadow")
 	var player = field.player
 	var failures := []

@@ -16,6 +16,7 @@ var buildings := {}
 var post_views := {}
 var solid_parent: Node3D
 var lamp_on := true
+var atlas := preload("res://scripts/world/exploration.gd").new()
 var field: Node
 var cube := BoxMesh.new()
 var cone := CylinderMesh.new()
@@ -62,6 +63,7 @@ func _ready() -> void:
 	field._flush_scenery()
 	_wilds()
 	field._flush_scenery(92.0)
+	_landmarks()
 	_interface()
 	_notify("서쪽 흙길을 따라가면 바람꽃 마을이 나와요.", 7)
 
@@ -456,6 +458,9 @@ func _process(delta: float) -> void:
 	if camera:
 		update_village_lod(camera.global_position)
 	var pos: Vector3 = field.player.global_position
+	var found := atlas.visit(Vector2(pos.x,pos.z))
+	if not found.is_empty():
+		_notify("장소 발견 · " + found)
 	nearest = ""
 	for key in spots:
 		if pos.distance_to(spots[key]) < 3.6:
@@ -515,3 +520,48 @@ X %.0f  Z %.0f" % [
 	if budget.adjust():
 		budget.apply(get_viewport(),field.sun)
 	budget.reset_window()
+
+
+func _landmarks() -> void:
+	for i in Terrain.OUTER.size():
+		var site: Vector2 = Terrain.OUTER[i]
+		var base := Vector3(site.x,0,site.y)
+		match i:
+			0: # 동쪽 관문
+				for arch in [-1,1]:
+					for side in [-1,1]:
+						var column := base+Vector3(6*side,9,6*arch)
+						_part(column,Vector3(3,18,3),ASH)
+						_solid(column,Vector3(3,18,3))
+						var front := column+Vector3(0,1,arch*1.55)
+						_part(front,Vector3(1.95,10,0.15),RED)
+						_part(front+Vector3(0,1,arch*0.12),Vector3(1.18,1.18,0.15),GOLD,Vector3(0,0,PI/4))
+						_part(front+Vector3(0,-4.4,arch*0.12),Vector3(1.95,0.26,0.15),GOLD)
+						for y in [1,16,18]:
+							_part(column+Vector3.UP*(y-9),Vector3(4,1,4),CLAY)
+						_part(column+Vector3(-3*side,11.6,0),Vector3(8.8,2,3),ASH,Vector3(0,0,-side*0.7))
+					_part(base+Vector3(0,23.5,6*arch),Vector3(3,3,3),GOLD,Vector3(0,0,PI/4))
+			1: # 서쪽 환상 열석
+				for j in 12:
+					var angle := j*TAU/12
+					var foot := base+Vector3(sin(angle),0,cos(angle))*13
+					var h := 9.0+4*cos(angle*3)
+					_part(foot+Vector3.UP*h/2,Vector3(3,h,2.5),ASH,Vector3(0,angle,0))
+					_solid(foot+Vector3.UP*h/2,Vector3(3,h,2.5),2,angle)
+					_part(foot+Vector3.UP*(h+0.6),Vector3(3.5,1.2,3),GOLD)
+			2: # 북쪽 수정군
+				for j in 7:
+					var angle := j*TAU/7
+					var foot := base+Vector3(sin(angle),0,cos(angle))*9
+					var h := 26.0+14*cos(angle*2)
+					_part(foot+Vector3.UP*h/2,Vector3(8,h,8),Color("#49c6d7"),Vector3.ZERO,cone)
+					_solid(foot+Vector3.UP*3,Vector3(4,6,4))
+			3: # 남쪽 신전
+				for side in [-1,1]:
+					for j in 5:
+						var column := base+Vector3(side*8,6,j*5-10)
+						_part(column,Vector3(2,12,2),LIME)
+						_solid(column,Vector3(2,12,2))
+						_part(column+Vector3.UP*6,Vector3(3,1,3),GOLD)
+					_part(base+Vector3(side*5,15,0),Vector3(12,1,25),CLAY,Vector3(0,0,-side*0.45))
+		field._flush_scenery(600.0,self)
