@@ -35,6 +35,18 @@ static func place(parent: Node, at: Vector3, yaw: float, merchant: bool) -> void
 	body.rounded(Vector3.UP*1.91,Vector3(0.49,0.072,0.49),BRASS)
 	body.rounded(Vector3.UP*2,Vector3(0.32,0.19,0.32),cloth)
 	body.rounded(Vector3(0.24,2.05,0.18),Vector3(0.085,0.12,0.085),LINEN)
+	body.block(Vector3(0,1.34,0.337),Vector3(0.11,0.11,0.038),Color("#35b4b3"),0,PI/4)
+	for s in [-1,1]:
+		body.rounded(Vector3(s*0.115,1.665,0.35),Vector3.ONE*0.012,Color.WHITE)
+		body.block(Vector3(s*0.12,1.738,0.318),Vector3(0.083,0.018,0.027),hair,0,s*0.1)
+		body.rounded(Vector3(s*0.16,1.805,0.247),Vector3(0.129,0.073,0.075),hair)
+	if merchant:
+		for i in 3:
+			body.rounded(Vector3(-0.267,1.5-i*0.107,0.19),Vector3.ONE*(0.082-0.01*i),hair)
+		body.rounded(Vector3(0.21,0.99,0.33),Vector3(0.083,0.106,0.079),Color("#22abb0"))
+	else:
+		body.block(Vector3(0,1.16,0.32),Vector3(0.081,0.47,0.038),INK,0,0.76)
+		body.block(Vector3(0.216,0.95,0.267),Vector3(0.23,0.19,0.15),Color("#754126"))
 	var npc := MeshInstance3D.new()
 	npc.mesh = body.finish()
 	npc.position = at

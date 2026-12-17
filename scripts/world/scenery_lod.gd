@@ -69,5 +69,6 @@ func forest_peak(xf: Transform3D) -> void:
 		var edge: Vector3 = axis * h * 0.32
 		for point in [base-edge,base+Vector3.UP*(h+0.4),base+edge]:
 			surface.set_normal(Vector3.UP)
+			surface.set_uv(Vector2(point.y-base.y,0))
 			surface.set_color(Color("#205948") if point.y == base.y else Color("#488068"))
 			surface.add_vertex(point)

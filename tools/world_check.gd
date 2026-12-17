@@ -10,6 +10,16 @@ func check():
 	var village = field.get_node("Meadow")
 	var player = field.player
 	var failures := []
+	var cached: Dictionary = village.village_meshes.duplicate()
+	if cached.size()!=9:
+		failures.append("village mesh count")
+	for mesh in cached.values():
+		if mesh.get_surface_count()!=1 or not mesh.get_aabb().is_finite():
+			failures.append("village surface")
+	for label in ["바람꽃 여관","모루 대장간","별빛 잡화점"]:
+		var house = village.detailed.get_node_or_null(label)
+		if not house or house.get_child_count()!=1 or house.get_child(0).text!=label:
+			failures.append(label)
 	# 근거리 묶음에서 실제로 도달할 수 있는 원경 메시와 전환 순서를 검사한다.
 	var stages := {}
 	for item in field.find_children("*", "MultiMeshInstance3D", true, false):
@@ -64,5 +74,11 @@ func check():
 		print(p, " expected ", y, " actual ",player.global_position, " tiles ",field.terrain.near_tiles.size())
 		if not player.is_on_floor() or abs(player.global_position.y-y)>0.4 or field.terrain.near_tiles.size()>49 or not field.terrain.near_tiles.has(Vector2i((p/64).floor())):
 			failures.append(p)
+	for key in cached:
+		if village.village_meshes.get(key)!=cached[key]:
+			failures.append("village mesh rebuilt")
+	for part in ["Apothecary","Cart","바람꽃 여관","모루 대장간","별빛 잡화점"]:
+		if not village.detailed.has_node(part):
+			failures.append("missing after return "+part)
 	print("Failures ",failures)
 	quit(0 if failures.is_empty() else 1)

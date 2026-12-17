@@ -49,13 +49,14 @@ func generate(material: Material) -> void:
 	for z in N:
 		for x in N:
 			heights[z*N+x] = _height(x*FAR_STEP-HALF,z*FAR_STEP-HALF)
+	var distant := _distant_indices()
 	for z in range(-EDGE, EDGE, GROUP):
 		for x in range(-EDGE, EDGE, GROUP):
 			var key := Vector2i(x,z)
 			var block := MeshInstance3D.new()
 			block.material_override = material
 			block.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			block.mesh = _mesh(_arrays(key,FAR_STEP,GROUP))
+			block.mesh = _mesh(_arrays(key,FAR_STEP,GROUP),{0.85:distant})
 			blocks[key] = block
 			_counts[key] = 0
 			add_child(block)
@@ -176,9 +177,35 @@ func _arrays(key: Vector2i, stride: int, span := 1) -> Array:
 	return data
 
 
-func _mesh(data: Array) -> ArrayMesh:
+# 16m 원경 격자. 외곽은 8m 간격을 유지해 옆 블록과 틈이 생기지 않게 한다.
+static func _distant_indices() -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var last := TILE*GROUP/FAR_STEP
+	var width := last+1
+	for z in range(0,last,2):
+		for x in range(0,last,2):
+			var a := z*width+x
+			var b := a+2
+			var c := a+2*width
+			var d := c+2
+			if x>0 and z>0 and x+2<last and z+2<last:
+				out.append_array(PackedInt32Array([a,b,c,b,d,c]))
+				continue
+			var mid := a+width+1
+			for edge in [[a,b,z==0],[b,d,x+2==last],[d,c,z+2==last],[c,a,x==0]]:
+				var start: int = edge[0]
+				var end: int = edge[1]
+				if edge[2]:
+					var half := (start+end)/2
+					out.append_array(PackedInt32Array([start,half,mid,half,end,mid]))
+				else:
+					out.append_array(PackedInt32Array([start,end,mid]))
+	return out
+
+
+func _mesh(data: Array, lods := {}) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data, [], lods)
 	return mesh
 
 
