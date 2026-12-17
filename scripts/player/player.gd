@@ -153,6 +153,7 @@ func _ready() -> void:
 		add_child(layer)
 		var tc: Control = TouchControls.new()
 		tc.player = self
+		tc.hud = hud
 		layer.add_child(tc)
 	elif OS.get_environment("BS_KEYBOARD") != "":   # 시험용: 키보드 모드로 시작
 		set_keyboard_mode(true, false)

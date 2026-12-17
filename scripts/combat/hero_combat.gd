@@ -332,10 +332,28 @@ func _input_link(n: String) -> void:
 		_buffer = {"kind": "link", "skill": n, "t": _now}   # 선입력: link 창이 열리면 나감
 
 
-func _fire_skill(n: String) -> void:
+## HUD에서 직접 발동할 때는 현재 바라보는 방향을 유지한다.
+func press_skill(n: String) -> void:
+	if not SKILLS_ENABLED or move_locked() or frozen():
+		return
+	if float(cooldowns.get(n, 0.0)) > 0:
+		return
+	for sk in Moves.SKILLS:
+		if sk.skill == n:
+			_fire_skill(n, false)
+			return
+
+
+func _fire_skill(n: String, aim := true) -> void:
 	if player.grounded_for_attack() == bool(Moves.MOVES[n].get("air", false)):
 		return
-	_start(n)
+	_start(n, aim)
+	if not aim and _act.def.has("chase"):
+		# 현재 동작의 복사본만 수정한다. 표식과 커맨드 기술은 그대로 둔다.
+		_act.def.erase("chase")
+		_act.def.dist = [0.0, 0.45, 3.0]
+		_act.def.erase("single")
+		_act.def.forward_only = true
 	cooldowns[n] = float(Moves.MOVES[n].get("cd", 0.0))
 	_combo = 0
 
@@ -680,6 +698,8 @@ func _check_hits(def: Dictionary, u: float) -> void:
 			continue
 		if n > 0 and _act.t < float(_act.next_hit.get(e, 0.0)):
 			continue
+		if def.get("forward_only", false) and not _act.hit.is_empty():
+			break
 		if def.get("single", false) and _mark_valid() and e != mark:
 			continue
 		var c: Vector3 = e.global_position
@@ -706,6 +726,7 @@ func _check_hits(def: Dictionary, u: float) -> void:
 			_act.hit[e] = n + 1
 			_act.next_hit[e] = _act.t + float(def.get("interval", 0.1))
 			_deal(e, def, at)
+
 	if shock > 0.0 and not _act.has("shocked") and u >= float(_act.active[0][0]):
 		_act.shocked = true
 		HitFx.ring(player.get_parent(), pos + fwd, float(def.get("ring_fx", 2.5)))

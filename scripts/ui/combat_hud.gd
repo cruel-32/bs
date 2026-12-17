@@ -13,8 +13,11 @@ const HERO_TITLE := "검은 비단의 구원자"
 const AREA_NAME := "신전 초원"
 
 ## 스킬 → 카드 아이콘·이름
-const SKILL_ICON := {"skill_w": "icon_skill_dash", "skill_s": "icon_skill_stomp", "skill_a": "icon_skill_slash",
-	"skill_d": "icon_skill_kick", "skill_c": "icon_skill_tornado"}
+const SKILL_ATLAS := preload("res://assets/ui/toon/skills.png")
+const SKILL_ICON := {
+	"skill_w": Vector2(0, 0), "skill_s": Vector2(1, 0), "skill_a": Vector2(2, 0),
+	"skill_d": Vector2(0, 1), "skill_c": Vector2(1, 1),
+}
 const SKILL_NAME := {"skill_w": "돌진", "skill_s": "내려찍기", "skill_a": "후리기", "skill_d": "추적", "skill_c": "회오리"}
 const ITEM_ART := preload("res://assets/ui/toon/quick_items.png")
 # 가운데 카드 기준 위치, 회전각, 배경색, 스프라이트 시트의 열 순서.
@@ -55,6 +58,81 @@ var _goblin_btn: Button
 var _top: Control             ## 그림은 모두 여기에 (초상화·미니맵 그림 위에 테두리·점이 오게 맨 마지막 자식)
 
 
+var _cards := {}
+var _fingers := {}
+var _flash := {}
+var _touch := DisplayServer.is_touchscreen_available() or OS.get_environment("BS_TOUCH") != ""
+
+
+func _make_card(key: String, title: String, action: Callable) -> void:
+	var button := Button.new()
+	button.name = key
+	button.accessibility_name = title
+	button.focus_mode = FOCUS_NONE
+	button.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	for state in ["normal", "pressed", "hover", "hover_pressed", "disabled"]:
+		button.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+	button.pressed.connect(func():
+		_flash[key] = _now + 0.13
+		action.call()
+	)
+	add_child(button)
+	_cards[key] = button
+
+
+func _item_pressed(title: String) -> void:
+	add_log("[아이템] %s · 사용 준비 중" % title, GOLD)
+
+
+func _layout_cards(s: Vector2) -> void:
+	var center := Vector2(159, s.y - (298 if _touch else 108))
+	for item in ITEMS:
+		var button: Button = _cards[item.label]
+		button.size = Vector2(68, 86)
+		button.pivot_offset = Vector2(34, 35)
+		button.position = center + item.offset - button.pivot_offset
+		button.rotation_degrees = item.angle
+	var y := s.y - (103 if _touch else 153)
+	for i in Moves.SKILLS.size():
+		var key: String = Moves.SKILLS[i].skill
+		var button: Button = _cards[key]
+		button.visible = player.combat.SKILLS_ENABLED
+		button.size = Vector2(76, 94)
+		button.pivot_offset = Vector2(38, 36)
+		button.position = Vector2(s.x * 0.5 + (i - (Moves.SKILLS.size() - 1) * 0.5) * 79, y + 33) - button.pivot_offset
+		button.rotation_degrees = -3
+
+
+func _card_center(key: String) -> Vector2:
+	var button: Button = _cards[key]
+	var down := button.button_pressed or _fingers.values().has(button) or _now < float(_flash.get(key, 0))
+	return button.position + button.pivot_offset + (Vector2(2, 4) if down else Vector2.ZERO)
+
+
+## 조이스틱과 동시에 눌러도 카드에 닿은 손가락은 카메라나 핀치에 넘기지 않는다.
+func handle_card_touch(event: InputEvent) -> bool:
+	if event is InputEventScreenDrag:
+		return _fingers.has(event.index)
+	if not event is InputEventScreenTouch:
+		return false
+	var button: Button = _fingers.get(event.index)
+	if not event.pressed:
+		_fingers.erase(event.index)
+		if button and not event.canceled and _inside_card(button, event.position):
+			button.pressed.emit()
+		return button != null
+	for card in _cards.values():
+		if card.visible and _inside_card(card, event.position):
+			_fingers[event.index] = card
+			return true
+	return false
+
+
+func _inside_card(button: Button, point: Vector2) -> bool:
+	var local := button.get_global_transform_with_canvas().affine_inverse() * point
+	return Rect2(Vector2.ZERO, button.size).has_point(local)
+
+
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -65,6 +143,10 @@ func _ready() -> void:
 	c.log_line.connect(add_log)
 	_make_minimap()
 	_make_buttons()
+	for item in ITEMS:
+		_make_card(item.label, item.label, _item_pressed.bind(item.label))
+	for sk in Moves.SKILLS:
+		_make_card(sk.skill, SKILL_NAME[sk.skill], c.press_skill.bind(sk.skill))
 	_goblin_btn = Button.new()
 	_goblin_btn.text = "고블린 소환 (G)"
 	_goblin_btn.focus_mode = Control.FOCUS_NONE
@@ -103,6 +185,7 @@ func _open_guide() -> void:
 		player.release_attack()
 	player.press_guard(false)
 	var guide := preload("res://scripts/ui/trial_guide.gd").new()
+	_fingers.clear()
 	guide.player = player
 	var hidden: Array[CanvasItem] = []
 	for element in get_children() + get_tree().get_nodes_in_group("battle_overlay"):
@@ -221,6 +304,7 @@ func _process(delta: float) -> void:
 	position = safe.position
 	size = safe.size
 	_layout(size)
+	_layout_cards(size)
 	_map_t -= delta
 	if _map_t <= 0.0 and _map_cam:
 		_map_t = 0.5
@@ -237,8 +321,8 @@ func _draw_all() -> void:
 	_draw_log()
 	_draw_minimap(s)
 	_draw_overheads()
-	_draw_skills(s)
-	_draw_items(s)
+	_draw_skills()
+	_draw_items()
 	_draw_mode(s)
 	_draw_hurt(s)
 
@@ -461,27 +545,22 @@ func _draw_overheads() -> void:
 
 
 ## 가운데 아래: 스킬 카드 1~5
-func _draw_skills(s: Vector2) -> void:
+func _draw_skills() -> void:
 	if not player.combat.SKILLS_ENABLED:
 		return
 	var cell := 66.0
-	var gap := 13.0
-	var n := Moves.SKILLS.size()
-	var x0 := s.x * 0.5 - (n * cell + (n - 1) * gap) * 0.5
-	var touch := DisplayServer.is_touchscreen_available() or OS.get_environment("BS_TOUCH") != ""
-	var y0 := s.y - (103 if touch else 153)
-	for i in n:
+	for i in Moves.SKILLS.size():
 		var sk: Dictionary = Moves.SKILLS[i]
-		var center := Vector2(x0 + i * (cell + gap) + cell * 0.5, y0 + cell * 0.5)
-		_top.draw_set_transform(center, deg_to_rad(-3))
+		var center := _card_center(sk.skill)
+		_top.draw_set_transform(center, _cards[sk.skill].rotation)
 		var r := Rect2(-cell * 0.5, -cell * 0.5, cell, cell)
 		var cd: float = player.combat.cooldown_ratio(sk.skill)
 		var accent := Toon.RED if i % 2 == 0 else Toon.BLUE
-		Toon.plate(_top, r.grow(3), Toon.PAPER, 8)
-		Toon.plate(_top, r.grow(-2), Color("#532334"), 8)
-		Toon.plate(_top, Rect2(r.position + Vector2(-5, cell - 3), Vector2(cell + 3, 25)), accent, 4)
-		var ir := r.grow(-5)
-		_top.draw_texture_rect(tex(SKILL_ICON.get(sk.skill, "icon_skill_kick")), ir, false, Color(1, 1, 1, 1) if cd <= 0.0 else Color(0.55, 0.55, 0.65))
+		var ir := r.grow(2)
+		var tile := SKILL_ATLAS.get_size() / Vector2(3, 2)
+		var source := Rect2(tile * SKILL_ICON[sk.skill], tile)
+		_top.draw_texture_rect_region(SKILL_ATLAS, ir, source)
+		Toon.plate(_top, Rect2(r.position + Vector2(-3, cell - 4), Vector2(cell, 25)), accent, 4)
 		if cd > 0.0:
 			# 남은 시간만큼 어둡게 (시계 방향으로 걷힘)
 			var c := ir.get_center()
@@ -489,28 +568,26 @@ func _draw_skills(s: Vector2) -> void:
 			var seg := 28
 			for j in seg + 1:
 				var a := -PI * 0.5 + TAU * cd * float(j) / seg
-				pts.append(c + Vector2(cos(a), sin(a)) * ir.size.x * 0.5)
-			_top.draw_rect(ir, Color(0.02, 0.0, 0.08, 0.3))
+				pts.append(c + Vector2(cos(a), sin(a)) * 32.0)
+			_top.draw_circle(c, 32, Color(0.02, 0.0, 0.08, 0.4))
 			_top.draw_colored_polygon(pts, Color(0.02, 0.0, 0.08, 0.5))
 			var left: float = player.combat.cooldowns.get(sk.skill, 0.0)
 			var t := "%d" % int(ceil(left)) if left >= 1.0 else "%.1f" % left
 			_text(r.position + Vector2(0, cell * 0.66), t, 27, Color.WHITE, 8, HORIZONTAL_ALIGNMENT_CENTER, cell)
 		_text(r.position + Vector2(-4, cell + 16), SKILL_NAME.get(sk.skill, ""), 14, Color.WHITE, 4, HORIZONTAL_ALIGNMENT_CENTER, cell + 2)
 		_top.draw_set_transform(Vector2.ZERO)
-		if not touch:
+		if not _touch:
 			_draw_cmd(sk.cmd, center + Vector2(0, cell * 0.5 + 38), 0.5 if cd > 0.0 else 1.0)
 			_text(center + Vector2(-23, -19), str(i + 1), 11, GOLD, 4)
 
 
 ## 왼쪽: 아이템 칸 (아직 아이템이 없어 잠긴 모습). PC 는 1~3 키
-func _draw_items(s: Vector2) -> void:
-	var touch := DisplayServer.is_touchscreen_available() or OS.get_environment("BS_TOUCH") != ""
-	var center := Vector2(159, s.y - (269 if touch else 108))
+func _draw_items() -> void:
 	var cell := ITEM_ART.get_size() / Vector2(3, 1)
 	for i in ITEMS.size():
 		var item: Dictionary = ITEMS[i]
-		var origin: Vector2 = center + item.offset
-		var angle := deg_to_rad(item.angle)
+		var origin := _card_center(item.label)
+		var angle: float = _cards[item.label].rotation
 		# 시안의 왼쪽으로 기운 두 변과 카드마다 다른 윗변 각도를 분리한다.
 		var frame := Transform2D(angle, origin)
 		frame.y -= frame.x * 0.13
@@ -534,7 +611,7 @@ func _draw_items(s: Vector2) -> void:
 		_top.draw_set_transform_matrix(frame)
 		_top.draw_rect(Rect2(11, 12, 24, 19), Color.BLACK, true, -1, true)
 		Toon.lettering(_top, Toon.BODY, Vector2(11, 27), "0", 16, Color.WHITE, 0, HORIZONTAL_ALIGNMENT_CENTER, 24)
-		if not touch:
+		if not _touch:
 			_text(Vector2(-29, -15), str(i + 1), 13, GOLD)
 		_top.draw_set_transform(origin, angle)
 		_text(Vector2(-48, 47), item.label, 15, Color.WHITE, 5, HORIZONTAL_ALIGNMENT_CENTER, 88)

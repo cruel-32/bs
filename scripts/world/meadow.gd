@@ -1,0 +1,373 @@
+extends Node3D
+## 서쪽 바람꽃 마을. 반복되는 건축 부재는 필드의 MultiMesh 배치기를 공유한다.
+const Terrain := preload("res://scripts/world/terrain.gd")
+const Toon := preload("res://scripts/ui/toon.gd")
+const WOOD := Color("#643931")
+const STONE := Color("#857e88")
+const GOLD := Color("#ffc05c")
+const RED := Color("#a33837")
+const CENTER := Vector3(-46, 0, 0)
+var field: Node
+var cube := BoxMesh.new()
+var cone := CylinderMesh.new()
+var materials := {}
+var spots := {}
+var nearest := ""
+var lamp := OmniLight3D.new()
+var bulb := MeshInstance3D.new()
+var prompt := Button.new()
+var stats := Label.new()
+var message := Label.new()
+var remaining := 0.0
+var sample_time := 0.0
+var frames := 0
+var worst := 0.0
+var previous_tick := 0
+
+
+func _ready() -> void:
+	field = get_parent()
+	cone.radial_segments = 8
+	cone.top_radius = 0
+	cone.bottom_radius = 0.5
+	cone.height = 1
+	_village()
+	_camp()
+	field._flush_scenery()
+	_wilds()
+	field._flush_scenery(92.0)
+	_interface()
+	_notify("서쪽 흙길을 따라가면 바람꽃 마을이 나와요.", 7)
+
+
+func _part(position_: Vector3, dimensions: Vector3, color: Color, rotation_ := Vector3.ZERO, mesh: Mesh = cube) -> void:
+	if not materials.has(color):
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = color
+		mat.roughness = 0.94
+		materials[color] = mat
+	var basis_ := Basis.from_euler(rotation_) * Basis.from_scale(dimensions)
+	field._add_scenery(mesh, materials[color], Transform3D(basis_, position_))
+
+
+func _solid(at: Vector3, dimensions: Vector3, layer := 2, yaw := 0.0) -> void:
+	var body := StaticBody3D.new()
+	body.collision_layer = layer
+	body.position = at
+	body.rotation.y = yaw
+	var collision := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = dimensions
+	collision.shape = shape
+	body.add_child(collision)
+	add_child(body)
+
+
+const OAK := Color("#39251f")
+const BOARD := Color("#815132")
+const LIME := Color("#c6ac81")
+const SLATE := Color("#394052")
+const THATCH := Color("#946334")
+const CLAY := Color("#793d2a")
+const ASH := Color("#625a53")
+
+
+func _house(at: Vector3, yaw: float, roof: Color, tall := false) -> void:
+	var axes := Basis(Vector3.UP, yaw)
+	var box := func(x, y, z, w, h, d, color, roll := 0.0):
+		_part(at + axes * Vector3(x,y,z), Vector3(w,h,d), color, Vector3(0,yaw,roll))
+	var eaves := 5.5 if tall else 3.1
+	var wall := LIME if roof != THATCH else Color("#ae895e")
+	_solid(at + Vector3.UP*eaves/2, Vector3(6,eaves,5), 2, yaw)
+	box.call(0,1.5,0,6,3,5,wall)
+	box.call(0,0.32,0,6.2,0.72,5.2,ASH)
+	if tall:
+		box.call(0,4.2,0,6,2.5,5.55,wall)
+		box.call(0,2.97,0,6.35,0.3,5.88,OAK)
+		for x in range(-3,4):
+			box.call(x,2.73,0,0.2,0.26,5.8,BOARD)
+	var face := 2.78 if tall else 2.5
+	for y in [0.74,2.89,eaves]:
+		box.call(0,y,0,6.26,0.18,2*face+0.18,OAK)
+	# Close the gable under the deep overhang.
+	for i in 20:
+		box.call(0,eaves+0.09+i*0.18,0,5.98-i*0.3,0.19,face*2,wall)
+	for side in [-1,1]:
+		for x in [-2.94,-0.88,0.88,2.94]:
+			box.call(x,1.5,side*2.5,0.2,3,0.2,OAK)
+			if tall:
+				box.call(x,4.2,side*face,0.2,2.5,0.2,OAK)
+		for z in [-1.3,0,1.3]:
+			box.call(side*3,eaves/2,z,0.17,eaves,0.19,OAK)
+		for x in [-1.54,1.54]:
+			box.call(x,eaves+1.8,side*face,0.23,4.8,0.21,OAK,signf(x)*0.876)
+			box.call(x*0.60,eaves+0.73,side*face,0.15,1.95,0.16,OAK,-signf(x)*0.72)
+			if tall:
+				box.call(x,4.2,side*face,0.18,3.15,0.16,OAK,signf(x)*0.68)
+		box.call(0,eaves+1.8,side*face,0.22,3.6,0.24,OAK)
+		box.call(0,eaves+1.46,side*face,3.65,0.17,0.24,OAK)
+		box.call(side*1.8,eaves+1.52,0,5.75,0.28,face*2+1.3,OAK,-side*0.876)
+		for row in 10:
+			var x := 0.17+row*0.365
+			box.call(side*x,eaves+3.98-1.2*x,0,0.77,0.27,face*2+1.14,roof,-side*0.79)
+		for floor_index in (2 if tall else 1):
+			var y := 1.78+floor_index*2.42
+			var z := 2.62 if floor_index == 0 else face+0.12
+			var x: float = side*1.88
+			box.call(x,y,z,1.12,1.42,0.18,OAK)
+			box.call(x,y,z+0.1,0.84,1.15,0.06,Color("#db953e"))
+			box.call(x,y,z+0.16,0.09,1.2,0.07,OAK)
+			box.call(x,y+0.1,z+0.16,1,0.1,0.07,OAK)
+			box.call(x,y-0.71,z+0.1,1.38,0.14,0.4,BOARD)
+			for s in [-1,1]:
+				box.call(x+s*0.71,y,z,0.32,1.22,0.13,BOARD)
+	box.call(0,eaves+3.99,0,0.39,0.35,face*2+1.5,OAK)
+	box.call(0,1.24,2.57,1.72,2.52,0.2,OAK)
+	for i in 6:
+		box.call(-0.59+i*0.236,1.14,2.7,0.215,2.26,0.11,BOARD)
+	for y in [0.38,1.88]:
+		box.call(0,y,2.81,1.42,0.12,0.1,OAK)
+	box.call(0.48,1.08,2.86,0.16,0.16,0.16,GOLD)
+	box.call(-1.75,eaves+2.25,-1.2,0.82,4.1,0.82,ASH)
+	box.call(-1.75,eaves+4.3,-1.2,1,0.31,1,STONE)
+
+
+func _watchtower(at: Vector3) -> void:
+	_solid(at+Vector3.UP*6,Vector3(5,12,5))
+	_part(at+Vector3.UP*6,Vector3(5,12,5),ASH)
+	for side in [-1,1]:
+		for row in 16:
+			for i in 4:
+				var x := -1.94+i*1.29
+				var c := STONE if (i+row)%3 == 0 else Color("#766e63")
+				var p := Vector3(x,0.38+row*0.75,side*2.5)
+				_part(at+p,Vector3(1.25,0.71,0.18),c)
+				_part(at+Vector3(p.z,p.y,p.x),Vector3(0.18,0.71,1.25),c)
+		for i in range(-2,3):
+			_part(at+Vector3(i*1.24,13,side*2.84),Vector3(0.76,1.35,0.58),ASH)
+			_part(at+Vector3(side*2.84,13,i*1.24),Vector3(0.58,1.35,0.76),ASH)
+		for y in [5,9]:
+			_part(at+Vector3(2.62,y,side*1.3),Vector3(0.12,1.65,0.29),OAK)
+	for y in [0.5,11.8,12.25]:
+		_part(at+Vector3.UP*y,Vector3(6.2,0.5,6.2),ASH)
+	_part(at+Vector3.UP*15,Vector3(0.15,6,0.15),OAK)
+	_part(at+Vector3(0,17,1.6),Vector3(0.14,1.48,3.2),RED)
+	_part(at+Vector3(2.68,9.5,0),Vector3(0.16,4,1.44),RED)
+	_part(at+Vector3(2.79,9.7,0),Vector3(0.1,0.78,0.78),GOLD,Vector3(PI/4,0,0))
+
+
+func _market(at: Vector3) -> void:
+	_solid(at+Vector3.UP*0.5,Vector3(1.6,1,4))
+	_part(at+Vector3.UP*0.5,Vector3(1.6,1,4),BOARD)
+	for s in [-1,1]:
+		for x in [-0.7,0.7]:
+			_part(at+Vector3(x,1.45,s*1.88),Vector3(0.14,2.9,0.14),OAK)
+	for i in 9:
+		var c := RED if i%2 else LIME
+		var z := (i-4)*0.5
+		_part(at+Vector3(0,2.88,z),Vector3(2.7,0.12,0.5),c,Vector3(0,0,-0.22))
+		_part(at+Vector3(1.29,2.44,z),Vector3(0.09,0.36,0.5),c)
+		for j in 4:
+			_part(at+Vector3(j*0.31-0.5,1.14,z*0.86),Vector3.ONE*0.24,RED if i<5 else GOLD,Vector3(i,j,0))
+
+
+func _village() -> void:
+	_house(CENTER+Vector3(13,0,-10),-0.62,THATCH)
+	_house(CENTER+Vector3(3,0,-12),-0.16,CLAY,true)
+	_house(CENTER+Vector3(-8,0,-10),0.54,SLATE)
+	_house(CENTER+Vector3(-16,0,3),1.7,CLAY,true)
+	_house(CENTER+Vector3(-8,0,12),2.56,THATCH)
+	_house(CENTER+Vector3(2,0,10),3.31,SLATE,true)
+	_house(CENTER+Vector3(14,0,9),3.94,CLAY)
+	_watchtower(CENTER+Vector3(-16,0,-6))
+	_market(CENTER+Vector3(-9,0,1))
+	var sign := Vector3(-10,0,1)
+	spots["표지판 읽기"] = sign
+	_part(sign + Vector3.UP, Vector3(0.19,2,0.19), WOOD)
+	_part(sign + Vector3.UP*1.6, Vector3(2.4,0.6,0.23), WOOD)
+	var text := Label3D.new()
+	text.text = "← 바람꽃 마을"
+	text.font = Toon.BODY
+	text.font_size = 48
+	text.pixel_size = 0.007
+	text.position = sign + Vector3(0,1.6,0.13)
+	add_child(text)
+	var well := CENTER + Vector3(0,0,-2)
+	spots["우물물 마시기"] = well
+	_solid(well + Vector3.UP*0.5, Vector3(2.5,1,2.5))
+	for course in 4:
+		for i in 14:
+			var a := TAU*(i+0.5*(course%2))/14
+			var rim := course == 3
+			var stone := ASH if (course+i)%3 == 0 else STONE
+			_part(well + Vector3(sin(a)*1.22,0.14+course*0.28,cos(a)*1.22),
+				Vector3(0.58,0.26,0.52 if rim else 0.35),stone,Vector3(0,a,0))
+	_part(well + Vector3.UP*2.25, Vector3(3.1,0.18,0.18), OAK)
+	_part(well + Vector3.UP*1.86, Vector3(0.055,0.86,0.055), BOARD)
+	_part(well + Vector3.UP*1.36, Vector3(0.46,0.46,0.46), BOARD)
+	_part(well + Vector3.UP*0.8, Vector3(2.35,0.1,2.35), Color("#4aaccd"), Vector3.ZERO, cone)
+	for side in [-1,1]:
+		_part(well + Vector3(side*1.25,1.7,0), Vector3(0.18,3,0.18), WOOD)
+		_part(well + Vector3(side*0.9,3.3,0), Vector3(2.2,0.22,2.7), CLAY, Vector3(0,0,-side*0.45))
+	var post := CENTER + Vector3(9,0,3)
+	spots["마법등 전환"] = post
+	_part(post + Vector3.UP*1.2, Vector3(0.22,2.4,0.22), WOOD)
+	_part(post + Vector3.UP*3.4, Vector3(1.2,0.9,1.2), SLATE, Vector3.ZERO, cone)
+	bulb.mesh = BoxMesh.new()
+	bulb.scale = Vector3(0.65,0.85,0.65)
+	bulb.position = post + Vector3.UP*2.65
+	bulb.material_override = StandardMaterial3D.new()
+	add_child(bulb)
+	lamp.position = bulb.position
+	lamp.light_color = GOLD
+	lamp.light_energy = 4
+	lamp.omni_range = 7
+	add_child(lamp)
+	_light(true)
+
+
+func _light(on: bool) -> void:
+	lamp.visible = on
+	var mat := bulb.material_override as StandardMaterial3D
+	mat.albedo_color = GOLD if on else WOOD
+	mat.emission_enabled = on
+	mat.emission = GOLD
+
+
+func _camp() -> void:
+	var base := Vector3(Terrain.CAMP.x,0,Terrain.CAMP.y)
+	for i in 3:
+		var tent := base + Vector3((i-1)*5,0,-4+absf(i-1)*2)
+		_part(tent + Vector3.UP*2, Vector3(5,4,5), RED, Vector3.ZERO, cone)
+		_part(tent + Vector3(0,0.8,1.7), Vector3(1.3,1.6,1.3), WOOD)
+		_solid(tent + Vector3.UP, Vector3(3,2,3))
+	_part(base + Vector3.UP*0.6, Vector3(1.3,1.3,1.3), GOLD, Vector3.ZERO, cone)
+	for i in 9:
+		var a := TAU*i/9
+		_part(base + Vector3(sin(a),0.2,cos(a)), Vector3(0.58,0.4,0.5), STONE, Vector3(0,a,0))
+		var pos := base + Vector3((i-4)*4,0,-14-sin(a)*2)
+		pos.y = field.terrain.get_height(pos.x,pos.z)
+		var size := Vector3(4.3,14+5*cos(a),5)
+		_part(pos, size, STONE)
+		_solid(pos, size)
+
+
+func _wilds() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1734
+	var pine := Color("#216658")
+	for i in 90:
+		var grove := Vector2(rng.randf_range(-390,390),rng.randf_range(-390,390))
+		for j in 16:
+			var p := grove + Vector2(rng.randf_range(-28,28),rng.randf_range(-28,28))
+			if p.length() < 100 or p.distance_to(Terrain.CAMP) < 14 or p.distance_to(Terrain.LAKE) < 54:
+				continue
+			var root := Vector3(p.x,field.terrain.get_height(p.x,p.y),p.y)
+			var h := rng.randf_range(4,10)
+			_part(root + Vector3.UP*h*0.37, Vector3(h*0.6,h*0.82,h*0.6), pine, Vector3.ZERO, cone)
+			_part(root + Vector3.UP*h*0.7, Vector3(h*0.43,h*0.68,h*0.43), pine, Vector3.ZERO, cone)
+	var lake := Terrain.LAKE
+	var water := CylinderMesh.new()
+	water.height = 1
+	_part(Vector3(lake.x,0,lake.y), Vector3(64,0.08,45), Color("#309db3"), Vector3.ZERO, water)
+	_part(Vector3(lake.x,0.48,lake.y), Vector3(68,0.35,3.4), WOOD)
+	_solid(Vector3(lake.x,0.48,lake.y), Vector3(68,0.35,3.4), 1)
+	for side in [-1,1]:
+		for i in range(-30,31,5):
+			_part(Vector3(lake.x+i,1,lake.y+side*1.6), Vector3(0.23,2.6,0.23), WOOD)
+		_part(Vector3(lake.x,1.86,lake.y+side*1.6), Vector3(62,0.14,0.14), WOOD)
+	field._flush_scenery()
+	for i in 85:
+		var patch := Vector2(rng.randf_range(-61,61),rng.randf_range(-17,25))
+		var color := [Color("#fff9c7"),Color("#ffbb35"),Color("#b695ff")][i%3] as Color
+		for j in 12:
+			var p := patch + Vector2(rng.randf_range(-2,2),rng.randf_range(-2,2))
+			if field.terrain.is_path(p.x,p.y) or field.cave.blocks(p.x,p.y):
+				continue
+			var root := Vector3(p.x,field.terrain.get_height(p.x,p.y),p.y)
+			_part(root + Vector3.UP*0.18, Vector3(0.025,0.37,0.025), pine)
+			_part(root + Vector3.UP*0.37, Vector3(0.17,0.085,0.17), color, Vector3(0,i,0.25))
+
+
+func _interface() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 6
+	add_child(layer)
+	var overlay := Control.new()
+	layer.add_child(overlay)
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_to_group("battle_overlay")
+	for control in [prompt, stats, message]:
+		overlay.add_child(control)
+		control.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+		control.add_theme_font_override("font", Toon.BODY)
+		control.add_theme_constant_override("outline_size", 5)
+		control.add_theme_color_override("font_outline_color", Toon.INK)
+		if control is Label:
+			control.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		control.hide()
+	prompt.position += Vector2(-110,125)
+	prompt.size = Vector2(220,48)
+	prompt.focus_mode = Control.FOCUS_NONE
+	prompt.pressed.connect(_use)
+	message.position += Vector2(-270,-225)
+	message.size = Vector2(540,34)
+	stats.position += Vector2(-270,-311)
+	stats.size = Vector2(540,58)
+	stats.modulate = Toon.GOLD
+	for label in [stats,message]:
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_F3:
+			stats.visible = not stats.visible
+		elif event.physical_keycode == KEY_E and prompt.is_visible_in_tree():
+			_use()
+
+
+func _notify(text: String, seconds := 3.0) -> void:
+	message.text = text
+	message.show()
+	remaining = seconds
+
+
+func _use() -> void:
+	match nearest:
+		"표지판 읽기":
+			_notify("서쪽 36m · 바람꽃 마을   /   북쪽 · 동굴   /   남동쪽 · 호수")
+		"우물물 마시기":
+			var combat = field.player.combat
+			combat.hp = combat.MAX_HP
+			combat.hp_changed.emit(combat.hp, combat.MAX_HP)
+			_notify("맑은 샘물로 체력을 회복했다!")
+		"마법등 전환":
+			_light(not lamp.visible)
+			_notify("마법등을 켰다." if lamp.visible else "마법등을 껐다.")
+
+
+func _process(delta: float) -> void:
+	var pos: Vector3 = field.player.global_position
+	nearest = ""
+	for key in spots:
+		if pos.distance_to(spots[key]) < 3.6:
+			nearest = key
+	prompt.visible = not nearest.is_empty()
+	prompt.text = nearest if DisplayServer.is_touchscreen_available() else "E   " + nearest
+	remaining -= delta
+	message.visible = remaining > 0
+	var now := Time.get_ticks_usec()
+	if previous_tick > 0:
+		worst = maxf(worst, (now-previous_tick)/1000.0)
+	previous_tick = now
+	frames += 1
+	sample_time += delta
+	if sample_time >= 0.5:
+		stats.text = "%d FPS · %.1f ms · 최대 %.1f ms · 메모리 %.0f MiB\n드로우콜 %d · 정밀 지형 %d · 풀 %d · X %.0f  Z %.0f" % [
+			Engine.get_frames_per_second(),sample_time*1000/frames,worst,Performance.get_monitor(Performance.MEMORY_STATIC)/1048576,
+			Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),field.terrain.near_tiles.size(),field.grass.active.size(),pos.x,pos.z]
+		frames = 0
+		worst = 0
+		sample_time = 0
