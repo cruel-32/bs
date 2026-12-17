@@ -11,6 +11,15 @@ func test() -> void:
 	var bag = preload("res://scripts/world/trade.gd").new("")
 	field.bag = bag
 	var errors := []
+	var lake: Node = field.get_node("Meadow/Lakeside")
+	for part in ["Water","Bridge","Planks","Reeds"]:
+		var visual := lake.get_node(part) as MeshInstance3D
+		if visual.mesh.get_surface_count()!=1 or not visual.get_aabb().is_finite():
+			errors.append("lake mesh "+part)
+	var surface := lake.get_node("Water") as MeshInstance3D
+	var bed := surface.mesh.material.get_shader_parameter("bed") as Texture2D
+	if bed.get_size()!=Vector2(33,25):
+		errors.append("lake depth map")
 	if InputMap.has_action("jump"):
 		errors.append("jump binding")
 	bag.purchase()
@@ -34,6 +43,9 @@ func test() -> void:
 		p.sim_move = Vector2(direction,0)
 		for i in 3650:
 			await physics_frame
+			if absf(p.global_position.x-116)<23 and absf(p.global_position.y-0.655)>0.1:
+				errors.append("bridge deck height")
+				break
 			if (p.global_position.x-116)*direction >= 39:
 				break
 		p.sim_move = Vector2.ZERO

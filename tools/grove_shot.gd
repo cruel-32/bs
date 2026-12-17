@@ -15,10 +15,15 @@ func run():
 	var views := [
 		[0,2,12,10,3,-15],[-16,2.2,0,-46,2,0],[-39,2,3,-54,1,0],
 		[19,1.8,-12,27,2.6,-21],[81,2,82,130,1,82],[145,4,-295,0,0,0],[0,0,6,0,0,0]]
-	for i in [6,0,1,2,3,4,5]:
+	var order := [6,0,1,2,3,4,5]
+	var lake := "--lake" in OS.get_cmdline_user_args()
+	if lake:
+		views = [[81,2,82,130,1,82],[97,2.3,65,115,0.3,80],[112,16,54,116,0,82],[4,2,3,30,0,11]]
+		order = [0,1,2,3]
+	for i in order:
 		var v = views[i]
 		var y = field.terrain.get_height(v[0],v[2])
-		if i>0 and i!=6:
+		if i!=6 and (i>0 or lake):
 			field.player.global_position = Vector3(v[0],y+0.2,v[2])
 		cam.global_position = Vector3(v[0],y+v[1],v[2])
 		if i==6:

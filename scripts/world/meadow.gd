@@ -349,16 +349,11 @@ func _wilds() -> void:
 		blooms.append(preload("res://scripts/world/grove.gd").new(812+i).flowers(i))
 	forest.stream(self,field,Vector3.ZERO)
 	var lake := Terrain.LAKE
-	var water := CylinderMesh.new()
-	water.height = 1
-	_part(Vector3(lake.x,0,lake.y), Vector3(64,0.08,45), Color("#309db3"), Vector3.ZERO, water)
-	_part(Vector3(lake.x,0.48,lake.y), Vector3(68,0.35,3.4), WOOD)
+	var lakeside := preload("res://scripts/world/lakeside.gd").new()
+	lakeside.name = "Lakeside"
+	add_child(lakeside)
+	lakeside.build(field)
 	_solid(Vector3(lake.x,0.48,lake.y), Vector3(68,0.35,3.4), 1)
-	for side in [-1,1]:
-		for i in range(-30,31,5):
-			_part(Vector3(lake.x+i,1,lake.y+side*1.6), Vector3(0.23,2.6,0.23), WOOD)
-		_part(Vector3(lake.x,1.86,lake.y+side*1.6), Vector3(62,0.14,0.14), WOOD)
-	field._flush_scenery()
 	for i in 148:
 		var patch := Vector2(rng.randf_range(-64,64),rng.randf_range(-30,35))
 		for j in 3:

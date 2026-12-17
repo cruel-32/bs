@@ -277,6 +277,7 @@ func _build_terrain() -> void:
 	terrain.flat_spots.append_array(cave.flat_spots())
 	add_child(terrain)
 	mat.set_shader_parameter("roads",terrain.roads.texture())
+	mat.set_shader_parameter("lake_center",TERRAIN_SCRIPT.LAKE)
 	terrain.generate(mat)
 
 
