@@ -5,6 +5,8 @@ uniform vec4 albedo : source_color = vec4(1.0);
 // 표면 얼룩 (0 = 없음). 물체 기준 좌표의 부드러운 잡음으로 색을 살짝 어둡게 — 넓은 단색 면이 밋밋해 보이지 않게
 uniform float detail : hint_range(0.0, 0.5) = 0.0;
 uniform float detail_scale = 1.3;
+uniform bool moss = false;
+uniform sampler2D stone_noise : filter_linear_mipmap, repeat_enable;
 
 varying vec3 obj_pos;
 uniform bool see_through = true;   // 카메라와 캐릭터 사이에 끼면 비쳐 보이게 (see_through.gdshaderinc)
@@ -41,6 +43,12 @@ void fragment() {
         vec3 q = obj_pos * detail_scale;
         float n = _vnoise(q) * 0.65 + _vnoise(q * 2.7 + 7.0) * 0.35;
         c *= 1.0 - detail * smoothstep(0.35, 0.85, n);
+    }
+    if (moss) {
+        float n = texture(stone_noise,(obj_pos.xz+obj_pos.y*vec2(0.3,0.8))*0.17).r;
+        float top = (INV_VIEW_MATRIX*vec4(NORMAL,0.0)).y;
+        c *= 0.8 + 0.32*n;
+        c = mix(c,vec3(0.29,0.45,0.16),smoothstep(0.83,1.02,top*0.62+n));
     }
     ALBEDO = c;
     ROUGHNESS = 1.0;

@@ -31,24 +31,6 @@ func finish() -> Mesh:
 	return surface.commit()
 
 
-func pine() -> Mesh:
-	var limb := CylinderMesh.new()
-	limb.radial_segments = 7
-	limb.height = 1
-	limb.cap_bottom = false
-	limb.top_radius = 0.025
-	limb.bottom_radius = 0.05
-	append(limb,Transform3D(Basis.from_scale(Vector3(1,0.56,1)),Vector3.UP*0.21),Color("#5c4030"))
-	limb.top_radius = 0
-	limb.bottom_radius = 0.5
-	limb.cap_bottom = true
-	for i in 3:
-		var width := 0.62-i*0.12
-		var basis := Basis(Vector3.UP,i*0.48)*Basis.from_scale(Vector3(width,0.5,width))
-		append(limb,Transform3D(basis,Vector3.UP*(0.41+i*0.17)),Color("#185344").lightened(i*0.07))
-	return finish()
-
-
 static func silhouette() -> Mesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)

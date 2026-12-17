@@ -12,7 +12,11 @@ uniform bool see_through = true;   // 바탕 툰 머티리얼과 함께 비쳐 �
 
 #include "res://shaders/see_through.gdshaderinc"
 
+#include "res://shaders/grove_wind.gdshaderinc"
+uniform bool canopy_wind = false;
+
 void vertex() {
+    if (canopy_wind) VERTEX += grove_offset(MODEL_MATRIX[3].xyz,VERTEX.y,UV.x,TIME);
     vec4 vp = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
     vp.xyz += normalize(vp.xyz) * depth_push;
     vec4 clip = PROJECTION_MATRIX * vp;
