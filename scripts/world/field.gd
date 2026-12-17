@@ -155,8 +155,8 @@ func _build_environment() -> void:
 	# 대기 원근: 멀리 있는 산이 푸르게 바래 보이게
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.70, 0.80, 0.93)
-	env.fog_density = 0.0012      # 0.0028 → 줄임: 가까운 배경까지 뿌옇지 않게
-	env.fog_aerial_perspective = 0.18
+	env.fog_density = 0.00145
+	env.fog_aerial_perspective = 0.30
 	env.fog_sky_affect = 0.25
 	env.fog_height = 2.0
 	env.fog_height_density = 0.008
@@ -191,7 +191,8 @@ func _build_environment() -> void:
 	sun.light_energy = 1.0
 	sun.shadow_enabled = true
 	sun.shadow_blur = 1.5
-	sun.directional_shadow_max_distance = 120.0
+	sun.directional_shadow_max_distance = 90.0
+	sun.directional_shadow_fade_start = 0.76
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_split_1 = 0.2
 	add_child(sun)
@@ -309,7 +310,7 @@ func _scatter_trees() -> void:
 		_make_tree(_ground_point(x, z), rng.randf_range(0.8, 1.4), trunk_mat,
 				leaf_mats[rng.randi() % leaf_mats.size()])
 		placed += 1
-	_flush_scenery(310.0)
+	_flush_scenery(310.0,self,null,112.0)
 
 
 func _make_tree(pos: Vector3, s: float, trunk_mat: Material, leaf_mat: Material) -> void:
@@ -320,11 +321,14 @@ func _make_tree(pos: Vector3, s: float, trunk_mat: Material, leaf_mat: Material)
 	add_child(body)
 
 	var trunk_h := 3.4 * s
+	var lod := _builder(_cell(pos))
+	lod.block(pos + Vector3.UP*1.5*s,Vector3(0.44,3.0,0.44)*s,trunk_mat.get_shader_parameter("albedo"))
+	lod.rounded(pos + Vector3.UP*3.88*s,Vector3(2.18,2.0,2.18)*s,leaf_mat.get_shader_parameter("albedo"))
 	for side in [-1,1]:
 		var branch := Basis(Vector3.FORWARD,side*0.82) * Basis.from_scale(Vector3(0.52,0.46,0.52)*s)
-		_add_scenery(_trunk_mesh,trunk_mat,body.transform * Transform3D(branch,Vector3(side*0.5,2.57,0)*s))
+		_add_scenery(_trunk_mesh,trunk_mat,body.transform * Transform3D(branch,Vector3(side*0.5,2.57,0)*s), pos)
 	var trunk_xf := Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * s), Vector3.UP * (trunk_h * 0.5 - 0.2))
-	_add_scenery(_trunk_mesh, trunk_mat, body.transform * trunk_xf)
+	_add_scenery(_trunk_mesh, trunk_mat, body.transform * trunk_xf, pos)
 
 	var shape := CylinderShape3D.new()
 	shape.radius = 0.3 * s
@@ -342,7 +346,7 @@ func _make_tree(pos: Vector3, s: float, trunk_mat: Material, leaf_mat: Material)
 	for blob in blobs:
 		var r: float = blob[1] * s
 		var leaf_xf := Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * r), (blob[0] as Vector3) * s)
-		_add_scenery(_leaf_mesh, leaf_mat, body.transform * leaf_xf)
+		_add_scenery(_leaf_mesh, leaf_mat, body.transform * leaf_xf, pos)
 
 
 func _scatter_rocks() -> void:
@@ -373,12 +377,14 @@ func _scatter_rocks() -> void:
 		body.scale = Vector3.ONE * s
 		add_child(body)
 
-		_add_scenery(mesh, rock_mats[rng.randi() % rock_mats.size()], body.transform)
+		var mat := rock_mats[rng.randi() % rock_mats.size()]
+		_add_scenery(mesh, mat, body.transform)
+		_builder(_cell(body.position)).rounded(body.position,Vector3(1.15,0.8,1)*s,mat.get_shader_parameter("albedo"))
 		var col := CollisionShape3D.new()
 		col.shape = mesh.create_convex_shape()
 		body.add_child(col)
 		placed += 1
-	_flush_scenery(180.0)
+	_flush_scenery(180.0,self,null,92.0)
 
 
 func _build_ruins() -> void:
@@ -446,17 +452,57 @@ func _apply_low_spec() -> void:
 
 ## 같은 모양과 재질을 공유하는 배경은 셀별로 함께 그린다. 충돌체는 각 소품의 원래 위치에 둔다.
 const BATCH_CELL := 50.0
+const LodBuilder := preload("res://scripts/world/scenery_lod.gd")
+var _proxies := {}
 
 
-func _add_scenery(mesh: Mesh, mat: Material, xf: Transform3D) -> void:
+func _cell(at: Vector3) -> Vector2i:
+	return Vector2i(floori(at.x/BATCH_CELL),floori(at.z/BATCH_CELL))
+
+
+func _builder(cell: Vector2i) -> LodBuilder:
+	if not _proxies.has(cell):
+		_proxies[cell] = LodBuilder.new()
+	return _proxies[cell]
+
+
+func _cluster(builder: LodBuilder, start: float, end: float, parent: Node) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	node.name = "SceneryCluster"
+	node.mesh = builder.finish()
+	node.visibility_range_begin = start
+	node.visibility_range_begin_margin = 8.0
+	node.visibility_range_end = end
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(node)
+	return node
+
+
+func _add_scenery(mesh: Mesh, mat: Material, xf: Transform3D, anchor := Vector3.INF) -> void:
+	var cell := _cell(xf.origin if anchor == Vector3.INF else anchor)
 	var key := "%d|%d|%d|%d" % [mesh.get_instance_id(), mat.get_instance_id(),
-			floori(xf.origin.x / BATCH_CELL), floori(xf.origin.z / BATCH_CELL)]
+			cell.x, cell.y]
 	if not _scenery_groups.has(key):
-		_scenery_groups[key] = {"mesh": mesh, "material": mat, "transforms": []}
+		_scenery_groups[key] = {"mesh": mesh, "material": mat, "transforms": [], "cell": cell}
 	_scenery_groups[key].transforms.append(xf)
 
 
-func _flush_scenery(distance := 0.0, parent: Node = self, proxy: Mesh = null) -> void:
+func _flush_scenery(distance := 0.0, parent: Node = self, proxy: Mesh = null, start := 0.0) -> void:
+	var clusters := {}
+	if proxy:
+		# 3×3 소나무 셀을 원경에서 하나로 묶는다.
+		for group: Dictionary in _scenery_groups.values():
+			var region := Vector2i((Vector2(group.cell)/3.0).floor())
+			for xf in group.transforms:
+				_builder(region).forest_peak(xf)
+		for region in _proxies:
+			var cluster := _cluster(_proxies[region],355.0,0.0,parent)
+			cluster.mesh.surface_get_material(0).cull_mode = BaseMaterial3D.CULL_DISABLED
+			clusters[region] = cluster
+	else:
+		for cell in _proxies:
+			clusters[cell] = _cluster(_proxies[cell],start,distance,parent)
+	_proxies.clear()
 	for group: Dictionary in _scenery_groups.values():
 		var transforms: Array = group.transforms
 		var batch := MultiMesh.new()
@@ -489,6 +535,11 @@ func _flush_scenery(distance := 0.0, parent: Node = self, proxy: Mesh = null) ->
 			far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			parent.add_child(far)
 			visual.visibility_parent = visual.get_path_to(far)
+			var region := Vector2i((Vector2(group.cell)/3.0).floor())
+			far.visibility_parent = far.get_path_to(clusters[region])
+		elif clusters.has(group.cell):
+			visual.visibility_range_end = 0
+			visual.visibility_parent = visual.get_path_to(clusters[group.cell])
 	_scenery_groups.clear()
 
 
