@@ -574,7 +574,7 @@ func _draw_skills() -> void:
 			var left: float = player.combat.cooldowns.get(sk.skill, 0.0)
 			var t := "%d" % int(ceil(left)) if left >= 1.0 else "%.1f" % left
 			_text(r.position + Vector2(0, cell * 0.66), t, 27, Color.WHITE, 8, HORIZONTAL_ALIGNMENT_CENTER, cell)
-		_text(r.position + Vector2(-4, cell + 16), SKILL_NAME.get(sk.skill, ""), 14, Color.WHITE, 4, HORIZONTAL_ALIGNMENT_CENTER, cell + 2)
+		_text(r.position + Vector2(-4, cell + 14), SKILL_NAME.get(sk.skill, ""), 14, Color.WHITE, 4, HORIZONTAL_ALIGNMENT_CENTER, cell + 2)
 		_top.draw_set_transform(Vector2.ZERO)
 		if not _touch:
 			_draw_cmd(sk.cmd, center + Vector2(0, cell * 0.5 + 38), 0.5 if cd > 0.0 else 1.0)
