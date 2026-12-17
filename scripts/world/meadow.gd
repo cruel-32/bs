@@ -23,9 +23,7 @@ var prompt := Button.new()
 var stats := Label.new()
 var message := Label.new()
 var remaining := 0.0
-var sample_time := 0.0
-var frames := 0
-var worst := 0.0
+var record_button := Button.new()
 var previous_tick := 0
 
 
@@ -324,7 +322,8 @@ func _interface() -> void:
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	overlay.add_to_group("battle_overlay")
-	for control in [prompt, stats, message]:
+	add_to_group("performance_overlay")
+	for control in [prompt, stats, message, record_button]:
 		overlay.add_child(control)
 		control.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 		control.add_theme_font_override("font", Toon.BODY)
@@ -339,8 +338,17 @@ func _interface() -> void:
 	prompt.pressed.connect(_use)
 	message.position += Vector2(-270,-225)
 	message.size = Vector2(540,34)
-	stats.position += Vector2(-270,-311)
-	stats.size = Vector2(540,58)
+	stats.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	stats.position += Vector2(-220,6)
+	stats.size = Vector2(440,80)
+	stats.add_theme_font_size_override("font_size",14)
+	stats.text = "프레임 측정 중…"
+	record_button.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	record_button.position += Vector2(-90,85)
+	record_button.size = Vector2(180,44)
+	record_button.focus_mode = Control.FOCUS_NONE
+	record_button.text = "20분 기록 시작"
+	record_button.pressed.connect(_toggle_log)
 	stats.modulate = Toon.GOLD
 	for label in [stats,message]:
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -349,7 +357,7 @@ func _interface() -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_F3:
-			stats.visible = not stats.visible
+			toggle_stats()
 		elif event.physical_keycode == KEY_E and prompt.is_visible_in_tree():
 			_use()
 
@@ -398,14 +406,52 @@ func _process(delta: float) -> void:
 	message.visible = remaining > 0
 	var now := Time.get_ticks_usec()
 	if previous_tick > 0:
-		worst = maxf(worst, (now-previous_tick)/1000.0)
+		_measure((now-previous_tick)/1000.0,pos)
 	previous_tick = now
-	frames += 1
-	sample_time += delta
-	if sample_time >= 0.5:
-		stats.text = "%d FPS · %.1f ms · 최대 %.1f ms · 메모리 %.0f MiB\n드로우콜 %d · 프리미티브 %d · 정밀 지형 %d · 풀 %d · X %.0f  Z %.0f" % [
-			Engine.get_frames_per_second(),sample_time*1000/frames,worst,Performance.get_monitor(Performance.MEMORY_STATIC)/1048576,
-			Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),field.terrain.near_tiles.size(),field.grass.active.size(),pos.x,pos.z]
-		frames = 0
-		worst = 0
-		sample_time = 0
+
+
+func toggle_stats() -> void:
+	stats.visible = not stats.visible
+	record_button.visible = stats.visible
+	message.position.y = get_viewport().get_visible_rect().size.y/2 - (195 if stats.visible else 225)
+
+
+func _toggle_log() -> void:
+	var starting: bool = field.budget.log_file == null
+	field.budget.toggle_log()
+	if starting and not field.budget.log_file:
+		_notify("성능 기록 파일을 열 수 없습니다.")
+	record_button.text = "기록 중지" if field.budget.log_file else "20분 기록 시작"
+
+
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_PAUSED,NOTIFICATION_UNPAUSED,NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_APPLICATION_RESUMED]:
+		previous_tick = 0
+		if is_instance_valid(field):
+			field.budget.interrupt()
+
+
+func _measure(ms: float, pos: Vector3) -> void:
+	var budget = field.budget
+	if not budget.sample(ms,field.stream_ms):
+		return
+	var memory := OS.get_static_memory_usage()/1048576.0
+	var draws := int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
+	var primitives := int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
+	var scale_3d := get_viewport().scaling_3d_scale
+	if budget.log_file:
+		budget.record(scale_3d,memory,draws,primitives,pos)
+		if budget.log_file:
+			record_button.text = "기록 중지 · %02d:%02d" % [int(budget.recorded/60),int(budget.recorded)%60]
+		else:
+			record_button.text = "20분 기록 시작"
+			_notify("20분 성능 기록을 저장했습니다.")
+	stats.text = "%.0f FPS · 평균 %.1f ms · P95 %.1f · P99 %.1f
+최대 %.1f ms · 스트리밍 %.1f ms · 3D %.0f%% · %.0f MiB
+드로우콜 %d · 프리미티브 %d · 지형 %d · 풀 %d
+X %.0f  Z %.0f" % [
+		1000.0/budget.average,budget.average,budget.p95,budget.p99,budget.worst,budget.stream_peak,scale_3d*100,memory,
+		draws,primitives,field.terrain.near_tiles.size(),field.grass.active.size(),pos.x,pos.z]
+	if budget.adjust():
+		budget.apply(get_viewport(),field.sun)
+	budget.reset_window()

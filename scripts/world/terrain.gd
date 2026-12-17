@@ -15,6 +15,7 @@ const LAKE := Vector2(116, 82)
 var flat_spots: Array[Vector3] = []
 var heights := PackedFloat32Array()
 var near_tiles := {}
+var installed_this_frame := false
 var _tiles := {}
 var _coarse := {}
 var _queue: Array[Vector2i] = []
@@ -146,6 +147,7 @@ func _install(key: Vector2i, data: Array) -> void:
 	_tiles[key].mesh = _mesh(data)
 	_tiles[key].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	near_tiles[key] = true
+	installed_this_frame = true
 
 
 func _distance(key: Vector2i) -> int:
@@ -154,6 +156,7 @@ func _distance(key: Vector2i) -> int:
 
 
 func stream(pos: Vector3, velocity: Vector3) -> void:
+	installed_this_frame = false
 	var focus := Vector2i(((Vector2(pos.x,pos.z) + Vector2(velocity.x,velocity.z).limit_length(8)) / TILE).floor())
 	if focus != _focus:
 		_focus = focus

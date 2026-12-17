@@ -4,7 +4,7 @@ extends Control
 ## 오른쪽 위: 업데이트·메뉴·줌 +/-·지도 버튼, 미니맵(위에서 본 실제 화면), 지역 이름·좌표
 ## 가운데 아래: 스킬 1~5 카드(아이콘·커맨드 화살표·쿨타임) / 왼쪽: 아이템 칸 3개(1~3 키, 아직 아이템 없음)
 ## 머리 위: 주인공 상태 아이콘, 적 이름·레벨·HP·CC 남은 시간. 맞으면 화면 가장자리 붉게.
-## 아직 없는 시스템(SP·경험치·레벨·아이템·메뉴·지도)은 빈 막대·잠긴 버튼으로 둠
+## 아직 없는 시스템(SP·경험치·레벨·아이템·지도)은 빈 막대·잠긴 버튼으로 둠
 
 const Moves := preload("res://scripts/combat/moves.gd")
 const UI := "res://assets/ui/hud/"
@@ -272,9 +272,9 @@ func _make_buttons() -> void:
 	_btns.update.pressed.connect(func(): Updater.start())
 	_btns.plus.pressed.connect(func(): player.zoom_camera(0.85))
 	_btns.minus.pressed.connect(func(): player.zoom_camera(1.0 / 0.85))
-	_btns.menu.disabled = true      # 메뉴·지도는 아직 없음
+	_btns.menu.pressed.connect(func(): get_tree().call_group("performance_overlay","toggle_stats"))
 	_btns.map.disabled = true
-	_btns.menu.tooltip_text = "메뉴 (준비 중)"
+	_btns.menu.tooltip_text = "성능 표시 및 기록"
 	_btns.map.tooltip_text = "지도 (준비 중)"
 
 

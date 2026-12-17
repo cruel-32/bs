@@ -28,7 +28,7 @@ func generate(ground: Node, material: Material, density: float, extent: float, e
         _load_next()
 
 
-func stream(pos: Vector3) -> void:
+func stream(pos: Vector3, load_chunk := true) -> void:
     var key := Vector2i((Vector2(pos.x, pos.z) / CHUNK).floor())
     if key != focus:
         focus = key
@@ -45,7 +45,8 @@ func stream(pos: Vector3) -> void:
                 if not active.has(next) and x*x + z*z <= cells*cells:
                     pending.append(next)
         pending.sort_custom(func(a,b): return a.distance_squared_to(focus) < b.distance_squared_to(focus))
-    _load_next()
+    if load_chunk:
+        _load_next()
 
 
 func _load_next() -> void:

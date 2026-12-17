@@ -19,6 +19,9 @@ const GRASS_B := Color(0.39, 0.54, 0.19)
 
 ## 그래픽 품질 3 높음 · 2 보통 · 1 낮음 (환경 변수 AA_QUALITY 로 바꿀 수 있음, 기본: PC 3 / 웹·모바일 2)
 var quality := 3
+var budget := preload("res://scripts/world/frame_budget.gd").new()
+var stream_ms := 0.0
+var grass_deferred := false
 
 @export var grass_density := 2.5     # m²당 풀 덩어리 수 (덩어리 = 3가닥)
 @export var grass_radius := 90.0     # 풀은 80m 밖에서 안 그려지므로 그 너머는 심지 않음
@@ -70,6 +73,8 @@ func _ready() -> void:
 	_build_terrain()
 	_build_grass()
 	_apply_low_spec()
+	budget.configure(OS.has_feature("mobile") and not OS.has_environment("AA_QUALITY"),quality)
+	budget.apply(get_viewport(),sun)
 	_scatter_trees()
 	_scatter_rocks()
 	_build_ruins()
@@ -215,8 +220,12 @@ func _remember_outside() -> void:
 func _process(delta: float) -> void:
 	if player == null or cave == null:
 		return
+	var started := Time.get_ticks_usec()
 	terrain.stream(player.global_position, player.velocity)
-	grass.stream(player.global_position)
+	# 지형 설치와 풀 생성을 분산하되 풀은 연속 두 프레임 미루지 않는다.
+	grass_deferred = quality <= 2 and not grass_deferred and (terrain.installed_this_frame or Time.get_ticks_usec()-started > 1500)
+	grass.stream(player.global_position,not grass_deferred)
+	stream_ms = (Time.get_ticks_usec()-started)/1000.0
 	var target: float = cave.darkness_at(player.camera.global_position)
 	# 눈이 적응하듯 부드럽게 (약 0.4초)
 	_darkness = move_toward(_darkness, target, delta * 2.5) if absf(target - _darkness) < 0.3 \
@@ -558,3 +567,10 @@ func spawn_goblin(at: Vector3) -> void:
 	g.position = _ground_point(at.x, at.z) + Vector3.UP * 0.1
 	g.target = player
 	add_child(g)
+
+
+func _exit_tree() -> void:
+	if budget.adaptive:
+		Engine.max_fps = budget.initial_cap
+	if budget.log_file:
+		budget.toggle_log()
