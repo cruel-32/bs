@@ -18,6 +18,7 @@ var _rest_until := {}        ## 적 → 다시 받을 수 있는 시각
 var _wanting := {}           ## 적 → 마지막으로 원한 시각
 var _since := {}             ## 적 → 기다리기 시작한 시각 (오래 기다릴수록 먼저)
 var _last_start := -100.0
+var _boss_busy := {}         ## 공격 중인 보스 → 그동안 일반 몹 근접 공격권 1개 줄임 (ogre.gd)
 var _now := 0.0
 
 
@@ -62,6 +63,26 @@ func used(pool := "melee") -> int:
 	return n
 
 
+## 지금 쓸 수 있는 공격권 수 (보스가 공격 중이면 근접 1개 줄임, 최소 1)
+func capacity(pool := "melee") -> int:
+	var n := int(setting("tokens" if pool == "melee" else "ranged_tokens"))
+	if pool == "melee":
+		for b in _boss_busy.keys():
+			if not is_instance_valid(b):
+				_boss_busy.erase(b)
+		if not _boss_busy.is_empty():
+			n = maxi(1, n - 1)
+	return n
+
+
+## 보스가 패턴을 시작/끝낼 때 부름
+func boss_busy(e: Node, on: bool) -> void:
+	if on:
+		_boss_busy[e] = true
+	else:
+		_boss_busy.erase(e)
+
+
 func holds(e: Node) -> bool:
 	return _holders.has(e)
 
@@ -76,7 +97,7 @@ func request(e: Node3D, cost := 1, pool := "melee") -> bool:
 		_since[e] = _now
 	_wanting[e] = _now
 	_pool[e] = pool
-	if used(pool) + cost > int(setting("tokens" if pool == "melee" else "ranged_tokens")):
+	if used(pool) + cost > capacity(pool):
 		return false
 	if not _on_screen(e):
 		return false

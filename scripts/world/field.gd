@@ -10,6 +10,7 @@ const CAVE_SCRIPT := preload("res://scripts/world/cave.gd")
 const Toon := preload("res://scripts/world/toon.gd")
 const GOBLIN_SCRIPT := preload("res://scripts/combat/goblin.gd")
 const SLINGER_SCRIPT := preload("res://scripts/combat/goblin_slinger.gd")
+const OGRE_SCRIPT := preload("res://scripts/combat/ogre.gd")
 const PLAYER_SCRIPT := preload("res://scripts/player/player.gd")
 const SKY_SHADER := preload("res://shaders/sky.gdshader")
 const TERRAIN_SHADER := preload("res://shaders/terrain.gdshader")
@@ -568,8 +569,9 @@ func _spawn_player() -> void:
 
 ## 전투 시험용 고블린 한 마리 (플레이어의 소환 버튼·G 키). 쓰러지면 사라짐
 func spawn_goblin(at: Vector3, kind := "melee", title := "") -> CharacterBody3D:
-	var g: CharacterBody3D = (SLINGER_SCRIPT if kind == "slinger" else GOBLIN_SCRIPT).new()
-	g.name = "Goblin" if kind == "melee" else "GoblinSlinger"
+	var scr: Script = {"slinger": SLINGER_SCRIPT, "ogre": OGRE_SCRIPT}.get(kind, GOBLIN_SCRIPT)
+	var g: CharacterBody3D = scr.new()
+	g.name = {"slinger": "GoblinSlinger", "ogre": "Ogre"}.get(kind, "Goblin")
 	g.position = _ground_point(at.x, at.z) + Vector3.UP * 0.1
 	if not title.is_empty():
 		g.display_name = title

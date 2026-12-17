@@ -179,6 +179,13 @@ func _ready() -> void:
 	sling_btn.pressed.connect(func(): player.spawn_goblin("slinger"))
 	add_child(sling_btn)
 	sling_btn.position = Vector2(258, 240)
+	var ogre_btn := Button.new()
+	ogre_btn.text = "보스 오우거 (B)"
+	ogre_btn.focus_mode = Control.FOCUS_NONE
+	Toon.button(ogre_btn, Toon.RED, 16)
+	ogre_btn.pressed.connect(func(): player.spawn_goblin("ogre"))
+	add_child(ogre_btn)
+	ogre_btn.position = Vector2(392, 240)
 	_top = Control.new()
 	_top.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_top.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -195,6 +202,7 @@ func _ready() -> void:
 		ub.offset_top = 240.0
 		ub.offset_bottom = 280.0
 	add_log("[안내] G 키 또는 소환 버튼으로 고블린을 부를 수 있다", Color(0.8, 0.85, 0.95))
+	add_log("[안내] B 키 또는 보스 버튼으로 오우거 족장을 부를 수 있다", Color(0.8, 0.85, 0.95))
 
 
 func _notification(what: int) -> void:
@@ -373,6 +381,7 @@ func _draw_all() -> void:
 	_draw_log()
 	_draw_minimap(s)
 	_draw_overheads()
+	_draw_boss_bar(s)
 	_draw_skills()
 	_draw_items()
 	_draw_mode(s)
@@ -582,8 +591,8 @@ func _draw_overheads() -> void:
 	for e in get_tree().get_nodes_in_group("enemy"):
 		if not e.has_method("alive") or not e.alive():
 			continue
-		if e.global_position.distance_to(player.global_position) > 22.0:
-			continue
+		if e.global_position.distance_to(player.global_position) > 22.0 or e.get("is_boss"):
+			continue      # 보스는 화면 위 큰 HP 막대로 (_draw_boss_bar)
 		var top: Vector3 = e.global_position + Vector3.UP * (float(e.get("hurt_height")) + 0.55 if e.get("hurt_height") != null else 1.6)
 		if cam.is_position_behind(top):
 			continue
@@ -600,6 +609,28 @@ func _draw_overheads() -> void:
 			var ip := br.position + Vector2(-26, -4)
 			_top.draw_texture_rect(tex("icon_status_debuff_stun"), Rect2(ip, Vector2(20, 20)), false)
 			_text(ip + Vector2(23, 15), "%.1f" % maxf(float(cc.t), 0.0), 11, Color.WHITE, 3)
+
+
+## 화면 위 가운데: 보스 이름 + 큰 HP 막대 (보스가 30m 안에 있을 때)
+func _draw_boss_bar(s: Vector2) -> void:
+	for e in get_tree().get_nodes_in_group("enemy"):
+		if not e.get("is_boss") or not e.has_method("alive") or not e.alive():
+			continue
+		if e.global_position.distance_to(player.global_position) > 30.0:
+			continue
+		var w := minf(520.0, s.x * 0.42)
+		var r := Rect2(Vector2((s.x - w) * 0.5, 44), Vector2(w, 16))
+		_text(Vector2(r.position.x, 36), "Lv%d %s" % [int(e.level), str(e.display_name)], 18, Color(1.0, 0.88, 0.6), 5, HORIZONTAL_ALIGNMENT_CENTER, w)
+		_top.draw_rect(r.grow(3.0), Toon.INK)
+		_top.draw_rect(r, Color(0.16, 0.06, 0.06))
+		var k := clampf(float(e.hp) / float(e.max_hp), 0.0, 1.0)
+		_top.draw_rect(Rect2(r.position, Vector2(w * k, r.size.y)), Toon.RED)
+		_top.draw_rect(Rect2(r.position, Vector2(w * k, r.size.y * 0.35)), Color(1, 1, 1, 0.18))
+		for q in [0.5]:     # 절반 = 분노 시작
+			var x: float = r.position.x + w * float(q)
+			_top.draw_line(Vector2(x, r.position.y), Vector2(x, r.end.y), Color(0, 0, 0, 0.6), 2.0)
+		_text(Vector2(r.position.x, r.end.y + 15), "%d / %d" % [int(e.hp), int(e.max_hp)], 11, Color.WHITE, 3, HORIZONTAL_ALIGNMENT_CENTER, w)
+		return
 
 
 ## 가운데 아래: 스킬 카드 1~5
