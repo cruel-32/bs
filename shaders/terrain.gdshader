@@ -65,6 +65,12 @@ void fragment() {
     vec2 edge = abs(fract(cell) - 0.5);
     float joint = smoothstep(0.41, 0.49, length(max(edge - 0.34, 0.0)) + 0.34);
     vec3 stone = vec3(0.26, 0.205, 0.155) * (0.82 + 0.32*tint - 0.36*joint);
+    float ring = length(p-vec2(-46.0,-2.0));
+    if (ring > 2.0 && ring < 2.6) {
+        float band = 1.0-smoothstep(0.16,0.21,abs(ring-2.27));
+        float arc = abs(fract(atan(p.y+2.0,p.x+46.0)*5.092958)-0.5);
+        stone = mix(stone,vec3(0.47,0.34,0.19)*(0.96-0.42*smoothstep(0.43,0.49,arc)),band);
+    }
     ALBEDO = mix(mix(col, soil, mask), stone, square);
     ALBEDO *= 1.0 - 0.51 * texture(contact_map,p/256.0+0.5).r;
     ROUGHNESS = 1.0;

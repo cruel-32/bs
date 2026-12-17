@@ -17,13 +17,17 @@ func run():
 		[19,1.8,-12,27,2.6,-21],[81,2,82,130,1,82],[145,4,-295,0,0,0],[0,0,6,0,0,0]]
 	var order := [6,0,1,2,3,4,5]
 	var lake := "--lake" in OS.get_cmdline_user_args()
+	var village := "--village" in OS.get_cmdline_user_args()
 	if lake:
 		views = [[81,2,82,130,1,82],[97,2.3,65,115,0.3,80],[112,16,54,116,0,82],[4,2,3,30,0,11]]
 		order = [0,1,2,3]
+	if village:
+		views = [[-18,2.2,0,-46,2,0],[-40,2,3,-54,1.8,0],[-41,2,-2,-43,3.7,-12],[-48,2.1,3,-55,1.6,1],[-41,2,0,-44,3,10],[-49,2,2,-54,2.3,12]]
+		order = [0,1,2,3,4,5]
 	for i in order:
 		var v = views[i]
 		var y = field.terrain.get_height(v[0],v[2])
-		if i!=6 and (i>0 or lake):
+		if i!=6 and (i>0 or lake or village):
 			field.player.global_position = Vector3(v[0],y+0.2,v[2])
 		cam.global_position = Vector3(v[0],y+v[1],v[2])
 		if i==6:

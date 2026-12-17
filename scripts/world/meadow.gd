@@ -13,6 +13,9 @@ var detailed := Node3D.new()
 var distant := MeshInstance3D.new()
 var forest := preload("res://scripts/world/forest_regions.gd").new()
 var buildings := {}
+const VillageArt := preload("res://scripts/world/village_art.gd")
+var village_meshes := {}
+var house_mat := ShaderMaterial.new()
 var post_views := {}
 var solid_parent: Node3D
 var lamp_on := true
@@ -35,6 +38,8 @@ var previous_tick := 0
 
 func _ready() -> void:
 	field = get_parent()
+	house_mat.shader = preload("res://shaders/village.gdshader")
+	house_mat.set_shader_parameter("grain",field.noise_tex)
 	cone.radial_segments = 8
 	cone.top_radius = 0
 	cone.bottom_radius = 0.5
@@ -110,15 +115,41 @@ func _roof_view(at: Vector3, yaw: float, roof: Color, eaves: float) -> void:
 	village_mesh.block(at+Vector3.UP*eaves,Vector3(4.24,4.24,5.4),LIME,yaw,PI/4)
 
 
-func _house(at: Vector3, yaw: float, roof: Color, tall := false) -> void:
+func _house(at: Vector3, yaw: float, roof: Color, tall := false, service := "") -> void:
 	var axes := Basis(Vector3.UP, yaw)
-	var box := func(x, y, z, w, h, d, color, roll := 0.0):
-		_part(at + axes * Vector3(x,y,z), Vector3(w,h,d), color, Vector3(0,yaw,roll))
 	var eaves := 5.5 if tall else 3.1
-	if village_mesh:
-		_roof_view(at,yaw,roof,eaves)
 	var wall := LIME if roof != THATCH else Color("#ae895e")
 	_solid(at + Vector3.UP*eaves/2, Vector3(6,eaves,5), 2, yaw)
+	var local := solid_parent == detailed
+	var home: MeshInstance3D
+	if local:
+		if village_mesh:
+			_roof_view(at,yaw,roof,eaves)
+		home = MeshInstance3D.new()
+		home.transform = Transform3D(axes,at)
+		home.name = service if not service.is_empty() else "Cottage"
+		detailed.add_child(home,true)
+		if not service.is_empty():
+			var sign := Label3D.new()
+			sign.text = service
+			sign.font = Toon.BODY
+			sign.pixel_size = 0.007
+			sign.font_size = 41
+			sign.position = Vector3(0,2.19,3.35)
+			sign.modulate = Color("#ffe7ac")
+			sign.visibility_range_end = 25
+			home.add_child(sign)
+			for side in [-1,1]:
+				_solid(at+axes*Vector3(side*2,0.55,3.24),Vector3(1.56,1.1,1.0),2,yaw)
+		if village_meshes.has(at):
+			home.mesh = village_meshes[at]
+			return
+	var art := VillageArt.new() if local else null
+	var box := func(x, y, z, w, h, d, color, roll := 0.0):
+		if local:
+			art.part(x,y,z,w,h,d,color,roll,roof,wall)
+		else:
+			_part(at + axes * Vector3(x,y,z), Vector3(w,h,d), color, Vector3(0,yaw,roll))
 	box.call(0,1.5,0,6,3,5,wall)
 	box.call(0,0.32,0,6.2,0.72,5.2,ASH)
 	if tall:
@@ -130,8 +161,11 @@ func _house(at: Vector3, yaw: float, roof: Color, tall := false) -> void:
 	for y in [0.74,2.89,eaves]:
 		box.call(0,y,0,6.26,0.18,2*face+0.18,OAK)
 	# Close the gable under the deep overhang.
-	for i in 20:
-		box.call(0,eaves+0.09+i*0.18,0,5.98-i*0.3,0.19,face*2,wall)
+	if local:
+		art.gable(eaves,face,wall)
+	else:
+		for i in 20:
+			box.call(0,eaves+0.09+i*0.18,0,5.98-i*0.3,0.19,face*2,wall)
 	for side in [-1,1]:
 		for x in [-2.94,-0.88,0.88,2.94]:
 			box.call(x,1.5,side*2.5,0.2,3,0.2,OAK)
@@ -170,6 +204,11 @@ func _house(at: Vector3, yaw: float, roof: Color, tall := false) -> void:
 	box.call(0.48,1.08,2.86,0.16,0.16,0.16,GOLD)
 	box.call(-1.75,eaves+2.25,-1.2,0.82,4.1,0.82,ASH)
 	box.call(-1.75,eaves+4.3,-1.2,1,0.31,1,STONE)
+	if local:
+		art.facade(eaves,service)
+		home.mesh = art.finish()
+		home.mesh.surface_set_material(0,house_mat)
+		village_meshes[at] = home.mesh
 
 
 func _tower_view(at: Vector3) -> void:
@@ -199,6 +238,16 @@ func _watchtower(at: Vector3) -> void:
 			_part(at+Vector3(2.62,y,side*1.3),Vector3(0.12,1.65,0.29),OAK)
 	for y in [0.5,11.8,12.25]:
 		_part(at+Vector3.UP*y,Vector3(6.2,0.5,6.2),ASH)
+	if solid_parent==detailed:
+		_part(at+Vector3(2.62,1.61,0),Vector3(0.21,3.22,2.03),OAK)
+		for i in 8:
+			_part(at+Vector3(2.76,1.52,(i-3.5)*0.22),Vector3(0.12,3.04,0.19),BOARD)
+		for y in [0.63,2.48]:
+			_part(at+Vector3(2.85,y,0),Vector3(0.12,0.15,1.93),OAK)
+		for i in 11:
+			var a := i*PI/10
+			_part(at+Vector3(2.71,3.07+1.06*sin(a),1.06*cos(a)),Vector3(0.38,0.34,0.44),STONE,Vector3(-a,0,0))
+		_part(at+Vector3(2.67,3.02,0),Vector3(0.23,1.79,1.79),BOARD,Vector3(PI/4,0,0))
 	_part(at+Vector3.UP*15,Vector3(0.15,6,0.15),OAK)
 	_part(at+Vector3(0,17,1.6),Vector3(0.14,1.48,3.2),RED)
 	_part(at+Vector3(2.68,9.5,0),Vector3(0.16,4,1.44),RED)
@@ -207,17 +256,23 @@ func _watchtower(at: Vector3) -> void:
 
 func _market(at: Vector3) -> void:
 	_solid(at+Vector3.UP*0.5,Vector3(1.6,1,4))
-	_part(at+Vector3.UP*0.5,Vector3(1.6,1,4),BOARD)
-	for s in [-1,1]:
-		for x in [-0.7,0.7]:
-			_part(at+Vector3(x,1.45,s*1.88),Vector3(0.14,2.9,0.14),OAK)
-	for i in 9:
-		var c := RED if i%2 else LIME
-		var z := (i-4)*0.5
-		_part(at+Vector3(0,2.88,z),Vector3(2.7,0.12,0.5),c,Vector3(0,0,-0.22))
-		_part(at+Vector3(1.29,2.44,z),Vector3(0.09,0.36,0.5),c)
-		for j in 4:
-			_part(at+Vector3(j*0.31-0.5,1.14,z*0.86),Vector3.ONE*0.24,RED if i<5 else GOLD,Vector3(i,j,0))
+	_solid(at+Vector3(0.26,0.5,-2.5),Vector3(1.85,1,0.86))
+	var wagon := CENTER+Vector3(8,0,-5)
+	_solid(wagon+Vector3.UP*0.65,Vector3(1.96,1.3,2.25),2,-0.45)
+	for id in ["Apothecary","Cart"]:
+		var prop := MeshInstance3D.new()
+		prop.name = id
+		prop.position = at if id=="Apothecary" else wagon
+		prop.rotation.y = 0.0 if id=="Apothecary" else -0.45
+		if not village_meshes.has(id):
+			var art := VillageArt.new()
+			if id=="Apothecary":
+				art.market()
+			else:
+				art.cart()
+			village_meshes[id] = art.finish()
+		prop.mesh = village_meshes[id]
+		detailed.add_child(prop)
 
 
 func _village_entry() -> void:
@@ -248,11 +303,11 @@ func _village_entry() -> void:
 func _village() -> void:
 	_village_entry()
 	_house(CENTER+Vector3(13,0,-10),-0.62,THATCH)
-	_house(CENTER+Vector3(3,0,-12),-0.16,CLAY,true)
+	_house(CENTER+Vector3(3,0,-12),-0.16,CLAY,true,"바람꽃 여관")
 	_house(CENTER+Vector3(-8,0,-10),0.54,SLATE)
 	_house(CENTER+Vector3(-16,0,3),1.7,CLAY,true)
-	_house(CENTER+Vector3(-8,0,12),2.56,THATCH)
-	_house(CENTER+Vector3(2,0,10),3.31,SLATE,true)
+	_house(CENTER+Vector3(-8,0,12),2.56,THATCH,false,"별빛 잡화점")
+	_house(CENTER+Vector3(2,0,10),3.31,SLATE,true,"모루 대장간")
 	_house(CENTER+Vector3(14,0,9),3.94,CLAY)
 	_watchtower(CENTER+Vector3(-16,0,-6))
 	_market(CENTER+Vector3(-9,0,1))
@@ -288,7 +343,17 @@ func _village() -> void:
 				Vector3(0.58,0.26,0.52 if rim else 0.35),stone,Vector3(0,a,0))
 	_part(well + Vector3.UP*2.25, Vector3(3.1,0.18,0.18), OAK)
 	_part(well + Vector3.UP*1.86, Vector3(0.055,0.86,0.055), BOARD)
-	_part(well + Vector3.UP*1.36, Vector3(0.46,0.46,0.46), BOARD)
+	var bucket := CylinderMesh.new()
+	bucket.height = 0.49
+	bucket.radial_segments = 10
+	bucket.top_radius = 0.27
+	bucket.bottom_radius = 0.2
+	_part(well + Vector3.UP*1.36, Vector3.ONE, BOARD,Vector3.ZERO,bucket)
+	for y in [1.19,1.52]:
+		_part(well + Vector3.UP*y,Vector3(1.09,0.16,1.09),OAK,Vector3.ZERO,bucket)
+	_part(well + Vector3.UP*3.79,Vector3(0.21,0.18,2.89),OAK)
+	for side in [-1,1]:
+		_part(well + Vector3(0,3.92,side*1.29),Vector3(0.17,0.17,0.17),GOLD,Vector3(0,0,PI/4))
 	_part(well + Vector3.UP*0.8, Vector3(2.35,0.1,2.35), Color("#4aaccd"), Vector3.ZERO, cone)
 	for side in [-1,1]:
 		_part(well + Vector3(side*1.25,1.7,0), Vector3(0.18,3,0.18), WOOD)
