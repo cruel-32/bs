@@ -16,7 +16,13 @@ const AREA_NAME := "신전 초원"
 const SKILL_ICON := {"skill_w": "icon_skill_dash", "skill_s": "icon_skill_stomp", "skill_a": "icon_skill_slash",
 	"skill_d": "icon_skill_kick", "skill_c": "icon_skill_tornado"}
 const SKILL_NAME := {"skill_w": "돌진", "skill_s": "내려찍기", "skill_a": "후리기", "skill_d": "추적", "skill_c": "회오리"}
-const ITEMS := [["icon_item_hp_potion", "회복"], ["icon_item_sp_potion", "SP 회복"], ["icon_item_scroll", "특수"]]
+const ITEM_ART := preload("res://assets/ui/toon/quick_items.png")
+# 가운데 카드 기준 위치, 회전각, 배경색, 스프라이트 시트의 열 순서.
+const ITEMS := [
+	{"label": "회복", "offset": Vector2(-82, 22), "angle": -30, "color": Color("#ab275e")},
+	{"label": "SP 회복", "offset": Vector2.ZERO, "angle": -4, "color": Color("#205783")},
+	{"label": "특수", "offset": Vector2(85, 22), "angle": 21, "color": Color("#c2874c")},
+]
 ## 넘패드 번호 → 화살표 방향 (화면 기준, y 아래). 5 = 중립(점)
 const NUM_DIR := {"8": Vector2(0, -1), "2": Vector2(0, 1), "4": Vector2(-1, 0), "6": Vector2(1, 0),
 	"7": Vector2(-1, -1), "9": Vector2(1, -1), "1": Vector2(-1, 1), "3": Vector2(1, 1)}
@@ -35,6 +41,8 @@ var _hp := 1.0
 var _hp_shown := 1.0
 var _tex := {}
 var _font: Font
+var _name_font := Toon.tracked(Toon.BODY, -2)
+var _value_font := Toon.tracked(Toon.BODY, -1)
 var _log: Array = []          ## [글, 색, 시각]
 var _now := 0.0
 var _ring := TextureRect.new()
@@ -265,25 +273,90 @@ func _draw_player_frame() -> void:
 	for point in face:
 		uv.append((point - Vector2(12, 8)) / Vector2(130, 211))
 	_top.draw_colored_polygon(face, Color.WHITE, uv, Toon.HERO)
-	_text(Vector2(142, 53), HERO_NAME, 24, Color.WHITE, 6)
-	_text(Vector2(218, 50), HERO_TITLE, 14, GOLD, 4)
-	for ratio in [_hp_shown, _hp]:
-		var w := 317.0 * clampf(ratio, 0, 1)
-		if w > 0.0:
-			var skew := minf(11, w)
-			var points := PackedVector2Array([Vector2(132, 67), Vector2(132 + w, 67 - 8 * ratio), Vector2(132 + w - skew, 91 - 7 * ratio), Vector2(132, 91)])
-			_top.draw_colored_polygon(points, Toon.RED if ratio == _hp else Color("#ffa589"))
-	_text(Vector2(144, 86), "HP %d / %d" % [int(c.hp), int(c.MAX_HP)], 19, Color.WHITE, 5)
-	_text(Vector2(398, 112), "SP 0", 18, Toon.BLUE, 5)
-	_top.draw_texture_rect(Toon.BURST, Rect2(82, 87, 65, 65), false)
-	_text(Vector2(99, 118), "Lv", 11, Toon.INK, 0, HORIZONTAL_ALIGNMENT_CENTER, 30)
-	_text(Vector2(99, 132), "1", 15, Toon.INK, 0, HORIZONTAL_ALIGNMENT_CENTER, 30)
+	_top.draw_set_transform(Vector2(143, 55), deg_to_rad(-2))
+	Toon.lettering(_top, _name_font, Vector2.ZERO, HERO_NAME, 26, Color.WHITE, 6)
+	Toon.lettering(_top, Toon.BODY, Vector2(73, 0), HERO_TITLE, 14, Color("#ffdb8b"), 4)
+	_top.draw_set_transform(Vector2.ZERO)
+
+	_draw_hp_bar()
+	# SP는 현재 전투 시스템에 없으므로 원본의 빈 게이지만 그린다.
+	_top.draw_colored_polygon(PackedVector2Array([
+		Vector2(130, 101), Vector2(381, 96), Vector2(374, 109), Vector2(130, 114)
+	]), Color("#393833"))
+	_draw_stat(Vector2(142, 85), "HP", "%d / %d" % [int(c.hp), int(c.MAX_HP)], GOLD)
+	_draw_stat(Vector2(396, 110), "SP", "0", Color("#56d3ef"))
+	_draw_level_badge(Vector2(112, 117))
+
+
+func _draw_stat(at: Vector2, key: String, value: String, tint: Color) -> void:
+	var tilt := deg_to_rad(-1.3)
+	_top.draw_set_transform(at, tilt)
+	var width := Toon.BODY.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 21).x
+	Toon.lettering(_top, Toon.BODY, Vector2.ZERO, key, 21, tint, 5)
+	var start := at + Vector2(width + 4, 0).rotated(tilt)
+	_top.draw_set_transform(start, tilt, Vector2(0.9, 1))
+	Toon.lettering(_top, _value_font, Vector2.ZERO, value, 22, Color.WHITE, 5)
+	_top.draw_set_transform(Vector2.ZERO)
+
+
+func _draw_hp_bar() -> void:
+	_hp_layer(1.0, Color("#393833"))
+	if _hp_shown > _hp:
+		_hp_layer(_hp_shown, Color("#ffa589"))
+	_hp_layer(_hp, Color("#d91e34"), true)
+
+
+func _hp_layer(ratio: float, color: Color, highlight := false) -> void:
+	if ratio <= 0.0:
+		return
+	var left := Vector2(132, 67)
+	var tip := left.lerp(Vector2(451, 59), minf(ratio, 1.0))
+	var foot := tip + Vector2(-minf(12.0, (tip.x - left.x) * 0.9), 24)
+	var bottom := left + Vector2(0, 24)
+	_top.draw_colored_polygon(PackedVector2Array([left, tip, foot, bottom]), color)
+	if not highlight:
+		return
+	var mid := tip.lerp(foot, 0.5)
+	_top.draw_colored_polygon(PackedVector2Array([left, tip, mid, left.lerp(bottom, 0.5)]), Toon.RED)
+	for row in 4:
+		var edge := tip.lerp(foot, (row + 0.5) / 4.0)
+		for col in 11:
+			var point := edge - Vector2(5 + col * 6 + (row % 2) * 3, 0)
+			if point.x < left.x + 2:
+				break
+			_top.draw_circle(point, 1.5 - col * 0.09, Color(0.25, 0, 0, 0.25))
+	_top.draw_line(tip, foot, Color("#ff9f96"), 2, true)
+
+
+func _star(center: Vector2, tips: int, outer: float, inner: float, stroke: float) -> void:
+	var star := PackedVector2Array()
+	for i in tips * 2:
+		star.append(center + Vector2.UP.rotated(i * PI / tips) * (outer if i % 2 == 0 else inner))
+	_top.draw_colored_polygon(star, Color("#ef9e29"))
+	var inset := star.duplicate()
+	for i in inset.size():
+		inset[i] = center.lerp(star[i], 0.8)
+	_top.draw_colored_polygon(inset, GOLD)
+	star.append(star[0])
+	_top.draw_polyline(star, Toon.INK, stroke, true)
+
+
+func _draw_level_badge(center: Vector2) -> void:
+	_star(center, 8, 26, 18, 3)
+	_text(center + Vector2(-15, -3), "Lv", 12, Toon.INK, 0, HORIZONTAL_ALIGNMENT_CENTER, 30)
+	_text(center + Vector2(-15, 13), "1", 18, Toon.INK, 0, HORIZONTAL_ALIGNMENT_CENTER, 30)
 
 
 func _draw_quest() -> void:
-	_top.draw_texture_rect(preload("res://assets/ui/toon/hud_quest_banner_empty.png"), Rect2(7, 149, 300, 85), false)
-	_text(Vector2(59, 177), "시험 전투", 17, GOLD, 5)
-	_text(Vector2(36, 213), "고블린을 물리쳐라  %d 처치" % int(player.combat.kills), 18, Toon.INK, 0, HORIZONTAL_ALIGNMENT_LEFT, 250)
+	_top.draw_texture_rect(preload("res://assets/ui/toon/hud_quest_banner_empty.png"), Rect2(7, 149, 286, 85), false)
+	var tab := PackedVector2Array([Vector2(14, 162), Vector2(181, 157), Vector2(173, 186), Vector2(18, 190)])
+	_top.draw_colored_polygon(tab, Color("#233952"))
+	tab.append(tab[0])
+	_top.draw_polyline(tab, Toon.INK, 3, true)
+	_star(Vector2(34, 175), 5, 12, 6.5, 2)
+	Toon.lettering(_top, Toon.BODY, Vector2(52, 180), "시험 전투", 17, Color("#ffdb8b"), 5)
+	Toon.lettering(_top, Toon.BODY, Vector2(35, 213), "고블린을 물리쳐라  %d 처치" % int(player.combat.kills),
+		18, Toon.INK, 0, HORIZONTAL_ALIGNMENT_LEFT, 238)
 
 
 ## 전투 기록 창 (오래된 줄은 흐려지다 사라짐)
@@ -399,7 +472,9 @@ func _draw_skills(s: Vector2) -> void:
 	var y0 := s.y - (103 if touch else 153)
 	for i in n:
 		var sk: Dictionary = Moves.SKILLS[i]
-		var r := Rect2(x0 + i * (cell + gap), y0, cell, cell)
+		var center := Vector2(x0 + i * (cell + gap) + cell * 0.5, y0 + cell * 0.5)
+		_top.draw_set_transform(center, deg_to_rad(-3))
+		var r := Rect2(-cell * 0.5, -cell * 0.5, cell, cell)
 		var cd: float = player.combat.cooldown_ratio(sk.skill)
 		var accent := Toon.RED if i % 2 == 0 else Toon.BLUE
 		Toon.plate(_top, r.grow(3), Toon.PAPER, 8)
@@ -421,26 +496,56 @@ func _draw_skills(s: Vector2) -> void:
 			var t := "%d" % int(ceil(left)) if left >= 1.0 else "%.1f" % left
 			_text(r.position + Vector2(0, cell * 0.66), t, 27, Color.WHITE, 8, HORIZONTAL_ALIGNMENT_CENTER, cell)
 		_text(r.position + Vector2(-4, cell + 16), SKILL_NAME.get(sk.skill, ""), 14, Color.WHITE, 4, HORIZONTAL_ALIGNMENT_CENTER, cell + 2)
+		_top.draw_set_transform(Vector2.ZERO)
 		if not touch:
-			_draw_cmd(sk.cmd, r.position + Vector2(cell * 0.5, cell + 38), 0.5 if cd > 0.0 else 1.0)
-		_text(r.position + Vector2(10, 14), str(i + 1), 11, GOLD, 4)
+			_draw_cmd(sk.cmd, center + Vector2(0, cell * 0.5 + 38), 0.5 if cd > 0.0 else 1.0)
+			_text(center + Vector2(-23, -19), str(i + 1), 11, GOLD, 4)
 
 
 ## 왼쪽: 아이템 칸 (아직 아이템이 없어 잠긴 모습). PC 는 1~3 키
 func _draw_items(s: Vector2) -> void:
 	var touch := DisplayServer.is_touchscreen_available() or OS.get_environment("BS_TOUCH") != ""
-	var home := Vector2(159, s.y - (126 if touch else -36))
+	var center := Vector2(159, s.y - (269 if touch else 108))
+	var cell := ITEM_ART.get_size() / Vector2(3, 1)
 	for i in ITEMS.size():
-		var angle := deg_to_rad((i - 1) * 27.0)
-		_top.draw_set_transform(home + Vector2.UP.rotated(angle) * 148 + Vector2((i - 1) * 12, 0), angle)
-		Toon.plate(_top, Rect2(-34, -35, 68, 72), Toon.PAPER, 3)
-		_top.draw_rect(Rect2(-29, -30, 58, 61), [Color("#95275e"), Color("#145073"), Color("#964824")][i])
-		_top.draw_texture_rect(tex(ITEMS[i][0]), Rect2(-29, -29, 58, 58), false)
-		_text(Vector2(10, 28), "0", 15, Color.WHITE, 6)
-		_text(Vector2(-44, 52), ITEMS[i][1], 14, Color.WHITE, 5, HORIZONTAL_ALIGNMENT_CENTER, 88)
+		var item: Dictionary = ITEMS[i]
+		var origin: Vector2 = center + item.offset
+		var angle := deg_to_rad(item.angle)
+		# 시안의 왼쪽으로 기운 두 변과 카드마다 다른 윗변 각도를 분리한다.
+		var frame := Transform2D(angle, origin)
+		frame.y -= frame.x * 0.13
+		_top.draw_set_transform_matrix(frame)
+		_top.draw_rect(Rect2(-31, -32, 69, 72), Color.BLACK, true, -1, true)
+		_top.draw_rect(Rect2(-34, -35, 68, 70), Color.BLACK, true, -1, true)
+		_top.draw_rect(Rect2(-32, -33, 64, 66), Toon.PAPER, true, -1, true)
+		_top.draw_rect(Rect2(-28, -29, 56, 58), Color.BLACK, true, -1, true)
+		_top.draw_rect(Rect2(-26, -27, 52, 54), item.color, true, -1, true)
+		for row in 4:
+			for col in 5 - row:
+				_top.draw_circle(Vector2(23 - 5 * col, -24 + 5 * row), 1.2, Color(0, 0, 0, 0.24))
+		if i < 2:
+			_sparkle(Vector2(-20, -5))
+			_sparkle(Vector2(17, -10))
+
+		# 아이콘에는 프레임 전단을 적용하지 않아 병과 두루마리의 비율을 유지한다.
+		_top.draw_set_transform(origin, angle)
+		var source := Rect2(Vector2(i * cell.x, 0), cell)
+		_top.draw_texture_rect_region(ITEM_ART, Rect2(-36, -35, 67, 67), source)
+		_top.draw_set_transform_matrix(frame)
+		_top.draw_rect(Rect2(11, 12, 24, 19), Color.BLACK, true, -1, true)
+		Toon.lettering(_top, Toon.BODY, Vector2(11, 27), "0", 16, Color.WHITE, 0, HORIZONTAL_ALIGNMENT_CENTER, 24)
 		if not touch:
-			_text(Vector2(-29, -17), str(i + 1), 13, GOLD)
+			_text(Vector2(-29, -15), str(i + 1), 13, GOLD)
+		_top.draw_set_transform(origin, angle)
+		_text(Vector2(-48, 47), item.label, 15, Color.WHITE, 5, HORIZONTAL_ALIGNMENT_CENTER, 88)
 	_top.draw_set_transform(Vector2.ZERO)
+
+
+func _sparkle(at: Vector2) -> void:
+	_top.draw_colored_polygon(PackedVector2Array([
+		at + Vector2(0, -4), at + Vector2(1, -1), at + Vector2(3, 0), at + Vector2(1, 1),
+		at + Vector2(0, 4), at + Vector2(-1, 1), at + Vector2(-3, 0), at + Vector2(-1, -1)
+	]), Color.WHITE)
 
 
 func _draw_cmd(cmd: String, center: Vector2, alpha: float) -> void:
