@@ -64,6 +64,7 @@ var _counter_t := 0.0         ## 퍼펙트 가드 직후 반격 가능 시간
 var _stagger := 0.0           ## 피격 경직
 var _cc := {}                 ## {type, t} 주인공에게 걸린 CC
 var _cc_vel := Vector3.ZERO
+var _hurt_anim := false        ## 피격·CC 모션이 재생 중 (CC·경직이 풀리면 바로 지우고 보통 자세로)
 var _now := 0.0
 var _trails: Array = []       ## 발 궤적 2개 (왼발, 오른발)
 var _land_rec := 0.0         ## 점프 공격 뒤 착지 경직
@@ -535,6 +536,10 @@ func tick(delta: float) -> void:
 		if _cc.t <= 0.0 and (player.is_on_floor() or _cc.type != "airborne"):
 			_cc = {}
 	_stagger = maxf(0.0, _stagger - delta)
+	# 사용자 규칙(12-17): CC·경직이 풀리는 순간 피격 모션도 끝 → 움직일 수 있을 때 쓰러지는 자세로 미끄러지지 않음
+	if _hurt_anim and _cc.is_empty() and _stagger <= 0.0:
+		_hurt_anim = false
+		_stop_hurt_anim()
 	if _act.is_empty():
 		return
 	var def: Dictionary = _act.def
@@ -858,8 +863,8 @@ func take_hit(info: Dictionary) -> Dictionary:
 		var cc: Dictionary = info.get("cc", {})
 		if not cc.is_empty():
 			_apply_cc(cc, dir)
-		elif model.has_method("play_move"):
-			model.play_move("hurt")
+		else:
+			_play_hurt("hurt", _stagger)
 	return {"dmg": d2}
 
 
@@ -877,16 +882,34 @@ func _apply_cc(cc: Dictionary, dir: Vector3) -> void:
 	match cc.type:
 		"knockback":
 			_cc_vel = dir * float(cc.get("dist", 2.0)) / maxf(dur, 0.1)
-			if model.has_method("play_move"):
-				model.play_move("hurt_big")
+			_play_hurt("hurt_big", dur)
 		"airborne":
 			player.velocity.y = sqrt(2.0 * 9.8 * float(cc.get("height", 1.2)))
 			_cc_vel = dir * 1.0
-			if model.has_method("play_move"):
-				model.play_move("hurt_big")
+			# 착지할 때까지 공중 피격 자세 유지: 앞 45% 까지 0.35초에 재생한 뒤 거의 멈춤 (착지하면 _stop_hurt_anim)
+			_play_hurt("hurt_big", -1.0)
 		"stun":
 			_cc_vel = Vector3.ZERO
 			HitFx.tag(player.get_parent(), player.global_position + Vector3.UP * 2.0, "스턴", Color(1, 0.9, 0.3), dur)
+
+
+## 피격 모션을 행동불능 시간(dur 초)에 맞춰 재생. dur < 0 = 에어본(착지할 때까지 공중 자세 유지)
+func _play_hurt(clip: String, dur: float) -> void:
+	if not model.has_method("play_move"):
+		return
+	if dur < 0.0:
+		model.play_move(clip, 1.0, [[0.0, 0.0], [0.35, 0.45], [30.0, 0.5]])
+	else:
+		# 모션 앞 60%(크게 휘청이는 부분)를 행동불능 시간에 맞춰 재생, 풀리면 _stop_hurt_anim 이 지움
+		model.play_move(clip, 1.0, [[0.0, 0.0], [maxf(dur, 0.15), 0.6], [maxf(dur, 0.15) + 0.6, 1.0]])
+	_hurt_anim = true
+
+
+func _stop_hurt_anim() -> void:
+	if _act.is_empty() and model.has_method("stop_moves"):
+		var off: Vector3 = model.stop_moves()
+		if off.length() > 0.01:
+			player.move_and_collide(off)
 
 
 func _apply_damage(d: float) -> void:
