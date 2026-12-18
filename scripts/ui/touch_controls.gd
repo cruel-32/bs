@@ -21,6 +21,7 @@ var _cam_id := -1
 var _cam_last := Vector2.ZERO
 var _attack_id := -1
 var _guard_id := -1
+var _dash_id := -1
 var _pinch_id := -1          # 오른쪽 두 번째 손가락 (줌)
 var _pinch_dist := 0.0
 var _pinch_other := -1       # 줌 짝 손가락 (_cam_id 또는 조이스틱이던 손가락)
@@ -31,6 +32,11 @@ var _down := {}              # 손가락 index → [누른 시각(ms), 누른 �
 
 const PINCH_WINDOW_MS := 350  # 이 시간 안에 두 번째 손가락이 닿으면 '두 손가락 줌'으로 봄
 const PINCH_STILL := 30.0     # 첫 손가락이 이만큼 덜 움직였을 때만
+
+
+func _process(_d: float) -> void:
+	if player and float(player.combat.cooldowns.get("dash", 0.0)) > 0.0:
+		queue_redraw()   # 대시 쿨타임 숫자
 
 
 func _ready() -> void:
@@ -48,6 +54,7 @@ func _notification(what: int) -> void:
 	_cam_id = -1
 	_attack_id = -1
 	_guard_id = -1
+	_dash_id = -1
 	_pinch_id = -1
 	_pinch_other = -1
 	_drag_slot.clear()
@@ -65,6 +72,13 @@ func _attack_rect() -> Rect2:
 func _stick_home() -> Vector2:
 	var s := Toon.safe_rect(get_viewport()).end
 	return Vector2(Toon.safe_rect(get_viewport()).position.x + 70.0 + STICK_R, s.y - 36.0 - STICK_R)
+
+
+## 대시 버튼: 공격 버튼 바로 위 (예전 점프 버튼 자리·아이콘, 기획서 9.4)
+func _dash_rect() -> Rect2:
+	var r := 44.0
+	var c := _attack_rect().get_center() + Vector2(-2.0, -171.0)
+	return Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0)
 
 
 func _guard_rect() -> Rect2:
@@ -86,10 +100,14 @@ func _input(event: InputEvent) -> void:
 		if event.pressed:
 			_pos[event.index] = event.position
 			_down[event.index] = [Time.get_ticks_msec(), event.position]
-			var on_button := _guard_rect().grow(16.0).has_point(event.position) or _attack_rect().grow(20.0).has_point(event.position)
+			var on_button := _guard_rect().grow(16.0).has_point(event.position) or _attack_rect().grow(20.0).has_point(event.position) \
+				or _dash_rect().grow(12.0).has_point(event.position)
 			var mate := -1 if on_button else _pinch_mate(event.index)
 			if _pinch_id < 0 and mate >= 0:
 				_start_pinch(event.index, mate)
+			elif _dash_rect().grow(12.0).has_point(event.position):
+				_dash_id = event.index
+				player.press_dash()
 			elif _guard_rect().grow(16.0).has_point(event.position):
 				_guard_id = event.index
 				_drag_slot[event.index] = ""
@@ -126,6 +144,8 @@ func _input(event: InputEvent) -> void:
 				player.sim_run = false
 			elif event.index == _cam_id:
 				_cam_id = -1
+			elif event.index == _dash_id:
+				_dash_id = -1
 			elif event.index == _attack_id:
 				_attack_id = -1
 				player.cmd_drag = Vector2.ZERO
@@ -204,6 +224,7 @@ const Toon := preload("res://scripts/ui/toon.gd")
 
 const ATTACK := preload("res://assets/ui/toon/hud_btn_attack_burst.png")
 const DEFEND := preload("res://assets/ui/toon/hud_btn_defense.png")
+const DASH := preload("res://assets/ui/toon/hud_btn_jump.png")
 const BASE := preload("res://assets/ui/toon/hud_joystick_base.png")
 const KNOB := preload("res://assets/ui/toon/hud_joystick_knob.png")
 
@@ -226,6 +247,13 @@ func _draw() -> void:
 	draw_line(corner - Vector2(268, 0), corner - Vector2(0, 181), Toon.PAPER, 9, true)
 	_action(_attack_rect(), "공격", ATTACK, _attack_id >= 0)
 	_action(_guard_rect(), "방어", DEFEND, _guard_id >= 0)
+	_action(_dash_rect(), "대시", DASH, _dash_id >= 0)
+	var cd: float = player.combat.cooldowns.get("dash", 0.0)
+	if cd > 0.0 and not player.combat.dash_ready():
+		# 쿨타임: 어둡게 덮고 남은 초 (두 번째 대시를 쓸 수 있는 동안은 안 덮음)
+		var dc := _dash_rect().get_center()
+		draw_circle(dc, 40.0, Color(0.05, 0.05, 0.12, 0.55))
+		Toon.lettering(self, Toon.headline, dc + Vector2(-40, 10), "%.1f" % cd, 26, Toon.PAPER, 6, HORIZONTAL_ALIGNMENT_CENTER, 80)
 	var base := _stick_origin if _stick_id >= 0 else _stick_home()
 	draw_texture_rect(BASE, Rect2(base - Vector2(100, 100), Vector2(200, 200)), false)
 	if _stick_id >= 0:
