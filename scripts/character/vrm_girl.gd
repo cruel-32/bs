@@ -389,13 +389,18 @@ func _update_gait(move01: float, run01: float, on_floor: bool, delta: float) -> 
 		return 0.0
 	# 회피·점프 준비·착지 같은 몸 전체 클립이 돌면 모션캡처는 비켜 줌
 	var block := false
+	var fade_out := 7.0
 	for c in _clips:
-		if c.name.begins_with("dodge_") or c.name in ["jump_squat", "land"]:
+		if c.name.begins_with("dodge_"):
+			# 한 발을 밀어내는 동안 달리기 보폭이 대시 자세를 덮지 않게 한다.
+			fade_out = 36.0
+			block = true
+		elif c.name in ["jump_squat", "land"]:
 			block = true
 	if not _moves.is_empty():
 		block = true
 	var target := smoothstep(0.04, 0.45, move01) if on_floor and not block else 0.0
-	_gait_w = lerpf(_gait_w, target, 1.0 - exp(-(10.0 if target > _gait_w else 7.0) * delta))
+	_gait_w = lerpf(_gait_w, target, 1.0 - exp(-(10.0 if target > _gait_w else fade_out) * delta))
 	if _gait_w < 0.001:
 		_gait_phase = 0.0
 		return 0.0
@@ -696,8 +701,7 @@ func _clip_def(name_: String) -> Dictionary:
 
 ## 회피: dir = 모델 기준 방향 (x 오른쪽, y 앞)
 func dodge(dir: Vector2) -> void:
-	for n in ["dodge_front", "dodge_back", "dodge_left", "dodge_right"]:
-		_clips = _clips.filter(func(c): return c.name != n)
+	_clips = _clips.filter(func(c): return not c.name.begins_with("dodge_") and c.name not in ["hair","glasses"])
 	var name_ := "dodge_front"
 	if absf(dir.x) > absf(dir.y):
 		name_ = "dodge_right" if dir.x > 0.0 else "dodge_left"
