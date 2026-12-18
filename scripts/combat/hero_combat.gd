@@ -12,6 +12,7 @@ extends Node
 const Moves := preload("res://scripts/combat/moves.gd")
 const HitFx := preload("res://scripts/combat/hit_fx.gd")
 const Trail := preload("res://scripts/combat/trail.gd")
+const DashFx := preload("res://scripts/combat/dash_fx.gd")
 const GuardShield := preload("res://scripts/combat/guard_shield.gd")
 
 const BUFFER := 0.25          ## (12-16 사용자: 다음 타 입력을 넉넉하게 0.12 → 0.25) 선입력: 캔슬 창이 열리기 이만큼 전부터 누른 것은 기억했다가 창이 열리면 냄
@@ -405,6 +406,7 @@ func _begin_dash(v: Vector2, second: bool) -> void:
 	if model.has_method("dodge"):
 		var l: Vector3 = Basis(Vector3.UP, model.rotation.y).inverse() * dir
 		model.dodge(Vector2(l.x, -l.z))
+	DashFx.play(player, dir, DASH_TIME)
 	if OS.get_environment("COMBAT_LOG") != "":
 		print("[dash] %s at %.2f dir=%s look=%s" % ["2nd" if second else "1st", _now, str(dir), str(look != null)])
 

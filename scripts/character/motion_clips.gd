@@ -113,36 +113,52 @@ const CLIPS := {
 		[1.7, {"head_z": 0.06}],
 		[2.2, {}],
 	]},
-	# ------------------------------------------------------------ 회피 (시선 고정, 짧은 대시)
-	"dodge_front": {"len": 0.5, "fade": 0.06, "cancel_on_move": false, "keys": [
-		[0.0, {"spine_x": 0.35, "lul_x": 0.6, "lll_x": 0.6, "rul_x": -0.35, "rll_x": 0.5, "rft_x": -0.4,
-			"lua_x": -0.6, "rua_x": -0.6, "lua_z": 0.2, "rua_z": 0.2, "lla_x": 0.6, "rla_x": 0.6, "head_x": -0.2}],
-		[0.22, {"spine_x": 0.45, "lul_x": 0.75, "lll_x": 0.9, "rul_x": -0.5, "rll_x": 0.4}],
-		[0.5, {"spine_x": 0.1, "lul_x": 0.1, "lll_x": 0.2, "rul_x": 0.0, "rll_x": 0.15, "lua_x": 0.0, "rua_x": 0.0}],
+	# ------------------------------------------------------------ 대시 (12-18 사용자: 고개를 더 숙이고 빨라 보이게)
+	# 대시(0.25초) 동안 몸을 낮게 숙인 채 미끄러지듯 나감 → 끝나면 0.17초에 걸쳐 일어섬. 머리는 앞(진행 방향)으로 숙임.
+	# 채널 부호: spine_x·head_x + = 앞으로 숙임, *ul_x + = 허벅지 앞으로, *ll_x + = 무릎 굽힘, *ua_x + = 팔 뒤로
+	# 앞 대시 = 달리다 튀어 나가는 스프린트 런지 (12-18 사용자 참고 GIF): 골반째 몸 전체를 앞으로 크게 기울이고
+	# 머리는 등과 한 줄로 낮게. 왼다리는 몸 밑에서 무릎 굽혀 디디고 오른다리는 뒤로 길게 뻗어 발이 뜸.
+	# 팔은 달리기처럼 엇갈림(오른팔 앞으로 굽힘, 왼팔 뒤로). 끝나면 달리기·서기로 자연스럽게 이어짐
+	"dodge_front": {"len": 0.42, "fade": 0.03, "cancel_on_move": false, "keys": [
+		[0.0, {"hips_x": 0.1, "spine_x": 0.25, "chest_x": 0.08, "head_x": 0.05, "lul_x": 0.45, "lll_x": 0.7, "rul_x": -0.35, "rll_x": 0.45,
+			"lua_x": 0.4, "rua_x": -0.35, "rla_x": 0.8, "lla_x": 0.3}],
+		[0.05, {"hips_x": 0.28, "spine_x": 0.5, "chest_x": 0.18, "head_x": 0.12, "lul_x": 0.65, "lll_x": 1.15, "lft_x": -0.15,
+			"rul_x": -0.65, "rll_x": 0.85, "rft_x": -0.5,
+			"lua_x": 1.45, "lua_z": 0.2, "lla_x": 0.5, "rua_x": -1.15, "rua_z": 0.2, "rla_x": 1.55}],
+		[0.25, {"hips_x": 0.26, "spine_x": 0.48, "chest_x": 0.16, "head_x": 0.1, "lul_x": 0.6, "lll_x": 1.1, "lft_x": -0.12,
+			"rul_x": -0.7, "rll_x": 0.9, "rft_x": -0.5,
+			"lua_x": 1.4, "lua_z": 0.2, "lla_x": 0.5, "rua_x": -1.1, "rua_z": 0.2, "rla_x": 1.5}],
+		[0.42, {}],
 	]},
-	# 뒤로 회피 = 백스텝: 살짝 웅크려 차고 나가 한 발을 뒤로 뻗어 몸 전체가 뒤로 물러남.
-	# 상체는 거의 곧게(골반째 살짝만 뒤로) 두고, 팔은 균형 잡느라 앞으로 조금 나옴. 착지 때 무릎으로 받음
-	"dodge_back": {"len": 0.55, "fade": 0.07, "cancel_on_move": false, "keys": [
-		[0.0, {"hips_x": 0.0, "spine_x": 0.1, "chest_x": 0.03, "head_x": 0.06, "lul_x": 0.3, "lll_x": 0.45, "rul_x": 0.25, "rll_x": 0.45,
-			"lua_x": 0.3, "rua_x": 0.3, "lua_z": 0.2, "rua_z": 0.2, "lla_x": 0.45, "rla_x": 0.45}],
-		[0.13, {"hips_x": -0.09, "spine_x": 0.06, "chest_x": 0.02, "head_x": 0.05, "lul_x": 0.18, "lll_x": 0.35, "rul_x": -0.32, "rll_x": 0.28,
-			"lua_x": 0.45, "rua_x": 0.4, "lua_z": 0.28, "rua_z": 0.28, "lla_x": 0.55, "rla_x": 0.55}],
-		[0.3, {"hips_x": -0.04, "spine_x": 0.12, "chest_x": 0.04, "head_x": 0.04, "lul_x": 0.32, "lll_x": 0.55, "rul_x": -0.12, "rll_x": 0.45,
-			"lua_x": 0.3, "rua_x": 0.28, "lua_z": 0.2, "rua_z": 0.2, "lla_x": 0.45, "rla_x": 0.45}],
-		[0.55, {"hips_x": 0.0, "spine_x": 0.0, "chest_x": 0.0, "head_x": 0.0, "lul_x": 0.0, "lll_x": 0.0, "rul_x": 0.0, "rll_x": 0.0,
-			"lua_x": 0.0, "rua_x": 0.0, "lua_z": 0.0, "rua_z": 0.0, "lla_x": 0.0, "rla_x": 0.0}],
+	# 뒤로 대시: 보던 쪽을 본 채 몸을 웅크리고 고개를 숙여 뒤로 쭉 미끄러짐. 팔은 앞에서 막는 자세
+	"dodge_back": {"len": 0.42, "fade": 0.03, "cancel_on_move": false, "keys": [
+		[0.0, {"spine_x": 0.2, "head_x": 0.15, "lll_x": 0.4, "rll_x": 0.4, "lul_x": 0.25, "rul_x": 0.25}],
+		[0.05, {"hips_x": 0.15, "spine_x": 0.48, "chest_x": 0.18, "head_x": 0.5, "lul_x": 0.75, "lll_x": 1.0, "rul_x": -0.25, "rll_x": 0.7,
+			"lua_x": 0.55, "rua_x": 0.5, "lua_z": 0.25, "rua_z": 0.25, "lla_x": 1.1, "rla_x": 1.1}],
+		[0.25, {"hips_x": 0.12, "spine_x": 0.44, "chest_x": 0.16, "head_x": 0.46, "lul_x": 0.7, "lll_x": 0.95, "rul_x": -0.3, "rll_x": 0.65,
+			"lua_x": 0.5, "rua_x": 0.45, "lua_z": 0.25, "rua_z": 0.25, "lla_x": 1.05, "rla_x": 1.05}],
+		[0.42, {}],
 	]},
-	"dodge_left": {"len": 0.5, "fade": 0.06, "cancel_on_move": false, "keys": [
-		[0.0, {"hips_z": -0.08, "spine_z": 0.26, "chest_z": 0.1, "head_z": 0.08, "lul_z": 0.35, "lll_x": 0.25, "rul_z": -0.05, "rll_x": 0.45,
-			"lua_z": 0.55, "rua_z": 0.35, "lla_x": 0.5, "rla_x": 0.6}],
-		[0.2, {"hips_z": -0.1, "spine_z": 0.34, "chest_z": 0.12, "lul_z": 0.45, "rll_x": 0.55}],
-		[0.5, {"hips_z": 0.0, "spine_z": 0.05, "chest_z": 0.0, "head_z": 0.0, "lul_z": 0.1, "rll_x": 0.15, "lua_z": 0.15, "rua_z": 0.1}],
+	# 옆 대시: 가는 쪽으로 몸을 기울이고 낮게 숙여 미끄러짐
+	"dodge_left": {"len": 0.42, "fade": 0.03, "cancel_on_move": false, "keys": [
+		[0.0, {"spine_x": 0.2, "head_x": 0.15, "spine_z": 0.15}],
+		[0.05, {"hips_z": -0.12, "spine_x": 0.42, "head_x": 0.46, "spine_z": 0.32, "chest_z": 0.12, "head_z": 0.1,
+			"lul_z": 0.45, "lll_x": 0.5, "rul_z": -0.1, "rll_x": 0.85, "lul_x": 0.3, "rul_x": 0.3,
+			"lua_z": 0.6, "rua_z": 0.4, "lua_x": 0.35, "rua_x": 0.35, "lla_x": 0.4, "rla_x": 0.5}],
+		[0.25, {"hips_z": -0.1, "spine_x": 0.4, "head_x": 0.44, "spine_z": 0.3, "chest_z": 0.1, "head_z": 0.08,
+			"lul_z": 0.4, "lll_x": 0.45, "rul_z": -0.1, "rll_x": 0.8, "lul_x": 0.28, "rul_x": 0.28,
+			"lua_z": 0.55, "rua_z": 0.38, "lua_x": 0.3, "rua_x": 0.3, "lla_x": 0.4, "rla_x": 0.5}],
+		[0.42, {}],
 	]},
-	"dodge_right": {"len": 0.5, "fade": 0.06, "cancel_on_move": false, "keys": [
-		[0.0, {"hips_z": 0.08, "spine_z": -0.26, "chest_z": -0.1, "head_z": -0.08, "rul_z": 0.35, "rll_x": 0.25, "lul_z": -0.05, "lll_x": 0.45,
-			"rua_z": 0.55, "lua_z": 0.35, "rla_x": 0.5, "lla_x": 0.6}],
-		[0.2, {"hips_z": 0.1, "spine_z": -0.34, "chest_z": -0.12, "rul_z": 0.45, "lll_x": 0.55}],
-		[0.5, {"hips_z": 0.0, "spine_z": -0.05, "chest_z": 0.0, "head_z": 0.0, "rul_z": 0.1, "lll_x": 0.15, "rua_z": 0.15, "lua_z": 0.1}],
+	"dodge_right": {"len": 0.42, "fade": 0.03, "cancel_on_move": false, "keys": [
+		[0.0, {"spine_x": 0.2, "head_x": 0.15, "spine_z": -0.15}],
+		[0.05, {"hips_z": 0.12, "spine_x": 0.42, "head_x": 0.46, "spine_z": -0.32, "chest_z": -0.12, "head_z": -0.1,
+			"rul_z": 0.45, "rll_x": 0.5, "lul_z": -0.1, "lll_x": 0.85, "lul_x": 0.3, "rul_x": 0.3,
+			"rua_z": 0.6, "lua_z": 0.4, "lua_x": 0.35, "rua_x": 0.35, "rla_x": 0.4, "lla_x": 0.5}],
+		[0.25, {"hips_z": 0.1, "spine_x": 0.4, "head_x": 0.44, "spine_z": -0.3, "chest_z": -0.1, "head_z": -0.08,
+			"rul_z": 0.4, "rll_x": 0.45, "lul_z": -0.1, "lll_x": 0.8, "lul_x": 0.28, "rul_x": 0.28,
+			"rua_z": 0.55, "lua_z": 0.38, "lua_x": 0.3, "rua_x": 0.3, "rla_x": 0.4, "lla_x": 0.5}],
+		[0.42, {}],
 	]},
 	# ------------------------------------------------------------ 점프 준비·착지
 	"jump_squat": {"len": 0.16, "fade": 0.04, "cancel_on_move": false, "keys": [
