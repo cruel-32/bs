@@ -12,7 +12,7 @@ extends Node
 const Moves := preload("res://scripts/combat/moves.gd")
 const HitFx := preload("res://scripts/combat/hit_fx.gd")
 const Trail := preload("res://scripts/combat/trail.gd")
-const DashFx := preload("res://scripts/combat/dash_fx.gd")
+var dash_fx := preload("res://scripts/combat/dash_fx.gd").new()
 const GuardShield := preload("res://scripts/combat/guard_shield.gd")
 
 const BUFFER := 0.25          ## (12-16 사용자: 다음 타 입력을 넉넉하게 0.12 → 0.25) 선입력: 캔슬 창이 열리기 이만큼 전부터 누른 것은 기억했다가 창이 열리면 냄
@@ -406,7 +406,7 @@ func _begin_dash(v: Vector2, second: bool) -> void:
 	if model.has_method("dodge"):
 		var l: Vector3 = Basis(Vector3.UP, model.rotation.y).inverse() * dir
 		model.dodge(Vector2(l.x, -l.z))
-	DashFx.play(player, dir, DASH_TIME)
+	dash_fx.play(player, dir, DASH_TIME)
 	if OS.get_environment("COMBAT_LOG") != "":
 		print("[dash] %s at %.2f dir=%s look=%s" % ["2nd" if second else "1st", _now, str(dir), str(look != null)])
 
@@ -425,8 +425,7 @@ func _last_target() -> Node3D:
 func _tick_dash(delta: float) -> void:
 	if not _dash.is_empty():
 		if not _can_act():
-			_dash = {}
-			_dash_queue = {}
+			_cancel_dash()
 		else:
 			_dash.t += delta
 			var look = _dash.look
@@ -434,19 +433,32 @@ func _tick_dash(delta: float) -> void:
 				var d := _flat(look.global_position - player.global_position)
 				if d.length() > 0.2:
 					model.rotation.y = atan2(-d.x, -d.z)
-			if _dash.t >= DASH_TIME:
+			if _dash.t > DASH_TIME + 0.000001:
 				# 끝나면 대시 속도(10m/s)를 걷기 속도 아래로 끊음 (안 그러면 미끄러져 거리가 1m 가까이 늘어남)
 				var v: Vector3 = _dash.dir * minf(1.2, player.walk_speed)
 				player.velocity.x = v.x
 				player.velocity.z = v.z
+				dash_fx.stop(player,_dash.dir if _dash_queue.is_empty() else Vector3.ZERO)
 				_dash = {}
 				_dash_end_t = _now
 				if not _dash_queue.is_empty():
 					var q: Dictionary = _dash_queue
 					_dash_queue = {}
 					_begin_dash(q.v, true)
+					# 이 틱의 이동 속도는 이미 두 번째 대시 방향이다.
+					_dash.t = delta
 	if _dash_count > 0 and _dash.is_empty() and float(cooldowns.get("dash", 0.0)) <= 0.0:
 		_dash_count = 0
+
+
+func _cancel_dash():
+	if not _dash.is_empty():
+		dash_fx.stop(player)
+		_dash = {}
+		if model.has_method("stop_action"):
+			for clip in ["dodge_front","dodge_back","dodge_left","dodge_right"]:
+				model.stop_action(clip)
+	_dash_queue = {}
 
 
 func _input_guard() -> void:
@@ -456,8 +468,12 @@ func _input_guard() -> void:
 		if not _window_open("guard"):
 			return
 	_end_action()
-	_dash = {}
-	_dash_queue = {}
+	# 가드의 걷기 관성은 유지하되 대시 속도를 그대로 넘기지 않는다.
+	if not _dash.is_empty():
+		var carry := Vector2(player.velocity.x,player.velocity.z).limit_length(1.2)
+		player.velocity.x = carry.x
+		player.velocity.z = carry.y
+	_cancel_dash()
 	_guard_t = float(Moves.GUARD.active)
 	_guard_start = _now
 	_show_guard_fx()
@@ -475,8 +491,7 @@ func _end_guard(with_recovery := true) -> void:
 
 func _start(name_: String, aim := true) -> void:
 	var def: Dictionary = _scaled(Moves.MOVES[name_])
-	_dash = {}
-	_dash_queue = {}
+	_cancel_dash()
 	if not _act.is_empty():
 		_end_action()
 	_buffer = {}
