@@ -1,6 +1,6 @@
 {
   "asset": {
-    "generator": "glTF-Transform v4.5.1",
+    "generator": "glTF-Transform v4.5.1 + lip seam correction",
     "version": "2.0",
     "extras": {
       "AIGC": "{\"Label\":\"1\",\"ContentProducer\":\"91110108MACGQFC964\",\"ProduceID\":\"8dc402e0-a742-405d-a26f-6263264b3bfe\",\"ReservedCode1\":\"\",\"ContentPropagator\":\"91110108MACGQFC964\",\"PropagateID\":\"8dc402e0-a742-405d-a26f-6263264b3bfe\",\"ReservedCode2\":\"\"}"

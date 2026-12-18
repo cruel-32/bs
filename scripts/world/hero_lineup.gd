@@ -1,20 +1,15 @@
 extends Node3D
 ## 시작점 앞 의상 비교대. 원본 포즈와 비율을 유지하고 높이만 통일한다.
 const Toon := preload("res://scripts/ui/toon.gd")
+const TRIPO := preload("res://shaders/tripo.gdshader")
 const SHADER := preload("res://shaders/toon_char.gdshader")
 const HEIGHT := 1.62
 const ROW := 2.0
 const MODELS := [
-	["kja_office","KJA 오피스",0],
-	["kja_onepiece","KJA 원피스",0],
-	["kja_idol2","KJA 아이돌 2",0],
 	["tripo_idol","Tripo 아이돌",-90],
 	["plaid","Meshy 체크",0],
 	["tripo_chic","Tripo 미시룩",-90],
-	["kja_sailor2","KJA 세일러 2",0],
-	["kja_sailor3","KJA 세일러 3",0],
 	["tripo_sailor","Tripo 세일러",-90],
-	["kja_china","KJA 치파오",0],
 	["tripo_china","Tripo 치파오",-90],
 ]
 # 시작 시 화면 중앙부터 한 번에 하나씩 읽는다.
@@ -68,7 +63,9 @@ func _display(scene: PackedScene, index: int):
 	mannequin.name = entry[0]
 	var body := mannequin.find_children("*","MeshInstance3D",true,false)[0] as MeshInstance3D
 	var mat := ShaderMaterial.new()
-	mat.shader = SHADER
+	mat.shader = TRIPO if entry[0].begins_with("tripo_") else SHADER
+	if mat.shader == TRIPO:
+		mat.set_shader_parameter("outfit",["tripo_chic","tripo_idol","tripo_sailor","tripo_china"].find(entry[0]))
 	mat.set_shader_parameter("albedo",Color(0.72,0.72,0.72))
 	# 밝은 초원에서 피부와 흰 옷의 디테일을 보존한다. 전시 전체에 같은 조명을 쓴다.
 	mat.set_shader_parameter("lit_energy",0.41)
@@ -90,7 +87,7 @@ func _display(scene: PackedScene, index: int):
 	label.font_size = 42
 	label.pixel_size = 0.0033
 	label.outline_size = 14
-	label.modulate = Toon.GOLD if entry[0].begins_with("kja") else Toon.PAPER
+	label.modulate = Toon.PAPER
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.visibility_range_end = 15
 	label.position = location(index)+Vector3.UP*(HEIGHT+0.20)
