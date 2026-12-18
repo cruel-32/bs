@@ -48,6 +48,7 @@ const CAVE_FOG_DENSITY := 0.02
 var bag := preload("res://scripts/world/trade.gd").new()
 var patrols := preload("res://scripts/world/patrols.gd").new()
 var meadow: Node
+var ambience := preload("res://scripts/world/ambience.gd").new()
 var grass: Node
 var terrain: Node
 var cave: Node3D
@@ -97,6 +98,8 @@ func _ready() -> void:
 	meadow = preload("res://scripts/world/meadow.gd").new()
 	meadow.name = "Meadow"
 	add_child(meadow)
+	ambience.name = "Ambience"
+	add_child(ambience)
 
 
 func _pick_quality() -> int:
@@ -352,6 +355,7 @@ func _scatter_trees() -> void:
 
 
 func _make_tree(pos: Vector3, s: float, variant: int) -> void:
+	ambience.crowns.append(pos+Vector3.UP*3.8*s)
 	var body := StaticBody3D.new()
 	body.collision_layer = PROPS_LAYER
 	body.position = pos

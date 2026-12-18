@@ -29,11 +29,17 @@ func run():
 		views = [[0,3,6,0,4,-75],[520,14,160,672,10,160],[-594,12,-224,-704,9,-224],[224,9,-650,224,8,-736],[-160,12,588,-160,9,704],[145,5,-295,620,23,160]]
 		order = [0,1,2,3,4,5]
 		cam.far = field.player.camera.far
+	var air := "--air" in OS.get_cmdline_user_args()
+	if air:
+		views = [[0,1.7,9,1,1.2,-4],[19,1.8,-12,27,2.6,-21],[-39,6,4,-47,7,-11],[92,1.7,-67,92,0.9,-73],[0,2,8,4,5,-12]]
+		order = [0,1,2,3,4]
 	for i in order:
 		var v = views[i]
 		var y = field.terrain.get_height(v[0],v[2])
-		if i!=6 and (i>0 or lake or village or horizon):
+		if i!=6 and (i>0 or lake or village or horizon or air):
 			field.player.global_position = Vector3(v[0],y+0.2,v[2])
+			if air:
+				field.player.global_position += Vector3.BACK*2
 		cam.global_position = Vector3(v[0],y+v[1],v[2])
 		if i==6:
 			field.player.camera.current = true
