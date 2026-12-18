@@ -603,14 +603,11 @@ $g.DrawPolygon($inkPen, $topPts)
 $whiteB.Dispose(); $darkB.Dispose(); $inkPen.Dispose()
 Save-Canvas $c "badge_name_plate.png"
 
-# Character panel speed-line / radial halftone bg (360x520)
+# Character panel speed-line / radial halftone bg (360x520, transparent background)
 $c = New-Canvas 360 520
 $g = $c.g
-$rect = New-Object System.Drawing.RectangleF(0, 0, 360, 520)
-$bgGrad = New-Object System.Drawing.Drawing2D.LinearGradientBrush($rect, (Col 255 254 250 242), (Col 255 244 234 214), 90.0)
-$g.FillRectangle($bgGrad, $rect)
-# Subtle comic speed lines radiating from center
-$linePen = New-Object System.Drawing.Pen((Col 36 184 160 124), 2.0)
+# Subtle comic speed lines radiating from center (no opaque white box)
+$linePen = New-Object System.Drawing.Pen((Col 42 184 156 116), 2.0)
 $cx = 180.0; $cy = 230.0
 for ($i = 0; $i -lt 36; $i++) {
     $a = $i * (2.0 * [math]::PI / 36.0)
@@ -618,8 +615,8 @@ for ($i = 0; $i -lt 36; $i++) {
     $r2 = 340.0
     $g.DrawLine($linePen, [float]($cx + [math]::Cos($a) * $r1), [float]($cy + [math]::Sin($a) * $r1), [float]($cx + [math]::Cos($a) * $r2), [float]($cy + [math]::Sin($a) * $r2))
 }
-Draw-HalftoneCorners $g 0 0 360 520 (Col 36 205 175 125) 14.0
-$bgGrad.Dispose(); $linePen.Dispose()
+Draw-HalftoneCorners $g 0 0 360 520 (Col 40 205 172 120) 14.0
+$linePen.Dispose()
 Save-Canvas $c "char_panel_bg.png"
 
 # =====================================================================
