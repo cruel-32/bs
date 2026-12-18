@@ -388,17 +388,15 @@ func _light(on: bool) -> void:
 
 func _camp() -> void:
 	var base := Vector3(Terrain.CAMP.x,0,Terrain.CAMP.y)
+	var art := preload("res://scripts/world/camp_art.gd").new()
 	for i in 3:
-		var tent := base + Vector3((i-1)*5,0,-4+absf(i-1)*2)
-		_part(tent + Vector3.UP*2, Vector3(5,4,5), RED, Vector3.ZERO, cone)
-		_part(tent + Vector3(0,0.8,1.7), Vector3(1.3,1.6,1.3), WOOD)
-		_solid(tent + Vector3.UP, Vector3(3,2,3))
-	for i in 4:
-		_part(base+Vector3.UP*(0.12+i*0.05),Vector3(1.48,0.18,0.19),WOOD,Vector3(0,i*0.78,0))
+		var offset := Vector3((i-1)*5,0,-4+absf(i-1)*2)
+		art.tent(offset,i)
+		_solid(base+offset+Vector3.UP,Vector3(3,2,3))
+	art.install(self,base)
 	var outcrop := preload("res://scripts/world/procedural.gd").make_rock_mesh(621)
 	for i in 9:
 		var a := TAU*i/9
-		_part(base + Vector3(sin(a),0.2,cos(a)), Vector3(0.58,0.4,0.5), STONE, Vector3(0,a,0))
 		var pos := base + Vector3((i-4)*4,0,-14-sin(a)*2)
 		pos.y = field.terrain.get_height(pos.x,pos.z)
 		var size := Vector3(4.3,14+5*cos(a),5)

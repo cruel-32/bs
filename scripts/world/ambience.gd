@@ -19,6 +19,7 @@ var stride := 0.0
 var prints := []
 var cursor := 0
 var tier := 0
+var smoke_layout := Vector3i(-1,-1,-1)
 var grass: ShaderMaterial
 
 
@@ -88,6 +89,9 @@ func _ready() -> void:
 		_batch(id,QuadMesh.new(),[76,64,16][i],preload("res://shaders/drift.gdshader"))
 		groups[id].material_override.set_shader_parameter("mode",i)
 		groups[id].extra_cull_margin = 12.0
+	var sparks: MultiMesh = groups.Sparks.multimesh
+	for i in sparks.instance_count:
+		sparks.set_instance_transform(i,Transform3D(Basis.IDENTITY,CAMP+Vector3(sin(i*3)*0.35,0.53,cos(i*3)*0.35)))
 
 
 func _count(id: String, n: int) -> MultiMesh:
@@ -148,23 +152,35 @@ func _nature(pos: Vector3, delta: float):
 
 
 func _hearth(pos: Vector3):
-	var camp := pos.distance_squared_to(CAMP)<85*85
+	var glow := 1.0-smoothstep(65.0,85.0,pos.distance_to(CAMP))
+	var camp := glow>0.0
 	var flames := _count("Flames",[0,5,9,12][tier] if camp else 0)
 	for i in flames.visible_instance_count:
 		var a := i*2.4
 		var radius := 0.43*sqrt(float(i)/flames.visible_instance_count)
 		var h := 1.28-radius*1.38+0.18*sin(7*clock+a)+0.12*sin(11*clock-a)
 		var basis := Basis(Vector3.BACK,0.18*sin(clock*4+a)-0.09)*Basis.from_scale(Vector3(0.52,h,0.53))
-		flames.set_instance_transform(i,Transform3D(basis,CAMP+Vector3(radius*cos(a),0.16+h*0.5,radius*sin(a))))
+		flames.set_instance_transform(i,Transform3D(basis.scaled(Vector3.ONE*glow),CAMP+Vector3.UP*0.16+Vector3(radius*cos(a),h*0.5,radius*sin(a))*glow))
 		flames.set_instance_color(i,Color("#ff6821") if i%2==0 else Color("#ffe155"))
-	var sparks := _count("Sparks",[0,4,9,16][tier] if camp else 0)
-	for i in sparks.visible_instance_count:
-		sparks.set_instance_transform(i,Transform3D(Basis.IDENTITY,CAMP+Vector3(sin(i*3)*0.35,0.53,cos(i*3)*0.35)))
-	var village: bool = field.meadow.detailed!=null and field.meadow.detailed.visible and pos.distance_to(field.meadow.CENTER)<82
+	_count("Sparks",[0,4,9,16][tier] if camp else 0)
+	var plume := 1.0-smoothstep(62.0,82.0,pos.distance_to(field.meadow.CENTER))
+	var village: bool = field.meadow.detailed!=null and field.meadow.detailed.visible and plume>0.0
+	if camp:
+		groups.Sparks.material_override.set_shader_parameter("strength",Vector2(glow,glow))
+	if village or camp:
+		groups.Smoke.material_override.set_shader_parameter("strength",Vector2(plume,glow))
 	var n: int = [0,3,6,8][tier]
 	var smoke := _count("Smoke",n*((chimneys.size() if village else 0)+int(camp)))
+	# 굴뚝과 장작 위치는 고정이다. 셰이더 시간은 _count에서 계속 갱신한다.
+	var layout := Vector3i(n,chimneys.size() if village else 0,int(camp))
+	if layout == smoke_layout:
+		return
+	smoke_layout = layout
 	for i in smoke.visible_instance_count:
-		var start := chimneys[i/n] if village and i/n<chimneys.size() else CAMP+Vector3.UP
+		var chimney := village and i/n<chimneys.size()
+		var start := chimneys[i/n] if chimney else CAMP+Vector3.UP
+		# 두 거리 범위가 겹칠 때도 굴뚝과 모닥불의 농도를 독립적으로 적용한다.
+		smoke.set_instance_custom_data(i,Color(fposmod(i*0.618,1),0,0,0 if chimney else 1))
 		smoke.set_instance_transform(i,Transform3D(Basis.IDENTITY,start))
 
 
