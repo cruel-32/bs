@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, shadows_disabled;
 uniform float clock;
+uniform vec2 strength = vec2(1.0);
 uniform int mode; // 0 꽃가루, 1 연기, 2 불티
 void vertex() {
     float seed = INSTANCE_CUSTOM.x;
@@ -23,6 +24,7 @@ void vertex() {
         }
     }
     COLOR.a = mode==1 ? 0.58*smoothstep(0.0,0.12,t)*(1.0-t) : 0.93;
+    COLOR.a *= mix(strength.x,strength.y,INSTANCE_CUSTOM.w);
     POSITION = PROJECTION_MATRIX*(VIEW_MATRIX*vec4(p,1.0)+vec4(VERTEX.xy*size,0.0,0.0));
 }
 void fragment() {

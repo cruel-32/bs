@@ -42,6 +42,10 @@ func run():
 		views = [[0,1.7,9,1,1.2,-4],[0,5,9,0,0,-24]]
 		order = [0,1]
 		air = true
+	if "--camp" in OS.get_cmdline_user_args():
+		views = [[92,1.7,-67,92,0.9,-73],[85,3,-64,92,1.3,-75],[92,7,-4,92,2,-75],[92,7,10,92,2,-75]]
+		order = [0,1,2,3]
+		air = true
 	for i in order:
 		var v = views[i]
 		var y = field.terrain.get_height(v[0],v[2])

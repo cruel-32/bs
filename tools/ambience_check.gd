@@ -58,6 +58,19 @@ func run():
 	fx._process(0.016)
 	if not fx.visible or not fx.groups.Flames.visible or not fx.groups.Sparks.visible:
 		errors.append("camp")
+	for id in ["CampCanvas","CampDetails"]:
+		var view = f.meadow.get_node(id)
+		if view.mesh.get_surface_count()!=1 or not view.get_aabb().is_finite():
+			errors.append(id)
+	var midpoint = fx.CAMP.lerp(f.meadow.CENTER,0.5)
+	f.meadow.detailed.show()
+	fx._hearth(midpoint)
+	var strength = fx.groups.Smoke.material_override.get_shader_parameter("strength")
+	if not (0 < strength.x and strength.x < strength.y and strength.y < 1):
+		errors.append("overlap fade")
+	fx._hearth(fx.CAMP+Vector3.RIGHT*86)
+	if fx.groups.Flames.visible or fx.groups.Sparks.visible or fx.groups.Smoke.visible:
+		errors.append("camp range")
 	var count = fx.chimneys.size()
 	f.meadow.stream_regions(Vector3(850,0,0))
 	fx._hearth(f.meadow.CENTER)
