@@ -5,6 +5,7 @@ extends Node3D
 
 const Procedural := preload("res://scripts/world/procedural.gd")
 const TERRAIN_SCRIPT := preload("res://scripts/world/terrain.gd")
+const Lineup := preload("res://scripts/world/hero_lineup.gd")
 const GRASS_SCRIPT := preload("res://scripts/world/grass.gd")
 const CAVE_SCRIPT := preload("res://scripts/world/cave.gd")
 const Toon := preload("res://scripts/world/toon.gd")
@@ -100,6 +101,9 @@ func _ready() -> void:
 	add_child(meadow)
 	ambience.name = "Ambience"
 	add_child(ambience)
+	var lineup := Lineup.new()
+	lineup.name = "HeroLineup"
+	add_child(lineup)
 
 
 func _pick_quality() -> int:
@@ -303,7 +307,11 @@ func _build_grass() -> void:
 	grass.name = "Grass"
 	add_child(grass)
 	# lawn_half 를 주지 않음: spw 는 낙석 표시 때문에 중앙 풀을 깎았지만 여기선 필드 전체에 풀
-	grass.generate(terrain, mat, grass_density, grass_radius, cave.grass_holes())
+	var holes: Array[Vector3] = cave.grass_holes()
+	for i in Lineup.MODELS.size():
+		var point := Lineup.location(i)
+		holes.append(Vector3(point.x,point.z,0.75))
+	grass.generate(terrain, mat, grass_density, grass_radius, holes)
 
 
 # ---------------------------------------------------------------- 나무 / 바위 / 유적
