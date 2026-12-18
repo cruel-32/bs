@@ -37,6 +37,12 @@ MAP = {
 	"rightFoot": ("RightFoot", "rightLowerLeg"), "rightToes": ("RightToeBase", "rightFoot"),
 }
 JBIP = "--jbip" in argv
+MIXAMO = "--mixamo" in argv
+
+bpy.ops.import_scene.gltf(filepath=src)
+arm = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]
+if not JBIP and not MIXAMO and "mixamorig:Hips" in arm.data.bones:
+	MIXAMO = True
 if JBIP:
 	# 우리 뼈 이름 그대로 (vrm_girl.BONES 와 같은 이름)
 	NAMES = {"hips": "J_Bip_C_Hips", "spine": "J_Bip_C_Spine", "chest": "J_Bip_C_Chest", "upperChest": "J_Bip_C_UpperChest",
@@ -46,15 +52,17 @@ if JBIP:
 				("UpperLeg", "UpperLeg"), ("LowerLeg", "LowerLeg"), ("Foot", "Foot"), ("Toes", "ToeBase")):
 			NAMES[side + k] = "J_Bip_%s_%s" % (S_, n)
 	MAP = {k: (NAMES[k], p) for k, (_, p) in MAP.items()}
+elif MIXAMO:
+	# 표준 Mixamo 뼈 이름 (mixamorig:Spine → Spine1 → Spine2 순서)
+	MIXAMO_SPINE = {"spine": "mixamorig:Spine", "chest": "mixamorig:Spine1", "upperChest": "mixamorig:Spine2", "neck": "mixamorig:Neck"}
+	MAP = {k: (MIXAMO_SPINE.get(k, "mixamorig:" + m), p) for k, (m, p) in MAP.items()}
 HIPS = MAP["hips"][0]
 TOES = (MAP["leftToes"][0], MAP["rightToes"][0])
-R = Matrix.Identity(3) if JBIP else Matrix.Rotation(math.pi, 3, "Z")   # Meshy 앞(-Y) → 우리 앞(+Y)
+R = Matrix.Identity(3) if JBIP else Matrix.Rotation(math.pi, 3, "Z")   # Meshy/Mixamo 앞(-Y) → 우리 앞(+Y)
 C = Matrix(((1, 0, 0), (0, 0, 1), (0, -1, 0)))        # Blender (x,y,z) → Godot (x, z, -y)
 K = C @ R
 KI = K.inverted()
 
-bpy.ops.import_scene.gltf(filepath=src)
-arm = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]
 act = arm.animation_data.action
 f0, f1 = act.frame_range
 src_fps = bpy.context.scene.render.fps
