@@ -1,17 +1,19 @@
 extends RefCounted
 ## 만화/웹툰풍 UI 공통 스타일·폰트·텍스처 헬퍼
-## docs/hero_toon_ui.md 및 scripts/ui/toon.gd 규칙(Black Han Sans / Pretendard ExtraBold / Bangers, 먹선 #111111)을 따른다.
+## docs/hero_toon_ui.md 및 scripts/ui/toon.gd 의 최신 텍스트 스타일(Black Han Sans / Pretendard ExtraBold / Bangers, 자간·먹선·그림자·줄간격)을 따른다.
 
 const Toon := preload("res://scripts/ui/toon.gd")
 const COMIC_DIR := "res://assets/ui/comic/"
 const HUD_DIR := "res://assets/ui/hud/"
 
 const INK := Toon.INK
-const SUB_INK := Color(0.24, 0.22, 0.20, 1.0)
+const SUB_INK := Color(0.28, 0.25, 0.23, 1.0)
 const WHITE := Color(1.0, 1.0, 1.0, 1.0)
 const GOLD := Toon.GOLD
+const BLUE := Toon.BLUE
+const RED := Toon.RED
 const CREAM := Toon.PAPER
-const DIM_BG := Color(0.05, 0.08, 0.14, 0.52)
+const DIM_BG := Color(0.04, 0.06, 0.11, 0.56)
 
 static var _tex_cache := {}
 static var _bangers_tracked: Font = null
@@ -22,7 +24,7 @@ static func display_font() -> Font:
 
 
 static func body_font() -> Font:
-	return Toon.BODY
+	return Toon.dialogue
 
 
 static func bangers_font() -> Font:
@@ -53,23 +55,21 @@ static func apply_label_style(
 	color := INK,
 	outline_size := 0,
 	font_override: Font = null,
-	shadow_offset := Vector2i.ZERO
+	line_spacing := 4
 ) -> void:
 	var f := font_override if font_override != null else body_font()
 	if f != null:
 		lbl.add_theme_font_override("font", f)
 	lbl.add_theme_font_size_override("font_size", size)
 	lbl.add_theme_color_override("font_color", color)
+	lbl.add_theme_constant_override("line_spacing", line_spacing)
 	if outline_size > 0:
-		lbl.add_theme_constant_override("outline_size", outline_size)
+		var stroke := maxi(outline_size, roundi(float(size) * 0.26))
+		lbl.add_theme_constant_override("outline_size", stroke)
 		lbl.add_theme_color_override("font_outline_color", INK)
-	var sh := shadow_offset
-	if sh == Vector2i.ZERO and outline_size >= 4:
-		var px := int(clampf(roundf(float(size) * 0.075), 1.0, 4.0))
-		sh = Vector2i(px, px)
-	if sh != Vector2i.ZERO:
-		lbl.add_theme_constant_override("shadow_offset_x", sh.x)
-		lbl.add_theme_constant_override("shadow_offset_y", sh.y)
+		var sh := int(clampf(roundf(float(size) * 0.075), 1.0, 4.0))
+		lbl.add_theme_constant_override("shadow_offset_x", sh)
+		lbl.add_theme_constant_override("shadow_offset_y", sh)
 		lbl.add_theme_color_override("font_shadow_color", INK)
 
 
@@ -79,14 +79,14 @@ static func make_label(
 	color := INK,
 	outline_size := 0,
 	align := HORIZONTAL_ALIGNMENT_LEFT,
-	shadow_offset := Vector2i.ZERO
+	line_spacing := 4
 ) -> Label:
 	var lbl := Label.new()
 	lbl.text = text_
 	lbl.horizontal_alignment = align
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	apply_label_style(lbl, size, color, outline_size, body_font(), shadow_offset)
+	apply_label_style(lbl, size, color, outline_size, body_font(), line_spacing)
 	return lbl
 
 
@@ -95,15 +95,14 @@ static func make_display_label(
 	size: int,
 	color := WHITE,
 	outline_size := 8,
-	align := HORIZONTAL_ALIGNMENT_CENTER,
-	shadow_offset := Vector2i.ZERO
+	align := HORIZONTAL_ALIGNMENT_CENTER
 ) -> Label:
 	var lbl := Label.new()
 	lbl.text = text_
 	lbl.horizontal_alignment = align
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	apply_label_style(lbl, size, color, outline_size, display_font(), shadow_offset)
+	apply_label_style(lbl, size, color, outline_size, display_font(), 2)
 	return lbl
 
 
@@ -119,7 +118,7 @@ static func make_bangers_label(
 	lbl.horizontal_alignment = align
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	apply_label_style(lbl, size, color, outline_size, bangers_font())
+	apply_label_style(lbl, size, color, outline_size, bangers_font(), 0)
 	return lbl
 
 
@@ -138,9 +137,9 @@ static func make_comic_button(
 	tex_name: String,
 	label_text: String,
 	btn_size: Vector2,
-	font_size := 17,
+	font_size := 18,
 	text_color := WHITE,
-	outline_size := 4
+	outline_size := 5
 ) -> TextureButton:
 	var b := TextureButton.new()
 	b.texture_normal = tex(tex_name)
@@ -157,7 +156,7 @@ static func make_comic_button(
 	b.add_child(lbl)
 	b.mouse_entered.connect(func(): b.modulate = Color(1.07, 1.07, 1.07))
 	b.mouse_exited.connect(func(): b.modulate = Color.WHITE)
-	b.button_down.connect(func(): b.modulate = Color(0.88, 0.88, 0.90))
+	b.button_down.connect(func(): b.modulate = Color(0.86, 0.86, 0.88))
 	b.button_up.connect(func(): b.modulate = Color(1.07, 1.07, 1.07) if b.is_hovered() else Color.WHITE)
 	return b
 

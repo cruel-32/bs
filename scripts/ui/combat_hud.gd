@@ -7,9 +7,11 @@ extends Control
 ## 아직 없는 시스템(SP·경험치·레벨·아이템)은 빈 막대·잠긴 버튼으로 둠
 
 const Moves := preload("res://scripts/combat/moves.gd")
+const GameMenuUi := preload("res://scripts/ui/game_menu_ui.gd")
 const SkillTreeUi := preload("res://scripts/ui/skill_tree_ui.gd")
 const InventoryUi := preload("res://scripts/ui/inventory_ui.gd")
 const ComicStyle := preload("res://scripts/ui/comic_ui_style.gd")
+const BoguData := preload("res://scripts/ui/bogu_data.gd")
 const UI := "res://assets/ui/hud/"
 const HERO_NAME := "김진아"
 const HERO_TITLE := "검은 비단의 구원자"
@@ -25,9 +27,9 @@ const SKILL_NAME := {"skill_w": "돌진", "skill_s": "내려찍기", "skill_a": 
 const ITEM_ART := preload("res://assets/ui/toon/quick_items.png")
 # 가운데 카드 기준 위치, 회전각, 배경색, 스프라이트 시트의 열 순서.
 const ITEMS := [
-	{"label": "회복", "offset": Vector2(-82, 22), "angle": -30, "color": Color("#ab275e")},
-	{"label": "SP 회복", "offset": Vector2.ZERO, "angle": -4, "color": Color("#205783")},
-	{"label": "특수", "offset": Vector2(85, 22), "angle": 21, "color": Color("#c2874c")},
+	{"label": "회복", "key": "Z", "offset": Vector2(-82, 22), "angle": -30, "color": Color("#ab275e")},
+	{"label": "SP 회복", "key": "X", "offset": Vector2.ZERO, "angle": -4, "color": Color("#205783")},
+	{"label": "특수", "key": "C", "offset": Vector2(85, 22), "angle": 21, "color": Color("#c2874c")},
 ]
 ## 넘패드 번호 → 화살표 방향 (화면 기준, y 아래). 5 = 중립(점)
 const NUM_DIR := {"8": Vector2(0, -1), "2": Vector2(0, 1), "4": Vector2(-1, 0), "6": Vector2(1, 0),
@@ -58,11 +60,14 @@ var _map_cam: Camera3D
 var _map_t := 0.0
 var _btns := {}               ## 이름 → TextureButton
 var _goblin_btn: Button
-var _skill_btn: TextureButton
-var _bag_btn: TextureButton
+var _menu_btn: Button
 var _top: Control             ## 그림은 모두 여기에 (초상화·미니맵 그림 위에 테두리·점이 오게 맨 마지막 자식)
+var _overlay_layer: CanvasLayer
+var _menu_ui: Control
 var _skill_ui: Control
 var _inv_ui: Control
+var _bogu_bar_open := false
+var _item_cd := 0.0
 
 
 var _cards := {}
@@ -96,10 +101,32 @@ func open_shop() -> void:
 
 
 func _item_pressed(title: String) -> void:
+	if _item_cd > 0.0:
+		return
+	_item_cd = 1.0
 	if title == "회복":
-		add_log("[아이템] "+player.get_parent().bag.drink(player.combat),GOLD)
+		add_log("[아이템] " + player.get_parent().bag.drink(player.combat), GOLD)
 		return
 	add_log("[아이템] %s · 사용 준비 중" % title, GOLD)
+
+
+func _on_slot_card_pressed(slot_idx: int) -> void:
+	if _bogu_bar_open:
+		if player != null and player.has_method("set_bogu"):
+			player.set_bogu(slot_idx, true)
+		_bogu_bar_open = false
+	else:
+		if slot_idx >= 0 and slot_idx < Moves.SKILLS.size():
+			player.combat.press_skill(Moves.SKILLS[slot_idx].skill)
+
+
+func _on_ult_pressed() -> void:
+	if player != null and player.has_method("trigger_ultimate"):
+		player.trigger_ultimate()
+
+
+func _toggle_bogu_bar() -> void:
+	_bogu_bar_open = not _bogu_bar_open
 
 
 func _layout_cards(s: Vector2) -> void:
@@ -111,13 +138,29 @@ func _layout_cards(s: Vector2) -> void:
 		button.position = center + item.offset - button.pivot_offset
 		button.rotation_degrees = item.angle
 	var y := s.y - (103 if _touch else 153)
+	# 왼쪽: 크고 화려한 궁극기(F) 칸 + 보구 교체(Tab) 버튼 / 오른쪽으로 민 퀵 스킬(또는 보구) 5칸
+	var group_cx := s.x * 0.5 + 70.0
+	var ult_btn: Button = _cards["ult"]
+	ult_btn.visible = player.combat.SKILLS_ENABLED
+	ult_btn.size = Vector2(86, 98)
+	ult_btn.pivot_offset = Vector2(43, 40)
+	ult_btn.position = Vector2(group_cx - 292.0, y + 30) - ult_btn.pivot_offset
+	ult_btn.rotation_degrees = -3
+
+	var swap_btn: Button = _cards["bogu_swap"]
+	swap_btn.visible = player.combat.SKILLS_ENABLED
+	swap_btn.size = Vector2(54, 68)
+	swap_btn.pivot_offset = Vector2(27, 34)
+	swap_btn.position = Vector2(group_cx - 218.0, y + 36) - swap_btn.pivot_offset
+	swap_btn.rotation_degrees = -3
+
 	for i in Moves.SKILLS.size():
 		var key: String = Moves.SKILLS[i].skill
 		var button: Button = _cards[key]
 		button.visible = player.combat.SKILLS_ENABLED
 		button.size = Vector2(76, 94)
 		button.pivot_offset = Vector2(38, 36)
-		button.position = Vector2(s.x * 0.5 + (i - (Moves.SKILLS.size() - 1) * 0.5) * 79, y + 33) - button.pivot_offset
+		button.position = Vector2(group_cx + (i - (Moves.SKILLS.size() - 1) * 0.5) * 79, y + 33) - button.pivot_offset
 		button.rotation_degrees = -3
 
 
@@ -164,8 +207,11 @@ func _ready() -> void:
 	_make_buttons()
 	for item in ITEMS:
 		_make_card(item.label, item.label, _item_pressed.bind(item.label))
-	for sk in Moves.SKILLS:
-		_make_card(sk.skill, SKILL_NAME[sk.skill], c.press_skill.bind(sk.skill))
+	_make_card("ult", "궁극기", _on_ult_pressed)
+	_make_card("bogu_swap", "보구 교체", _toggle_bogu_bar)
+	for i in Moves.SKILLS.size():
+		var sk: Dictionary = Moves.SKILLS[i]
+		_make_card(sk.skill, SKILL_NAME[sk.skill], _on_slot_card_pressed.bind(i))
 	_goblin_btn = Button.new()
 	_goblin_btn.text = "고블린 소환 (G)"
 	_goblin_btn.focus_mode = Control.FOCUS_NONE
@@ -193,36 +239,39 @@ func _ready() -> void:
 	ogre_btn.pressed.connect(func(): player.spawn_goblin("ogre"))
 	add_child(ogre_btn)
 	ogre_btn.position = Vector2(392, 240)
-	_skill_btn = ComicStyle.make_comic_button("btn_comic_yellow", "스킬 (U)", Vector2(92, 32), 14, ComicStyle.INK, 0)
-	_skill_btn.position = Vector2(22, 282)
-	_skill_btn.pressed.connect(toggle_skill_tree)
-	add_child(_skill_btn)
-	_bag_btn = ComicStyle.make_comic_button("btn_comic_blue", "가방 (I)", Vector2(92, 32), 14, ComicStyle.WHITE, 3)
-	_bag_btn.position = Vector2(120, 282)
-	_bag_btn.pressed.connect(toggle_inventory)
-	add_child(_bag_btn)
+	_menu_btn = Button.new()
+	_menu_btn.text = "메뉴"
+	_menu_btn.focus_mode = Control.FOCUS_NONE
+	Toon.button(_menu_btn, Toon.GOLD, 16)
+	_menu_btn.pressed.connect(toggle_game_menu)
+	add_child(_menu_btn)
+	_menu_btn.position = Vector2(548, 240)
 	_top = Control.new()
 	_top.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_top.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_top.draw.connect(_draw_all)
 	add_child(_top)
+	# 메뉴/스킬/가방은 최상위 CanvasLayer(20)에 올려 월드 안내문·미니맵이 겹치지 않게 한다.
+	_overlay_layer = CanvasLayer.new()
+	_overlay_layer.layer = 20
+	add_child(_overlay_layer)
+	_menu_ui = GameMenuUi.new()
+	_menu_ui.player = player
+	_menu_ui.open_skill_tree_requested.connect(open_skill_tree)
+	_menu_ui.open_inventory_requested.connect(open_inventory)
+	_menu_ui.closed.connect(_on_overlay_closed)
+	_overlay_layer.add_child(_menu_ui)
 	_skill_ui = SkillTreeUi.new()
 	_skill_ui.player = player
 	_skill_ui.switch_to_inventory.connect(open_inventory)
-	_skill_ui.closed.connect(func():
-		if not is_menu_open():
-			_set_hud_visible(true)
-	)
-	add_child(_skill_ui)
+	_skill_ui.closed.connect(_on_overlay_closed)
+	_overlay_layer.add_child(_skill_ui)
 	_inv_ui = InventoryUi.new()
 	_inv_ui.player = player
 	_inv_ui.switch_to_skill_tree.connect(open_skill_tree)
-	_inv_ui.closed.connect(func():
-		if not is_menu_open():
-			_set_hud_visible(true)
-	)
-	add_child(_inv_ui)
+	_inv_ui.closed.connect(_on_overlay_closed)
+	_overlay_layer.add_child(_inv_ui)
 	# 원래 오른쪽 위 글자 업데이트 버튼은 둥근 버튼으로 대신하고, 받는 중 막대·상태 글만 미니맵 아래에 남김
 	var ub := player.get_parent().get_node_or_null("UpdateLayer/UpdateButton")
 	if ub:
@@ -370,20 +419,40 @@ func _make_buttons() -> void:
 
 
 func is_menu_open() -> bool:
-	return (_skill_ui != null and _skill_ui.visible) or (_inv_ui != null and _inv_ui.visible)
+	return (_menu_ui != null and _menu_ui.visible) or (_skill_ui != null and _skill_ui.visible) or (_inv_ui != null and _inv_ui.visible)
+
+
+func _on_overlay_closed() -> void:
+	if not is_menu_open():
+		_set_hud_visible(true)
 
 
 func _set_hud_visible(show_hud: bool) -> void:
 	for ch in get_children():
-		if ch == _skill_ui or ch == _inv_ui:
-			continue
 		if ch is CanvasItem:
 			ch.visible = show_hud
 
 
-func open_skill_tree() -> void:
-	if _inv_ui and _inv_ui.visible:
+func _hide_all_overlays() -> void:
+	if _menu_ui:
+		_menu_ui.visible = false
+	if _skill_ui:
+		_skill_ui.visible = false
+	if _inv_ui:
 		_inv_ui.visible = false
+
+
+func open_game_menu() -> void:
+	_hide_all_overlays()
+	if player and player.combat and player.combat.attack_held:
+		player.release_attack()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_set_hud_visible(false)
+	_menu_ui.open_panel()
+
+
+func open_skill_tree() -> void:
+	_hide_all_overlays()
 	if player and player.combat and player.combat.attack_held:
 		player.release_attack()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -392,8 +461,7 @@ func open_skill_tree() -> void:
 
 
 func open_inventory() -> void:
-	if _skill_ui and _skill_ui.visible:
-		_skill_ui.visible = false
+	_hide_all_overlays()
 	if player and player.combat and player.combat.attack_held:
 		player.release_attack()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -402,11 +470,20 @@ func open_inventory() -> void:
 
 
 func close_menus() -> void:
+	if _menu_ui and _menu_ui.visible:
+		_menu_ui.close_panel()
 	if _skill_ui and _skill_ui.visible:
 		_skill_ui.close_panel()
 	if _inv_ui and _inv_ui.visible:
 		_inv_ui.close_panel()
 	_set_hud_visible(true)
+
+
+func toggle_game_menu() -> void:
+	if _menu_ui and _menu_ui.visible:
+		close_menus()
+	else:
+		open_game_menu()
 
 
 func toggle_skill_tree() -> void:
@@ -426,14 +503,52 @@ func toggle_inventory() -> void:
 func _input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
-	if event.physical_keycode == KEY_U:
+	if get_tree().paused:
+		return
+	var code: Key = event.physical_keycode
+	if event.is_action_pressed(&"ui_cancel") and is_menu_open():
+		close_menus()
+		get_viewport().set_input_as_handled()
+		return
+	if code == KEY_U:
 		toggle_skill_tree()
 		get_viewport().set_input_as_handled()
-	elif event.physical_keycode == KEY_I:
+		return
+	if code == KEY_I:
 		toggle_inventory()
 		get_viewport().set_input_as_handled()
-	elif event.is_action_pressed(&"ui_cancel") and is_menu_open():
-		close_menus()
+		return
+	if is_menu_open():
+		return
+	# PC 전투 단축키 (docs/design/09_조작.md 9.1·9.3·9.5)
+	if code == KEY_TAB:
+		_flash["bogu_swap"] = _now + 0.14
+		_toggle_bogu_bar()
+		get_viewport().set_input_as_handled()
+	elif code == KEY_F:
+		_flash["ult"] = _now + 0.14
+		_on_ult_pressed()
+		get_viewport().set_input_as_handled()
+	elif code >= KEY_1 and code <= KEY_5:
+		var idx := int(code - KEY_1)
+		if idx < Moves.SKILLS.size():
+			_flash[Moves.SKILLS[idx].skill] = _now + 0.14
+		_on_slot_card_pressed(idx)
+		get_viewport().set_input_as_handled()
+	elif code == KEY_Z:
+		_flash[ITEMS[0].label] = _now + 0.14
+		_item_pressed(ITEMS[0].label)
+		get_viewport().set_input_as_handled()
+	elif code == KEY_X:
+		_flash[ITEMS[1].label] = _now + 0.14
+		_item_pressed(ITEMS[1].label)
+		get_viewport().set_input_as_handled()
+	elif code == KEY_C:
+		_flash[ITEMS[2].label] = _now + 0.14
+		_item_pressed(ITEMS[2].label)
+		get_viewport().set_input_as_handled()
+	elif code == KEY_M:
+		_open_map()
 		get_viewport().set_input_as_handled()
 
 
@@ -458,6 +573,7 @@ func _layout(s: Vector2) -> void:
 func _process(delta: float) -> void:
 	_now += delta
 	_hurt = maxf(0.0, _hurt - delta * 2.5)
+	_item_cd = maxf(0.0, _item_cd - delta)
 	_hp_shown = lerpf(_hp_shown, _hp, 1.0 - exp(-4.0 * delta))
 	var safe := Toon.safe_rect(get_viewport())
 	position = safe.position
@@ -491,9 +607,9 @@ func _draw_all() -> void:
 func _draw_mode(s: Vector2) -> void:
 	if DisplayServer.is_touchscreen_available() or OS.get_environment("BS_TOUCH") != "":
 		return
-	var t := "키보드 모드 · J 공격 · K 방어 · Tab: 키보드+마우스로" if player.keyboard_mode \
-		else "키보드+마우스 모드 · 좌클릭/J 공격 · Space 방어 · Tab: 키보드 모드로"
-	_text(Vector2(s.x - 616, s.y - 16), t, 11, Color(0.92, 0.92, 0.96, 0.85), 3, HORIZONTAL_ALIGNMENT_RIGHT, 600)
+	var t := "키보드 모드 · J 공격 · K 방어 · Shift 대시 · 1~5 스킬 · F 궁극기 · Tab 보구교체 · Z/X/C 아이템" if player.keyboard_mode \
+		else "1~5 스킬 · F 궁극기 · Tab 보구교체 · Z/X/C 아이템 · Shift 대시 · Space 방어"
+	_text(Vector2(s.x - 660, s.y - 16), t, 11, Color(0.92, 0.92, 0.96, 0.88), 3, HORIZONTAL_ALIGNMENT_RIGHT, 646)
 
 
 func _text(p: Vector2, t: String, size: int, col := Color.WHITE, outline := 4, align := HORIZONTAL_ALIGNMENT_LEFT, width := -1.0) -> void:
@@ -732,16 +848,75 @@ func _draw_boss_bar(s: Vector2) -> void:
 		return
 
 
-## 가운데 아래: 스킬 카드 1~5
+## 가운데 아래: 보구 궁극기(F) + 보구 교체(Tab) + 퀵 스킬 1~5 (Tab 시 보구 5칸)
 func _draw_skills() -> void:
 	if not player.combat.SKILLS_ENABLED:
 		return
+	# 1) 궁극기 칸 (크고 화려한 금빛 테두리)
+	var b_idx := int(player.get("bogu_index")) if player.get("bogu_index") != null else 0
+	var bogu := BoguData.get_bogu(b_idx)
+	var ult_cds: Array = player.get("bogu_ult_cds") if player.get("bogu_ult_cds") != null else [0.0, 0.0, 0.0, 0.0, 0.0]
+	var ult_left := float(ult_cds[b_idx])
+	var ult_cd_ratio := clampf(ult_left / maxf(float(bogu.cd), 0.01), 0.0, 1.0)
+	var uc := _card_center("ult")
+	_top.draw_set_transform(uc, _cards["ult"].rotation)
+	var ur := Rect2(-38, -38, 76, 76)
+	_top.draw_circle(Vector2(3, 4), 42.0, Toon.INK)
+	_top.draw_circle(Vector2.ZERO, 42.0, GOLD if ult_left <= 0.0 else Color(0.45, 0.42, 0.35))
+	_top.draw_arc(Vector2.ZERO, 42.0, 0.0, TAU, 32, Toon.INK, 4.0, true)
+	_top.draw_circle(Vector2.ZERO, 35.0, bogu.color.darkened(0.35))
+	var ult_icon := ComicStyle.hud_tex(bogu.icon)
+	if ult_icon:
+		_top.draw_texture_rect(ult_icon, Rect2(-26, -26, 52, 52), false, Color.WHITE if ult_left <= 0.0 else Color(0.55, 0.55, 0.62))
+	if ult_cd_ratio > 0.0:
+		_top.draw_circle(Vector2.ZERO, 35.0, Color(0.02, 0.0, 0.08, 0.52))
+		var ut := "%d" % int(ceil(ult_left)) if ult_left >= 1.0 else "%.1f" % ult_left
+		_text(Vector2(-34, 12), ut, 27, Color.WHITE, 8, HORIZONTAL_ALIGNMENT_CENTER, 68)
+	Toon.plate(_top, Rect2(-40, 32, 80, 25), GOLD, 4)
+	_text(Vector2(-40, 50), bogu.short, 13, Toon.INK, 0, HORIZONTAL_ALIGNMENT_CENTER, 80)
+	_top.draw_set_transform(Vector2.ZERO)
+	if not _touch:
+		_text(uc + Vector2(-34, -26), "F", 15, GOLD, 5)
+
+	# 2) 보구 교체 버튼 (Tab)
+	var sc := _card_center("bogu_swap")
+	var swap_cd := float(player.get("bogu_swap_cd")) if player.get("bogu_swap_cd") != null else 0.0
+	_top.draw_set_transform(sc, _cards["bogu_swap"].rotation)
+	var swap_col := GOLD if _bogu_bar_open else (Color(0.32, 0.38, 0.48) if swap_cd > 0.0 else Toon.BLUE)
+	Toon.plate(_top, Rect2(-24, -26, 48, 52), swap_col, 4)
+	if swap_cd > 0.0:
+		_text(Vector2(-24, 8), "%.1f" % swap_cd, 15, Color.WHITE, 4, HORIZONTAL_ALIGNMENT_CENTER, 48)
+	else:
+		_text(Vector2(-24, 6), "보구", 14, Toon.INK if _bogu_bar_open else Color.WHITE, 0 if _bogu_bar_open else 4, HORIZONTAL_ALIGNMENT_CENTER, 48)
+	_top.draw_set_transform(Vector2.ZERO)
+	if not _touch:
+		_text(sc + Vector2(-20, 38), "Tab", 11, GOLD if _bogu_bar_open else Color.WHITE, 4, HORIZONTAL_ALIGNMENT_CENTER, 40)
+
+	# 3) 5칸: 평소 = 퀵 스킬 1~5 / Tab 누름 = 보구 1~5
 	var cell := 66.0
 	for i in Moves.SKILLS.size():
 		var sk: Dictionary = Moves.SKILLS[i]
 		var center := _card_center(sk.skill)
 		_top.draw_set_transform(center, _cards[sk.skill].rotation)
 		var r := Rect2(-cell * 0.5, -cell * 0.5, cell, cell)
+		if _bogu_bar_open:
+			var bb := BoguData.get_bogu(i)
+			var is_eq := i == b_idx
+			var b_cd := float(ult_cds[i])
+			_top.draw_circle(Vector2(2, 3), 34.0, Toon.INK)
+			_top.draw_circle(Vector2.ZERO, 34.0, GOLD if is_eq else bb.color)
+			_top.draw_arc(Vector2.ZERO, 34.0, 0.0, TAU, 28, Toon.INK, 4.0, true)
+			var bic := ComicStyle.hud_tex(bb.icon)
+			if bic:
+				_top.draw_texture_rect(bic, Rect2(-22, -22, 44, 44), false, Color.WHITE if b_cd <= 0.0 else Color(0.6, 0.6, 0.68))
+			Toon.plate(_top, Rect2(r.position + Vector2(-3, cell - 4), Vector2(cell, 25)), GOLD if is_eq else bb.color, 4)
+			if b_cd > 0.0:
+				_text(r.position + Vector2(0, cell * 0.64), "%d" % int(ceil(b_cd)), 24, Color.WHITE, 7, HORIZONTAL_ALIGNMENT_CENTER, cell)
+			_text(r.position + Vector2(-4, cell + 14), bb.short, 13, Toon.INK if is_eq else Color.WHITE, 0 if is_eq else 4, HORIZONTAL_ALIGNMENT_CENTER, cell + 2)
+			_top.draw_set_transform(Vector2.ZERO)
+			if not _touch:
+				_text(center + Vector2(-23, -19), str(i + 1), 13, GOLD, 4)
+			continue
 		var cd: float = player.combat.cooldown_ratio(sk.skill)
 		var accent := Toon.RED if i % 2 == 0 else Toon.BLUE
 		var ir := r.grow(2)
@@ -766,7 +941,7 @@ func _draw_skills() -> void:
 		_top.draw_set_transform(Vector2.ZERO)
 		if not _touch:
 			_draw_cmd(sk.cmd, center + Vector2(0, cell * 0.5 + 38), 0.5 if cd > 0.0 else 1.0)
-			_text(center + Vector2(-23, -19), str(i + 1), 11, GOLD, 4)
+			_text(center + Vector2(-23, -19), str(i + 1), 13, GOLD, 4)
 
 
 ## 왼쪽: 아이템 칸 (아직 아이템이 없어 잠긴 모습). PC 는 1~3 키
@@ -800,7 +975,7 @@ func _draw_items() -> void:
 		_top.draw_rect(Rect2(11, 12, 24, 19), Color.BLACK, true, -1, true)
 		Toon.lettering(_top, Toon.BODY, Vector2(11, 27), str(player.get_parent().bag.potions) if i == 0 else "0", 16, Color.WHITE, 0, HORIZONTAL_ALIGNMENT_CENTER, 24)
 		if not _touch:
-			_text(Vector2(-29, -15), str(i + 1), 13, GOLD)
+			_text(Vector2(-29, -15), str(item.key), 14, GOLD, 4)
 		_top.draw_set_transform(origin, angle)
 		_text(Vector2(-48, 47), item.label, 15, Color.WHITE, 5, HORIZONTAL_ALIGNMENT_CENTER, 88)
 	_top.draw_set_transform(Vector2.ZERO)

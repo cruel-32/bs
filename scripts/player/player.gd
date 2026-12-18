@@ -12,6 +12,7 @@ extends CharacterBody3D
 const TouchControls := preload("res://scripts/ui/touch_controls.gd")
 const HeroCombat := preload("res://scripts/combat/hero_combat.gd")
 const CombatHud := preload("res://scripts/ui/combat_hud.gd")
+const BoguData := preload("res://scripts/ui/bogu_data.gd")
 const PlaceholderGirl := preload("res://scripts/character/placeholder_girl.gd")
 const VrmGirl := preload("res://scripts/character/vrm_girl.gd")
 const CHARACTER_DIR := "res://characters/"
@@ -64,6 +65,9 @@ var _slowmo_t := 0.0
 var _was_on_floor := true
 var _last_vy := 0.0
 var outfit := 0
+var bogu_index := 0
+var bogu_swap_cd := 0.0
+var bogu_ult_cds := [0.0, 0.0, 0.0, 0.0, 0.0]
 var sim_outfit := false
 var atelier: AtelierGirl             ## Atelier 캐릭터일 때 복장·파츠 보기 상태 (아니면 null)
 var _bubble: Sprite3D
@@ -216,17 +220,59 @@ func set_keyboard_mode(on: bool, save := true) -> void:
 		cfg.save(SETTINGS_PATH)
 
 
+func set_bogu(idx: int, in_combat := true) -> bool:
+	idx = clampi(idx, 0, BoguData.LIST.size() - 1)
+	if idx == bogu_index:
+		return false
+	if in_combat and bogu_swap_cd > 0.0:
+		combat.log_line.emit("[보구] 교체 대기 중 (%.1f초)" % bogu_swap_cd, Color(1.0, 0.85, 0.45))
+		return false
+	bogu_index = idx
+	var b := BoguData.get_bogu(idx)
+	if atelier != null:
+		outfit = int(b.outfit)
+		atelier.outfit = outfit
+		atelier.apply()
+	if in_combat:
+		bogu_swap_cd = BoguData.SWAP_COOLDOWN
+		combat.full_invuln = maxf(combat.full_invuln, 0.3)
+		shake(0.12, false)
+		# 갈아입는 순간 주변 적 짧은 넉백 (docs/design/09_조작.md 9.3)
+		for e in get_tree().get_nodes_in_group("enemy"):
+			if not e.has_method("alive") or not e.alive():
+				continue
+			var d: Vector3 = e.global_position - global_position
+			d.y = 0.0
+			if d.length() < 3.5 and d.length() > 0.01:
+				var push := d.normalized() * 1.4
+				e.global_position += push
+	combat.log_line.emit("[보구] %s 착용! (F: %s)" % [b.name, b.ultimate], Color(1.0, 0.9, 0.45))
+	return true
+
+
+func trigger_ultimate() -> bool:
+	if combat == null or combat.is_stunned():
+		return false
+	var b := BoguData.get_bogu(bogu_index)
+	var cd := float(bogu_ult_cds[bogu_index])
+	if cd > 0.0:
+		combat.log_line.emit("[궁극기] %s 쿨타임 (%.1f초)" % [b.ultimate, cd], Color(1.0, 0.78, 0.45))
+		return false
+	bogu_ult_cds[bogu_index] = float(b.cd)
+	combat.unstoppable_t = maxf(combat.unstoppable_t, 0.5)
+	combat.full_invuln = maxf(combat.full_invuln, 0.25)
+	shake(0.22, true)
+	combat.press_skill("skill_c")
+	combat.log_line.emit("[궁극기] %s — %s!" % [b.name, b.ultimate], Color(1.0, 0.88, 0.35))
+	return true
+
+
 func is_ui_open() -> bool:
 	return hud != null and hud.has_method("is_menu_open") and hud.is_menu_open()
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if is_ui_open():
-		return
-	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_TAB \
-			and not DisplayServer.is_touchscreen_available():
-		set_keyboard_mode(not keyboard_mode)
-		get_viewport().set_input_as_handled()
 		return
 	if keyboard_mode:
 		_keyboard_mode_input(event)
@@ -320,6 +366,11 @@ func rotate_camera(d: Vector2) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if bogu_swap_cd > 0.0:
+		bogu_swap_cd = maxf(0.0, bogu_swap_cd - delta)
+	for i in bogu_ult_cds.size():
+		if float(bogu_ult_cds[i]) > 0.0:
+			bogu_ult_cds[i] = maxf(0.0, float(bogu_ult_cds[i]) - delta)
 	var on_floor := is_on_floor()
 	if on_floor:
 		_coyote = COYOTE

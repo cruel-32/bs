@@ -1,5 +1,5 @@
 extends SceneTree
-## 개발용 UI 스크린샷: 스킬 트리 및 가방 골격 화면을 열어 캡처한다.
+## 개발용 UI 스크린샷: HUD(보구 하단 바 + 통합 메뉴 버튼), 메뉴 팝업, 스킬 트리, 가방 화면을 캡처한다.
 ## 사용: godot --path . --resolution 1280x720 -s tools/ui_shot.gd -- <저장 폴더>
 
 var out_dir := "user://ui_shots"
@@ -22,15 +22,21 @@ func _process(_delta: float) -> bool:
 	if p == null or p.get("hud") == null:
 		return false
 	match frame:
+		18:
+			_save("00_hud_bogu")
 		20:
-			p.hud.open_skill_tree()
+			p.hud.open_game_menu()
+		26:
+			_save("01_menu")
 		28:
-			_save("01_skill_tree")
-		30:
+			p.hud.open_skill_tree()
+		34:
+			_save("02_skill_tree")
+		36:
 			p.hud.open_inventory()
-		38:
-			_save("02_inventory")
-		40:
+		42:
+			_save("03_inventory")
+		45:
 			return true
 	return false
 
