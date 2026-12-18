@@ -42,7 +42,7 @@ const MOVES := {
 		"startup": 0.14, "active": 0.084, "recovery": 0.315, "chain": {"attack": [0.315 * 3.0 / 8.0, 0.315], "link": [0.0, 0.2]},
 		"dmg": 10, "hitstop": 0.07, "push": 0.25},
 	"kick_2": {"name": "왼발 뒤후리기", "clip": "tkd_hook_l", "foot": "left",
-		"anim_hit": [0.20, 0.42], "grit": true,
+		"anim_hit": [7.0 / 32.0, 11.0 / 32.0], "grit": true,
 		"startup": 0.10, "active": 0.07, "recovery": 0.38, "chain": {"attack": [0.0, 0.38], "link": [0.0, 0.2]},
 		"dmg": 12, "hitstop": 0.06, "push": 0.25},
 	"kick_3": {"name": "오른발 상단 돌려차기", "clip": "kick_1", "travel_clip": "kick_3", "foot": "right",
