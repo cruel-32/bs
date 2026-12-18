@@ -11,10 +11,10 @@ func run():
 	var errors := []
 	for pass_id in 2:
 		var deadline := Time.get_ticks_msec()+30000
-		while line.cursor<10 and Time.get_ticks_msec()<deadline:
+		while line.cursor<line.MODELS.size() and Time.get_ticks_msec()<deadline:
 			await process_frame
 			OS.delay_msec(5)
-		if line.get_child_count()!=20:
+		if line.get_child_count()!=2*line.MODELS.size():
 			errors.append("missing models or labels")
 		for entry in line.MODELS:
 			var model = line.get_node_or_null(entry[0])

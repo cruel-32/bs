@@ -7,38 +7,38 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 466103,
+      "count": 7515,
       "max": [
-        0.5258550047874451,
-        0.9513030052185059,
-        0.1767369955778122
+        0.5104731321334839,
+        0.9521006345748901,
+        0.17731527984142303
       ],
       "min": [
-        -0.5265949964523315,
-        -0.951462984085083,
-        -0.17925600707530975
+        -0.5112002491950989,
+        -0.952351987361908,
+        -0.17828182876110077
       ],
       "bufferView": 0,
       "byteOffset": 0
     },
     {
-      "type": "VEC2",
+      "type": "VEC3",
       "componentType": 5126,
-      "count": 466103,
+      "count": 7515,
       "bufferView": 0,
       "byteOffset": 12
     },
     {
-      "type": "VEC3",
+      "type": "VEC2",
       "componentType": 5126,
-      "count": 466103,
+      "count": 7515,
       "bufferView": 0,
-      "byteOffset": 20
+      "byteOffset": 24
     },
     {
       "type": "SCALAR",
       "componentType": 5125,
-      "count": 2426772,
+      "count": 24444,
       "bufferView": 1,
       "byteOffset": 0
     }
@@ -47,21 +47,19 @@
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 14915296,
+      "byteLength": 240480,
       "byteStride": 32,
       "target": 34962
     },
     {
       "buffer": 0,
-      "byteOffset": 14915296,
-      "byteLength": 9707088,
+      "byteOffset": 240480,
+      "byteLength": 97776,
       "target": 34963
     }
   ],
   "samplers": [
     {
-      "magFilter": 9729,
-      "minFilter": 9987,
       "wrapS": 10497,
       "wrapT": 10497
     }
@@ -74,14 +72,14 @@
   ],
   "images": [
     {
-      "mimeType": "image/jpeg",
-      "uri": "kja_sailor.jpg"
+      "mimeType": "image/png",
+      "uri": "kja_idol2.png"
     }
   ],
   "buffers": [
     {
-      "uri": "kja_sailor.bin",
-      "byteLength": 24622384
+      "uri": "kja_idol2.bin",
+      "byteLength": 338256
     }
   ],
   "materials": [
@@ -101,8 +99,8 @@
         {
           "attributes": {
             "POSITION": 0,
-            "NORMAL": 2,
-            "TEXCOORD_0": 1
+            "NORMAL": 1,
+            "TEXCOORD_0": 2
           },
           "mode": 4,
           "material": 0,

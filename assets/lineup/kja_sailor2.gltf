@@ -7,38 +7,38 @@
     {
       "type": "VEC3",
       "componentType": 5126,
-      "count": 472784,
+      "count": 22723,
       "max": [
-        0.5096459984779358,
-        0.9514420032501221,
-        0.177264004945755
+        0.5260022282600403,
+        0.9516895413398743,
+        0.17653413116931915
       ],
       "min": [
-        -0.5094000101089478,
-        -0.9515569806098938,
-        -0.1776529997587204
+        -0.526930034160614,
+        -0.9514198303222656,
+        -0.17941132187843323
       ],
       "bufferView": 0,
       "byteOffset": 0
     },
     {
-      "type": "VEC2",
+      "type": "VEC3",
       "componentType": 5126,
-      "count": 472784,
+      "count": 22723,
       "bufferView": 0,
       "byteOffset": 12
     },
     {
-      "type": "VEC3",
+      "type": "VEC2",
       "componentType": 5126,
-      "count": 472784,
+      "count": 22723,
       "bufferView": 0,
-      "byteOffset": 20
+      "byteOffset": 24
     },
     {
       "type": "SCALAR",
       "componentType": 5125,
-      "count": 2484192,
+      "count": 88188,
       "bufferView": 1,
       "byteOffset": 0
     }
@@ -47,21 +47,19 @@
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 15129088,
+      "byteLength": 727136,
       "byteStride": 32,
       "target": 34962
     },
     {
       "buffer": 0,
-      "byteOffset": 15129088,
-      "byteLength": 9936768,
+      "byteOffset": 727136,
+      "byteLength": 352752,
       "target": 34963
     }
   ],
   "samplers": [
     {
-      "magFilter": 9729,
-      "minFilter": 9987,
       "wrapS": 10497,
       "wrapT": 10497
     }
@@ -74,14 +72,14 @@
   ],
   "images": [
     {
-      "mimeType": "image/jpeg",
-      "uri": "kja_idol.jpg"
+      "mimeType": "image/png",
+      "uri": "kja_sailor2.png"
     }
   ],
   "buffers": [
     {
-      "uri": "kja_idol.bin",
-      "byteLength": 25065856
+      "uri": "kja_sailor2.bin",
+      "byteLength": 1079888
     }
   ],
   "materials": [
@@ -101,8 +99,8 @@
         {
           "attributes": {
             "POSITION": 0,
-            "NORMAL": 2,
-            "TEXCOORD_0": 1
+            "NORMAL": 1,
+            "TEXCOORD_0": 2
           },
           "mode": 4,
           "material": 0,

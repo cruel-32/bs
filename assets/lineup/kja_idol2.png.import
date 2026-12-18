@@ -2,9 +2,9 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c0si1gxnn0d7o"
-path.s3tc="res://.godot/imported/kja_idol.jpg-62900c88a621dde3db150f82f2021607.s3tc.ctex"
-path.etc2="res://.godot/imported/kja_idol.jpg-62900c88a621dde3db150f82f2021607.etc2.ctex"
+uid="uid://boj21xfgry5sq"
+path.s3tc="res://.godot/imported/kja_idol2.png-438fede1126236b722c2832ad999d94d.s3tc.ctex"
+path.etc2="res://.godot/imported/kja_idol2.png-438fede1126236b722c2832ad999d94d.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -12,8 +12,8 @@ metadata={
 
 [deps]
 
-source_file="res://assets/lineup/kja_idol.jpg"
-dest_files=["res://.godot/imported/kja_idol.jpg-62900c88a621dde3db150f82f2021607.s3tc.ctex", "res://.godot/imported/kja_idol.jpg-62900c88a621dde3db150f82f2021607.etc2.ctex"]
+source_file="res://assets/lineup/kja_idol2.png"
+dest_files=["res://.godot/imported/kja_idol2.png-438fede1126236b722c2832ad999d94d.s3tc.ctex", "res://.godot/imported/kja_idol2.png-438fede1126236b722c2832ad999d94d.etc2.ctex"]
 
 [params]
 

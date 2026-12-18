@@ -7,24 +7,31 @@ const ROW := 2.0
 const MODELS := [
 	["kja_office","KJA 오피스",0],
 	["kja_onepiece","KJA 원피스",0],
-	["kja_idol","KJA 아이돌",0],
+	["kja_idol2","KJA 아이돌 2",0],
 	["tripo_idol","Tripo 아이돌",-90],
 	["plaid","Meshy 체크",0],
 	["tripo_chic","Tripo 미시룩",-90],
-	["kja_sailor","KJA 세일러",0],
+	["kja_sailor2","KJA 세일러 2",0],
+	["kja_sailor3","KJA 세일러 3",0],
 	["tripo_sailor","Tripo 세일러",-90],
 	["kja_china","KJA 치파오",0],
 	["tripo_china","Tripo 치파오",-90],
 ]
 # 시작 시 화면 중앙부터 한 번에 하나씩 읽는다.
-const ORDER := [4,5,3,6,2,7,1,8,0,9]
+static var center_index := floori(MODELS.size()*0.5)
 var cursor := 0
 var pending := ""
 var active := false
 
 
+# 플레이어 시야 중앙은 비워 두고 좌우로 번갈아 배치한다.
+static func load_index(step: int) -> int:
+	var offset := floori(step*0.5)
+	return center_index+offset if step%2==0 else center_index-1-offset
+
+
 static func location(index: int) -> Vector3:
-	return Vector3((index-4.5)*1.78,0,ROW)
+	return Vector3((index-center_index+0.5)*1.78,0,ROW)
 
 
 func _process(_delta):
@@ -34,7 +41,7 @@ func _process(_delta):
 			return
 		var scene := ResourceLoader.load_threaded_get(pending) as PackedScene
 		if scene:
-			_display(scene,ORDER[cursor])
+			_display(scene,load_index(cursor))
 		else:
 			push_error("의상 불러오기 실패 "+pending)
 		cursor += 1
@@ -46,8 +53,8 @@ func _process(_delta):
 		active = false
 	if distance<30:
 		active = true
-	if active and cursor<ORDER.size():
-		var path := "res://assets/lineup/%s.gltf" % MODELS[ORDER[cursor]][0]
+	if active and cursor<MODELS.size():
+		var path := "res://assets/lineup/%s.gltf" % MODELS[load_index(cursor)][0]
 		if ResourceLoader.load_threaded_request(path)==OK:
 			pending = path
 		else:
@@ -62,6 +69,10 @@ func _display(scene: PackedScene, index: int):
 	var body := mannequin.find_children("*","MeshInstance3D",true,false)[0] as MeshInstance3D
 	var mat := ShaderMaterial.new()
 	mat.shader = SHADER
+	mat.set_shader_parameter("albedo",Color(0.72,0.72,0.72))
+	# 밝은 초원에서 피부와 흰 옷의 디테일을 보존한다. 전시 전체에 같은 조명을 쓴다.
+	mat.set_shader_parameter("lit_energy",0.41)
+	mat.set_shader_parameter("rim_strength",0.10)
 	var src := body.get_active_material(0) as StandardMaterial3D
 	mat.set_shader_parameter("albedo_tex",src.albedo_texture)
 	mat.set_shader_parameter("alpha_cut",0.5)

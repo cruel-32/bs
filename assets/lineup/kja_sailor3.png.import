@@ -2,9 +2,9 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dw2ipbvcodwot"
-path.s3tc="res://.godot/imported/kja_sailor.jpg-bf54bc0e0a3bdae80f14342156253491.s3tc.ctex"
-path.etc2="res://.godot/imported/kja_sailor.jpg-bf54bc0e0a3bdae80f14342156253491.etc2.ctex"
+uid="uid://cpo4ns82tj315"
+path.s3tc="res://.godot/imported/kja_sailor3.png-e711c4ba83d8a83acee9824ffd9fa1bc.s3tc.ctex"
+path.etc2="res://.godot/imported/kja_sailor3.png-e711c4ba83d8a83acee9824ffd9fa1bc.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -12,8 +12,8 @@ metadata={
 
 [deps]
 
-source_file="res://assets/lineup/kja_sailor.jpg"
-dest_files=["res://.godot/imported/kja_sailor.jpg-bf54bc0e0a3bdae80f14342156253491.s3tc.ctex", "res://.godot/imported/kja_sailor.jpg-bf54bc0e0a3bdae80f14342156253491.etc2.ctex"]
+source_file="res://assets/lineup/kja_sailor3.png"
+dest_files=["res://.godot/imported/kja_sailor3.png-e711c4ba83d8a83acee9824ffd9fa1bc.s3tc.ctex", "res://.godot/imported/kja_sailor3.png-e711c4ba83d8a83acee9824ffd9fa1bc.etc2.ctex"]
 
 [params]
 
