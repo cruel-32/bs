@@ -249,11 +249,11 @@ func _draw() -> void:
 	_action(_guard_rect(), "방어", DEFEND, _guard_id >= 0)
 	_action(_dash_rect(), "대시", DASH, _dash_id >= 0)
 	var cd: float = player.combat.cooldowns.get("dash", 0.0)
-	if cd > 0.0 and not player.combat.dash_ready():
+	if cd >= 0.05 and not player.combat.dash_ready():   # 0.0 으로 보일 만큼 남았으면 그냥 켠 상태로
 		# 쿨타임: 어둡게 덮고 남은 초 (두 번째 대시를 쓸 수 있는 동안은 안 덮음)
 		var dc := _dash_rect().get_center()
 		draw_circle(dc, 40.0, Color(0.05, 0.05, 0.12, 0.55))
-		Toon.lettering(self, Toon.headline, dc + Vector2(-40, 10), "%.1f" % cd, 26, Toon.PAPER, 6, HORIZONTAL_ALIGNMENT_CENTER, 80)
+		Toon.lettering(self, Toon.headline, dc + Vector2(-40, 10), "%.1f" % (ceilf(cd * 10.0) / 10.0), 26, Toon.PAPER, 6, HORIZONTAL_ALIGNMENT_CENTER, 80)
 	var base := _stick_origin if _stick_id >= 0 else _stick_home()
 	draw_texture_rect(BASE, Rect2(base - Vector2(100, 100), Vector2(200, 200)), false)
 	if _stick_id >= 0:
