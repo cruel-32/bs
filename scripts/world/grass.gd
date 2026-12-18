@@ -8,6 +8,7 @@ var terrain: Node
 var mesh: Mesh
 var per_chunk: int
 var radius: float
+var fade_end: float
 var holes: Array[Vector3]
 var active := {}
 var pending: Array[Vector2i] = []
@@ -22,7 +23,8 @@ func generate(ground: Node, material: Material, density: float, extent: float, e
     mesh.surface_set_material(0, material)
     per_chunk = int(CHUNK * CHUNK * density * 0.45)
     material.set_shader_parameter("fade_start", radius * 0.55)
-    material.set_shader_parameter("fade_end", radius * 0.85)
+    fade_end = radius * 0.85
+    material.set_shader_parameter("fade_end", fade_end)
     stream(Vector3.ZERO)
     for i in 12:
         _load_next()
@@ -112,9 +114,10 @@ func _chunk(center: Vector2, rng: RandomNumberGenerator) -> MultiMeshInstance3D:
     mmi.multimesh = mm
     mmi.position = Vector3(center.x, 0.0, center.y)
     mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-    mmi.visibility_range_end = 80.0
     mmi.custom_aabb = AABB(Vector3(-CHUNK * 0.5 - 1.0, min_y - 1.0, -CHUNK * 0.5 - 1.0),
             Vector3(CHUNK + 2.0, max_y - min_y + 3.0, CHUNK + 2.0))
+    # 셰이더는 뿌리, 엔진은 AABB 중심을 기준으로 거리를 계산한다.
+    mmi.visibility_range_end = fade_end + mmi.custom_aabb.size.length() * 0.5
     return mmi
 
 

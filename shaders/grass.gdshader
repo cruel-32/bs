@@ -29,7 +29,7 @@ void vertex() {
     // 멀어질수록 풀 높이를 줄여 청크 경계 팝인을 숨김
     float dist = distance(root_pos, CAMERA_POSITION_WORLD);
     float fade = 1.0 - smoothstep(fade_start, fade_end, dist);
-    VERTEX.y = mix(root_pos.y, VERTEX.y, fade);
+
 
     // 바람: 흘러가는 노이즈(돌풍) + 잔잔한 흔들림
     vec2 wd = normalize(wind_direction);
@@ -50,6 +50,8 @@ void vertex() {
     float hh = blade_h * blade_h;
     VERTEX.xz += bend * hh;
     VERTEX.y -= length(bend) * hh * 0.35;
+    // 바람 변위까지 뿌리로 모아 먼 풀의 삼각형이 지면에 남지 않게 한다.
+    VERTEX = mix(root_pos, VERTEX, fade);
     NORMAL = vec3(0.0, 1.0, 0.0);
 }
 

@@ -33,6 +33,15 @@ func run():
 	if air:
 		views = [[0,1.7,9,1,1.2,-4],[19,1.8,-12,27,2.6,-21],[-39,6,4,-47,7,-11],[92,1.7,-67,92,0.9,-73],[0,2,8,4,5,-12]]
 		order = [0,1,2,3,4]
+	if "--grass" in OS.get_cmdline_user_args():
+		# 이전 시야에 남은 청크까지 포함해 돌아본 상황을 재현한다.
+		for point in [Vector3(0,0,-32),Vector3(0,0,6)]:
+			field.grass.stream(point)
+			while not field.grass.pending.is_empty():
+				field.grass.stream(point)
+		views = [[0,1.7,9,1,1.2,-4],[0,5,9,0,0,-24]]
+		order = [0,1]
+		air = true
 	for i in order:
 		var v = views[i]
 		var y = field.terrain.get_height(v[0],v[2])
