@@ -4,6 +4,7 @@ render_mode cull_disabled, world_vertex_coords;
 // 노멀을 위쪽으로 고정해 풀밭 전체가 부드러운 한 덩어리처럼 음영지게 함 (야숨 방식).
 
 global uniform vec3 player_position;
+uniform vec3 trail;
 
 uniform vec4 grass_a : source_color = vec4(0.33, 0.55, 0.18, 1.0);
 uniform vec4 grass_b : source_color = vec4(0.50, 0.64, 0.22, 1.0);
@@ -42,6 +43,9 @@ void vertex() {
     float pd = length(to_p.xz);
     float push = (1.0 - smoothstep(0.4, 1.4, pd)) * (1.0 - smoothstep(0.5, 2.5, abs(to_p.y)));
     bend += normalize(to_p.xz + vec2(0.0001)) * push * 0.9;
+    vec2 wake = to_p.xz + trail.xz * 0.86;
+    float drag = (1.0-smoothstep(0.15,0.82,length(wake))) * (1.0-smoothstep(0.2,1.0,abs(to_p.y)));
+    bend += trail.xz * drag * 0.56;
 
     float hh = blade_h * blade_h;
     VERTEX.xz += bend * hh;

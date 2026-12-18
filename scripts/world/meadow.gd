@@ -206,6 +206,7 @@ func _house(at: Vector3, yaw: float, roof: Color, tall := false, service := "") 
 	box.call(-1.75,eaves+2.25,-1.2,0.82,4.1,0.82,ASH)
 	box.call(-1.75,eaves+4.3,-1.2,1,0.31,1,STONE)
 	if local:
+		field.ambience.chimneys.append(at+axes*Vector3(-1.75,eaves+4.49,-1.2))
 		art.facade(eaves,service)
 		home.mesh = art.finish()
 		home.mesh.surface_set_material(0,house_mat)
@@ -392,7 +393,8 @@ func _camp() -> void:
 		_part(tent + Vector3.UP*2, Vector3(5,4,5), RED, Vector3.ZERO, cone)
 		_part(tent + Vector3(0,0.8,1.7), Vector3(1.3,1.6,1.3), WOOD)
 		_solid(tent + Vector3.UP, Vector3(3,2,3))
-	_part(base + Vector3.UP*0.6, Vector3(1.3,1.3,1.3), GOLD, Vector3.ZERO, cone)
+	for i in 4:
+		_part(base+Vector3.UP*(0.12+i*0.05),Vector3(1.48,0.18,0.19),WOOD,Vector3(0,i*0.78,0))
 	var outcrop := preload("res://scripts/world/procedural.gd").make_rock_mesh(621)
 	for i in 9:
 		var a := TAU*i/9
@@ -430,6 +432,7 @@ func _wilds() -> void:
 			var basis := Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3.ONE*rng.randf_range(0.72,1.24))
 			var cell: Vector2i = field._cell(root)
 			var species := posmod(cell.x*2+cell.y*4+i%2,8)
+			field.ambience.flowers.append(root)
 			field._add_scenery(blooms[species],field.vegetation,Transform3D(basis,root))
 
 
