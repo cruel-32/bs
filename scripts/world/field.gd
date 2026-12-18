@@ -119,6 +119,7 @@ func _setup_input() -> void:
 	_add_key_action(&"move_right", [KEY_D, KEY_RIGHT])
 	_add_key_action(&"attack", [KEY_J])
 	_add_key_action(&"guard", [KEY_SPACE])
+	_add_key_action(&"dash", [KEY_SHIFT])   # 12-18 기획: 점프 대신 대시 (docs/design/09_조작.md 9.4)
 	_add_key_action(&"talk", [KEY_T])
 	_add_key_action(&"outfit", [KEY_O])
 	# 숫자 1~3 은 아이템 칸 (예정). 감정표현 키는 없음 (스토리 연출에서만 player.emote 를 부름)

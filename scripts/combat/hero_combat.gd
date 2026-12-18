@@ -23,7 +23,6 @@ const MARK_RANGE := 15.0
 const MAX_HP := 300.0
 ## 홀드 링크 스킬 켜기 (12-16 다시 켬, 커맨드 입력). 가드 누른 채 방향 돌진은 아직 꺼 둠
 const SKILLS_ENABLED := true
-const DASH_ENABLED := false
 
 signal hp_changed(hp: float, max_hp: float)
 signal hurt(strong: bool)
@@ -96,7 +95,8 @@ func _ready() -> void:
 # ================================================================ 상태 질문 (player 가 씀)
 ## 동작(선딜·판정·후딜) 중이거나 경직·CC 중이면 true → 이동·다른 행동 불가
 func busy() -> bool:
-	return (not _act.is_empty() and not _act.get("done", false)) or _stagger > 0.0 or not _cc.is_empty() or _guard_t > 0.0
+	return (not _act.is_empty() and not _act.get("done", false)) or _stagger > 0.0 or not _cc.is_empty() or _guard_t > 0.0 \
+		or not _dash.is_empty()
 
 
 func frozen() -> bool:
@@ -342,18 +342,109 @@ func _fire_skill(n: String, aim := true) -> void:
 	_combo = 0
 
 
-func _input_dash(cam_dir: Vector3) -> void:
-	if not DASH_ENABLED:
+## ================================================================ 대시 (기획서 docs/design/09_조작.md 9.4, 12-18)
+## Shift·모바일 대시 버튼. 무적 없음. 첫 대시가 끝나기 전(+DASH_CHAIN)에 한 번 더 = 두 번째 대시. 쿨타임은 첫 대시 시작부터 한 번.
+## 방향: 평소 방향키 있음 = 그쪽으로 가며 그쪽을 봄 / 없음 = 보던 방향 그대로 뒤로.
+##       공격 중 캔슬 = 공격하던 상대를 계속 보며 방향키 쪽(없으면 뒤)으로. 두 번째 대시 = 방향키 쪽으로 가며 그쪽을 봄
+## 쿨타임 공식(기획서): 쿨타임 ≥ 2 × 거리 ÷ (달리기 속도 × 0.7) → 대시만으로 달리기보다 빠르지 않게
+const DASH_DIST := 2.5
+const DASH_TIME := 0.25
+const DASH_CD := 2.0
+const DASH_CHAIN := 0.15   ## 첫 대시가 끝난 뒤에도 이만큼은 두 번째 대시를 받아 줌
+var _dash := {}            ## 대시 중: {t, dir 월드 방향, look 계속 바라볼 적}
+var _dash_count := 0       ## 이번 쿨타임 동안 쓴 대시 수 (최대 2)
+var _dash_end_t := -10.0
+var _dash_queue := {}      ## 첫 대시 중에 누른 두 번째 대시 (끝나면 바로 나감)
+
+
+func dashing() -> bool:
+	return not _dash.is_empty()
+
+
+## 지금 대시를 누르면 나가는지 (첫 대시 또는 이어 쓰는 두 번째 대시)
+func dash_ready() -> bool:
+	if _dash_count == 1 and (not _dash.is_empty() or _now - _dash_end_t <= DASH_CHAIN):
+		return true
+	return float(cooldowns.get("dash", 0.0)) <= 0.0 and _dash_count < 2
+
+
+## v = 지금 넣고 있는 방향 (player.command_vec, 화면 기준)
+func press_dash(v: Vector2) -> void:
+	if not _can_act() or hitstop > 0.0:
 		return
-	if float(cooldowns.get("dash", 0.0)) > 0.0 or not _can_act():
+	var second := _dash_count == 1 and (not _dash.is_empty() or _now - _dash_end_t <= DASH_CHAIN)
+	if second:
+		if not _dash.is_empty():
+			_dash_queue = {"v": v}
+		else:
+			_begin_dash(v, true)
 		return
-	if not (_guard_t > 0.0 or _act.is_empty() or _act.get("done", false)):
+	if float(cooldowns.get("dash", 0.0)) > 0.0 or _dash_count >= 2:
 		return
+	_begin_dash(v, false)
+
+
+func _begin_dash(v: Vector2, second: bool) -> void:
+	var attacking: bool = not _act.is_empty() and not _act.get("done", false)
+	var look: Node3D = _last_target() if attacking else null
 	_end_guard(false)
-	if cam_dir.length() > 0.1:
-		model.rotation.y = atan2(-cam_dir.x, -cam_dir.z)
-	_start("dash", false)
-	cooldowns["dash"] = float(Moves.MOVES.dash.cd)
+	_end_action()
+	_buffer = {}
+	_combo = 0
+	var face := model.rotation.y
+	var fwd := Vector3(-sin(face), 0.0, -cos(face))
+	var has_dir := v.length() >= 0.3
+	var dir: Vector3 = player.cam_dir(v) if has_dir else -fwd
+	if has_dir and (second or not attacking):
+		model.rotation.y = atan2(-dir.x, -dir.z)
+		look = null
+	_dash = {"t": 0.0, "dir": dir, "look": look}
+	_dash_count += 1
+	if not second:
+		cooldowns["dash"] = DASH_CD
+	if model.has_method("dodge"):
+		var l: Vector3 = Basis(Vector3.UP, model.rotation.y).inverse() * dir
+		model.dodge(Vector2(l.x, -l.z))
+	if OS.get_environment("COMBAT_LOG") != "":
+		print("[dash] %s at %.2f dir=%s look=%s" % ["2nd" if second else "1st", _now, str(dir), str(look != null)])
+
+
+## 공격하던 상대: 이번 동작에 맞은 적 → 표식 → 없음
+func _last_target() -> Node3D:
+	if not _act.is_empty():
+		for e in _act.get("hit", {}).keys():
+			if is_instance_valid(e) and e is Node3D:
+				return e
+	if _mark_valid():
+		return mark
+	return null
+
+
+func _tick_dash(delta: float) -> void:
+	if not _dash.is_empty():
+		if not _can_act():
+			_dash = {}
+			_dash_queue = {}
+		else:
+			_dash.t += delta
+			var look = _dash.look
+			if look != null and is_instance_valid(look):
+				var d := _flat(look.global_position - player.global_position)
+				if d.length() > 0.2:
+					model.rotation.y = atan2(-d.x, -d.z)
+			if _dash.t >= DASH_TIME:
+				# 끝나면 대시 속도(10m/s)를 걷기 속도 아래로 끊음 (안 그러면 미끄러져 거리가 1m 가까이 늘어남)
+				var v: Vector3 = _dash.dir * minf(1.2, player.walk_speed)
+				player.velocity.x = v.x
+				player.velocity.z = v.z
+				_dash = {}
+				_dash_end_t = _now
+				if not _dash_queue.is_empty():
+					var q: Dictionary = _dash_queue
+					_dash_queue = {}
+					_begin_dash(q.v, true)
+	if _dash_count > 0 and _dash.is_empty() and float(cooldowns.get("dash", 0.0)) <= 0.0:
+		_dash_count = 0
 
 
 func _input_guard() -> void:
@@ -363,6 +454,8 @@ func _input_guard() -> void:
 		if not _window_open("guard"):
 			return
 	_end_action()
+	_dash = {}
+	_dash_queue = {}
 	_guard_t = float(Moves.GUARD.active)
 	_guard_start = _now
 	_show_guard_fx()
@@ -380,6 +473,8 @@ func _end_guard(with_recovery := true) -> void:
 
 func _start(name_: String, aim := true) -> void:
 	var def: Dictionary = _scaled(Moves.MOVES[name_])
+	_dash = {}
+	_dash_queue = {}
 	if not _act.is_empty():
 		_end_action()
 	_buffer = {}
@@ -492,6 +587,7 @@ func tick(delta: float) -> void:
 	if hitstop > 0.0:
 		hitstop -= delta
 		return
+	_tick_dash(delta)
 	if attack_held and _attack_src == "mouse" and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		attack_held = false
 	elif attack_held and _attack_src == "key" and not Input.is_action_pressed(&"attack"):
@@ -559,6 +655,8 @@ func tick(delta: float) -> void:
 func body_velocity() -> Vector3:
 	if hitstop > 0.0:
 		return Vector3.ZERO
+	if not _dash.is_empty():
+		return _dash.dir * (DASH_DIST / DASH_TIME)
 	if not _cc.is_empty():
 		return _cc_vel
 	if _stagger > 0.0:
@@ -655,8 +753,9 @@ func _check_hits(def: Dictionary, u: float) -> void:
 	# 판정 점들: 발 + 발 궤적(이펙트) + 기술 이펙트 구/링
 	var spheres: Array = []   # [중심, 반지름]
 	var points := _foot_points(def.get("foot", ""))
+	var foot_r := float(def.get("foot_r", 0.28))   # 발 판정 구 반지름 (기술마다 넓힐 수 있음)
 	for p in points:
-		spheres.append([p, 0.28])
+		spheres.append([p, foot_r])
 	if def.has("foot"):
 		# 이 타의 유효 프레임 사이만 보간한다. 이전 타 잔상과 지지발은 제외.
 		var prev: Array = _act.get("prev_foot", [])
@@ -665,7 +764,7 @@ func _check_hits(def: Dictionary, u: float) -> void:
 				var start: Vector3 = prev[i]
 				var steps := ceili(start.distance_to(points[i]) / 0.12)
 				for j in range(1, steps):
-					spheres.append([start.lerp(points[i], float(j) / steps), 0.28])
+					spheres.append([start.lerp(points[i], float(j) / steps), foot_r])
 		_act.prev_foot = points
 		if points.is_empty(): # 본이 없는 임시 모델
 			spheres.append([pos + fwd * 0.85 + Vector3.UP * 1.35, 0.28])

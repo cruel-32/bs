@@ -263,6 +263,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			release_attack()
 	elif event.is_action(&"guard") and not event.is_echo():
 		press_guard(event.is_pressed())
+	elif event.is_action_pressed(&"dash") and not event.is_echo():
+		press_dash()
 	elif event.is_action_pressed(&"ui_cancel"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -293,6 +295,8 @@ func _keyboard_mode_input(event: InputEvent) -> void:
 			release_attack()
 	elif event.physical_keycode == KEY_K:
 		press_guard(event.pressed)
+	elif event.pressed and event.is_action(&"dash"):
+		press_dash()
 
 
 ## 카메라 줌: 거리에 ratio 를 곱함 (1 보다 작으면 가까이)
@@ -423,6 +427,11 @@ func press_attack(source := "touch") -> void:
 
 func release_attack() -> void:
 	combat.release_attack()
+
+
+## 대시 (PC Shift, 모바일 대시 버튼). 방향은 지금 넣고 있는 이동 방향
+func press_dash() -> void:
+	combat.press_dash(command_vec())
 
 
 func press_guard(pressed: bool) -> void:

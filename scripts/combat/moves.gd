@@ -51,14 +51,16 @@ const MOVES := {
 		"clip_from": 0.21, "anim_hit": [0.33, 0.45], "grit": true,
 		"startup": 0.11, "active": 0.08, "recovery": 0.42, "chain": {"attack": [0.0, 0.42], "link": [0.0, 0.2]},
 		"dmg": 16, "hitstop": 0.11, "push": 0.3, "strong": true, "cc": {"type": "knockback", "dist": 1.6, "dur": 0.35},
-		"advance": 0.5},
+		# 12-18 사용자(임시, 전투 불편): 전진 0.5→1.0m, 발 판정 반지름 0.28→0.45m + 앞 1.15m 큰 구 판정
+		"advance": 1.0, "foot_r": 0.45, "reach": {"fwd": 1.15, "up": 1.0, "r": 1.0}},
 	# 4타: 강한 공격이라 선딜이 조금 있고 후딜이 김. 맞혔을 때만 후딜 중간에 가드·정해진 기술로 캔슬
 	"kick_4": {"name": "왼발 점프 돌려차기", "clip": "kick_1", "travel_clip": "kick_4", "foot": "left",
 		"clip_from": 0.21, "anim_hit": [0.32, 0.46], "grit": true,
 		"startup": 0.25, "active": 0.11, "recovery": 0.75, "confirm": true,
 		"chain": {"link": [0.22, 0.42], "guard": [0.22, 0.42], "cancel_into": ["skill_w", "skill_d"]},
 		"dmg": 20, "hitstop": 0.13, "push": 0.2, "strong": true, "cc": {"type": "airborne", "height": 1.6, "dur": 0.8},
-		"advance": 0.6},
+		# 12-18 사용자(임시, 전투 불편): 전진 0.6→1.2m, 발 판정 반지름 0.28→0.5m + 앞 1.25m 큰 구 판정
+		"advance": 1.2, "foot_r": 0.5, "reach": {"fwd": 1.25, "up": 1.0, "r": 1.15}},
 	# ---------------------------------------------------------------- 점프 공격 (공중에서 공격, 점프 한 번에 한 번)
 	# 판정 동안 떨어지는 빠르기가 줄어 잠깐 떠 있음. 착지하면 끝나고 land 초 착지 경직.
 	# chain.link 는 나중에 만들 공중 홀드 링크 기술(air: true)용 창 (지금은 그런 기술이 없어 아무것도 안 나감)
@@ -88,10 +90,6 @@ const MOVES := {
 		"startup": 0.25, "active": 0.62, "recovery": 0.6, "unstoppable": true,
 		"dmg": 9, "hits": 5, "interval": 0.11, "hitstop": 0.05, "push": 0.0,
 		"strong": true, "cc": {"type": "pull", "dist": 1.0}, "ring": 2.6},
-	# ---------------------------------------------------------------- 가드 링크 돌진 (Space 누른 채 방향키)
-	"dash": {"name": "철벽 비단 돌진", "clip": "", "startup": 0.0, "active": 0.32, "recovery": 0.1, "cd": 4.0,
-		"dmg": 8, "hitstop": 0.06, "push": 0.3, "cc": {"type": "knockback", "dist": 2.0, "dur": 0.35},
-		"reach": {"fwd": 0.5, "up": 0.9, "r": 0.8}, "dist": [0.0, 0.76, 4.0], "full_invuln": 0.3},
 	# ---------------------------------------------------------------- 퍼펙트 가드 뒤 좌클릭
 	"counter": {"name": "반려 차기", "clip": "kick_2", "anim_hit": [0.3, 0.61],
 		"startup": 0.06, "active": 0.1, "recovery": 0.4, "chain": {"attack": [0.0, 0.4]},
