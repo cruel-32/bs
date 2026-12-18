@@ -19,6 +19,7 @@ var stride := 0.0
 var prints := []
 var cursor := 0
 var tier := 0
+var smoke_layout := Vector3i(-1,-1,-1)
 var grass: ShaderMaterial
 
 
@@ -88,6 +89,9 @@ func _ready() -> void:
 		_batch(id,QuadMesh.new(),[76,64,16][i],preload("res://shaders/drift.gdshader"))
 		groups[id].material_override.set_shader_parameter("mode",i)
 		groups[id].extra_cull_margin = 12.0
+	var sparks: MultiMesh = groups.Sparks.multimesh
+	for i in sparks.instance_count:
+		sparks.set_instance_transform(i,Transform3D(Basis.IDENTITY,CAMP+Vector3(sin(i*3)*0.35,0.53,cos(i*3)*0.35)))
 
 
 func _count(id: String, n: int) -> MultiMesh:
@@ -157,12 +161,15 @@ func _hearth(pos: Vector3):
 		var basis := Basis(Vector3.BACK,0.18*sin(clock*4+a)-0.09)*Basis.from_scale(Vector3(0.52,h,0.53))
 		flames.set_instance_transform(i,Transform3D(basis,CAMP+Vector3(radius*cos(a),0.16+h*0.5,radius*sin(a))))
 		flames.set_instance_color(i,Color("#ff6821") if i%2==0 else Color("#ffe155"))
-	var sparks := _count("Sparks",[0,4,9,16][tier] if camp else 0)
-	for i in sparks.visible_instance_count:
-		sparks.set_instance_transform(i,Transform3D(Basis.IDENTITY,CAMP+Vector3(sin(i*3)*0.35,0.53,cos(i*3)*0.35)))
+	_count("Sparks",[0,4,9,16][tier] if camp else 0)
 	var village: bool = field.meadow.detailed!=null and field.meadow.detailed.visible and pos.distance_to(field.meadow.CENTER)<82
 	var n: int = [0,3,6,8][tier]
 	var smoke := _count("Smoke",n*((chimneys.size() if village else 0)+int(camp)))
+	# 굴뚝과 장작 위치는 고정이다. 셰이더 시간은 _count에서 계속 갱신한다.
+	var layout := Vector3i(n,chimneys.size() if village else 0,int(camp))
+	if layout == smoke_layout:
+		return
+	smoke_layout = layout
 	for i in smoke.visible_instance_count:
 		var start := chimneys[i/n] if village and i/n<chimneys.size() else CAMP+Vector3.UP
 		smoke.set_instance_transform(i,Transform3D(Basis.IDENTITY,start))
