@@ -782,7 +782,11 @@ func _update_arc_trail(def: Dictionary, u: float) -> void:
 	var right_t := right * cos(tilt) - Vector3.UP * sin(tilt)
 	var center := player.global_position + fwd * float(arc.get("fwd", 0.0)) + Vector3.UP * float(arc.get("up", 1.05))
 	var r_out := float(arc.get("r", 1.45))
-	var r_in := maxf(0.15, r_out - float(arc.get("w", 0.65)))
+	var r_fwd := float(arc.get("r_fwd", r_out))
+	var r_side := float(arc.get("r_side", r_out))
+	var w := float(arc.get("w", 0.65))
+	var r_fwd_in := maxf(0.15, r_fwd - w)
+	var r_side_in := maxf(0.15, r_side - w)
 	var a0 := deg_to_rad(float(arc.get("a0", 78.0)))
 	var a1 := deg_to_rad(float(arc.get("a1", -78.0)))
 	var steps := maxi(1, ceili((cur_p - prev_p) / 0.04))
@@ -790,8 +794,11 @@ func _update_arc_trail(def: Dictionary, u: float) -> void:
 	for i in range(start_i, steps + 1):
 		var t := lerpf(prev_p, cur_p, float(i) / float(steps))
 		var ang := lerpf(a0, a1, t)
-		var dir := fwd * cos(ang) + right_t * sin(ang)
-		tr.add_exact(center + dir * r_out, center + dir * r_in)
+		var ca := cos(ang)
+		var sa := sin(ang)
+		var p_out := center + fwd * (ca * r_fwd) + right_t * (sa * r_side)
+		var p_in := center + fwd * (ca * r_fwd_in) + right_t * (sa * r_side_in)
+		tr.add_exact(p_out, p_in)
 	_act.arc_p = cur_p
 
 
