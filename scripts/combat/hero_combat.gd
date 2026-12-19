@@ -741,8 +741,17 @@ func _foot_points(side := "") -> Array:
 
 func _update_trails(u: float) -> void:
 	var def: Dictionary = _act.def
+	if def.has("stages"):
+		var stages: Array = def.stages
+		for idx in stages.size():
+			var st: Dictionary = stages[idx]
+			if st.has("arc"):
+				var sw: Array = st.u
+				_update_arc_trail_window(def, st.arc, float(sw[0]), float(sw[1]), "arc_p_%d" % idx, u)
+		return
 	if def.has("arc"):
-		_update_arc_trail(def, u)
+		var w0: Array = _act.active[0]
+		_update_arc_trail_window(def, def.arc, maxf(0.0, float(w0[0]) - 0.05), minf(1.0, float(w0[1]) + 0.06), "arc_p", u)
 		return
 	if not model.has_method("bone_world"):
 		return
@@ -757,19 +766,15 @@ func _update_trails(u: float) -> void:
 			_trails[i].add_point(tip, knee)
 
 
-func _update_arc_trail(def: Dictionary, u: float) -> void:
+func _update_arc_trail_window(def: Dictionary, arc: Dictionary, u0: float, u1: float, state_key: String, u: float) -> void:
 	if _trails.is_empty():
 		return
-	var arc: Dictionary = def.arc
-	var w0: Array = _act.active[0]
-	var u0 := maxf(0.0, float(w0[0]) - 0.05)
-	var u1 := minf(1.0, float(w0[1]) + 0.06)
 	if u < u0 or u > u1 + 0.04:
 		return
 	var raw_p := clampf((u - u0) / maxf(u1 - u0, 0.01), 0.0, 1.0)
 	var cur_p := 1.0 - pow(1.0 - raw_p, 1.8)
 	var tr: MeshInstance3D = _trails[0 if def.get("foot", "left") == "left" else 1]
-	var prev_p: float = float(_act.get("arc_p", -1.0))
+	var prev_p: float = float(_act.get(state_key, -1.0))
 	if prev_p < 0.0:
 		tr.new_stroke()
 		prev_p = 0.0
@@ -778,8 +783,6 @@ func _update_arc_trail(def: Dictionary, u: float) -> void:
 	var face := model.rotation.y
 	var fwd := Vector3(-sin(face), 0.0, -cos(face))
 	var right := Vector3(cos(face), 0.0, -sin(face))
-	var tilt := deg_to_rad(float(arc.get("tilt", 0.0)))
-	var right_t := right * cos(tilt) - Vector3.UP * sin(tilt)
 	var center := player.global_position + fwd * float(arc.get("fwd", 0.0)) + Vector3.UP * float(arc.get("up", 1.05))
 	var r_out := float(arc.get("r", 1.45))
 	var r_fwd := float(arc.get("r_fwd", r_out))
@@ -789,17 +792,26 @@ func _update_arc_trail(def: Dictionary, u: float) -> void:
 	var r_side_in := maxf(0.15, r_side - w)
 	var a0 := deg_to_rad(float(arc.get("a0", 78.0)))
 	var a1 := deg_to_rad(float(arc.get("a1", -78.0)))
+	var is_vert := String(arc.get("plane", "horizontal")) == "vertical"
+	var tilt := deg_to_rad(float(arc.get("tilt", 0.0)))
+	var right_t := right * cos(tilt) - Vector3.UP * sin(tilt)
 	var steps := maxi(1, ceili((cur_p - prev_p) / 0.04))
-	var start_i := 0 if not _act.has("arc_p") else 1
+	var start_i := 0 if not _act.has(state_key) else 1
 	for i in range(start_i, steps + 1):
 		var t := lerpf(prev_p, cur_p, float(i) / float(steps))
 		var ang := lerpf(a0, a1, t)
 		var ca := cos(ang)
 		var sa := sin(ang)
-		var p_out := center + fwd * (ca * r_fwd) + right_t * (sa * r_side)
-		var p_in := center + fwd * (ca * r_fwd_in) + right_t * (sa * r_side_in)
+		var p_out: Vector3
+		var p_in: Vector3
+		if is_vert:
+			p_out = center + fwd * (ca * r_fwd) + Vector3.UP * (sa * r_side)
+			p_in = center + fwd * (ca * r_fwd_in) + Vector3.UP * (sa * r_side_in)
+		else:
+			p_out = center + fwd * (ca * r_fwd) + right_t * (sa * r_side)
+			p_in = center + fwd * (ca * r_fwd_in) + right_t * (sa * r_side_in)
 		tr.add_exact(p_out, p_in)
-	_act.arc_p = cur_p
+	_act[state_key] = cur_p
 
 
 func _in_active(u: float, pad := 0.0) -> bool:
@@ -810,6 +822,9 @@ func _in_active(u: float, pad := 0.0) -> bool:
 
 
 func _check_hits(def: Dictionary, u: float) -> void:
+	if def.has("stages"):
+		_check_stage_hits(def, u)
+		return
 	if not _in_active(u):
 		return
 	var pos := player.global_position
@@ -891,6 +906,70 @@ func _check_hits(def: Dictionary, u: float) -> void:
 		_act.shocked = true
 		HitFx.ring(player.get_parent(), pos + fwd, float(def.get("ring_fx", 2.5)))
 		player.shake(0.25)
+
+
+func _check_stage_hits(def: Dictionary, u: float) -> void:
+	var pos := player.global_position
+	var face := model.rotation.y
+	var fwd := Vector3(-sin(face), 0.0, -cos(face))
+	var right := Vector3(cos(face), 0.0, -sin(face))
+	var stages: Array = def.stages
+	for idx in stages.size():
+		var st: Dictionary = stages[idx]
+		var sw: Array = st.u
+		if u < float(sw[0]) or u > float(sw[1]):
+			continue
+		var hit_key := "stage_hit_%d" % idx
+		if not _act.has(hit_key):
+			_act[hit_key] = {}
+		var hit_map: Dictionary = _act[hit_key]
+		var spheres: Array = []
+		var points := _foot_points(def.get("foot", ""))
+		var foot_r := float(st.get("foot_r", def.get("foot_r", 0.35)))
+		for p in points:
+			spheres.append([p, foot_r])
+		if st.has("reach"):
+			var r: Dictionary = st.reach
+			var rc := pos + fwd * float(r.fwd) + Vector3.UP * float(r.up)
+			var rr := float(r.r)
+			spheres.append([rc, rr])
+			var wide := float(r.get("wide", 0.0))
+			if wide > 0.0:
+				spheres.append([rc - right * wide, rr])
+				spheres.append([rc + right * wide, rr])
+		var shock := float(st.get("shock", 0.0))
+		for e in get_tree().get_nodes_in_group("enemy"):
+			if not e.has_method("alive") or not e.alive() or hit_map.has(e):
+				continue
+			var c: Vector3 = e.global_position
+			var h: float = e.get("hurt_height") if e.get("hurt_height") != null else 1.2
+			var rad: float = e.get("hurt_radius") if e.get("hurt_radius") != null else 0.45
+			var hit := false
+			var at := c + Vector3.UP * h * 0.6
+			for s in spheres:
+				var p: Vector3 = s[0]
+				var cy := clampf(p.y, c.y + 0.1, c.y + h)
+				var q := Vector3(c.x, cy, c.z)
+				if p.distance_to(q) < float(s[1]) + rad:
+					hit = true
+					at = q.lerp(p, 0.5)
+					break
+			if not hit and shock > 0.0:
+				if _flat(c - pos - fwd * 1.1).length() < shock + rad and absf(c.y - pos.y) < 1.8:
+					hit = true
+			if hit:
+				hit_map[e] = 1
+				_act.hit[e] = int(_act.hit.get(e, 0)) + 1
+				_deal(e, st, at)
+		var shock_key := "stage_shock_%d" % idx
+		if shock > 0.0 and not _act.has(shock_key):
+			_act[shock_key] = true
+			if st.get("quake", false):
+				HitFx.quake(player.get_parent(), pos + fwd * 1.15, float(st.get("ring_fx", 3.4)))
+				player.shake(0.32, true)
+			else:
+				HitFx.ring(player.get_parent(), pos + fwd, float(st.get("ring_fx", 2.5)))
+				player.shake(0.25)
 
 
 func _deal(e: Node3D, def: Dictionary, at: Vector3) -> void:

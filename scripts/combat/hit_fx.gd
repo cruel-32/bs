@@ -120,6 +120,65 @@ static func ring(parent: Node, pos: Vector3, radius := 2.0, color := Color(1, 0.
 	tw.chain().tween_callback(mi.queue_free)
 
 
+## 바닥 지진 충격파 (3-2 내려찍기 등 강한 지면 타격: 이중 링 + 방사형 균열 + 솟구치는 파편)
+static func quake(parent: Node, pos: Vector3, radius := 3.4) -> void:
+	ring(parent, pos, radius, Color(1.0, 0.85, 0.45, 0.95), 0.42)
+	ring(parent, pos + Vector3.UP * 0.04, radius * 0.68, Color(1.0, 0.98, 0.9, 0.95), 0.28)
+	spark(parent, pos + Vector3.UP * 0.25, true, Color(1.0, 0.85, 0.4))
+	var root := Node3D.new()
+	parent.add_child(root)
+	root.global_position = pos + Vector3.UP * 0.04
+	# 방사형 지면 균열/충격선 8갈래
+	var crack_mat := StandardMaterial3D.new()
+	crack_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	crack_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	crack_mat.albedo_color = Color(1.0, 0.78, 0.35, 0.9)
+	for i in 8:
+		var ang := float(i) * (TAU / 8.0) + randf_range(-0.18, 0.18)
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.10, 0.04, radius * randf_range(0.55, 0.9))
+		var mi := MeshInstance3D.new()
+		mi.mesh = bm
+		mi.material_override = crack_mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.rotation.y = ang
+		mi.position = Vector3(sin(ang), 0.0, cos(ang)) * (bm.size.z * 0.45)
+		mi.scale = Vector3(1.0, 1.0, 0.1)
+		root.add_child(mi)
+		var tw := mi.create_tween()
+		tw.tween_property(mi, "scale:z", 1.0, 0.09).set_ease(Tween.EASE_OUT)
+	var tw_fade := root.create_tween()
+	tw_fade.tween_property(crack_mat, "albedo_color:a", 0.0, 0.36).set_delay(0.14)
+	# 튀어오르는 암석·파편 12개
+	var rock_mat := StandardMaterial3D.new()
+	rock_mat.albedo_color = Color(0.32, 0.28, 0.24)
+	rock_mat.roughness = 0.95
+	for i in 12:
+		var ang := float(i) * (TAU / 12.0) + randf_range(-0.2, 0.2)
+		var dist := randf_range(0.5, radius * 0.65)
+		var h := randf_range(0.9, 2.1)
+		var sz := randf_range(0.12, 0.26)
+		var bm := BoxMesh.new()
+		bm.size = Vector3(sz, sz * 0.75, sz * 0.9)
+		var mi := MeshInstance3D.new()
+		mi.mesh = bm
+		mi.material_override = rock_mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.position = Vector3(sin(ang) * 0.3, 0.05, cos(ang) * 0.3)
+		mi.rotation = Vector3(randf() * TAU, randf() * TAU, randf() * TAU)
+		root.add_child(mi)
+		var dest := Vector3(sin(ang) * dist, 0.0, cos(ang) * dist)
+		var tw := mi.create_tween().set_parallel()
+		tw.tween_property(mi, "position:x", dest.x, 0.42).set_ease(Tween.EASE_OUT)
+		tw.tween_property(mi, "position:z", dest.z, 0.42).set_ease(Tween.EASE_OUT)
+		tw.tween_property(mi, "rotation", mi.rotation + Vector3(3.5, 2.5, 4.0), 0.42)
+		tw.tween_property(mi, "scale", Vector3.ONE * 0.05, 0.16).set_delay(0.28)
+		var tw_y := mi.create_tween()
+		tw_y.tween_property(mi, "position:y", h, 0.18).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+		tw_y.tween_property(mi, "position:y", 0.0, 0.24).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	root.get_tree().create_timer(0.55).timeout.connect(root.queue_free)
+
+
 ## 피해 숫자: 맞은 곳 위로 톡 튀어 올랐다 사라짐
 static func number(parent: Node, pos: Vector3, value: int, color := Color(1, 1, 1), big := false) -> void:
 	var pop := preload("res://scripts/ui/damage_pop.gd").new()

@@ -571,8 +571,17 @@ func _physics_process(delta: float) -> void:
 				_state = "chase"
 		"cc":
 			hv = _cc_velocity(delta)
+			if _cc.type == "slam_bounce":
+				_cc.slam_t = float(_cc.get("slam_t", 0.0)) - delta
+				if is_on_floor() or float(_cc.slam_t) <= 0.0:
+					var bh := float(_cc.get("height", 1.55))
+					velocity.y = sqrt(2.0 * GRAVITY * bh)
+					_cc.type = "airborne"
+					_cc.vel = _cc.get("bounce_vel", Vector3.ZERO)
+					HitFx.ring(get_parent(), global_position, 1.35, Color(1.0, 0.85, 0.45, 0.85), 0.28)
+					HitFx.spark(get_parent(), global_position + Vector3.UP * 0.2, true, Color(1.0, 0.85, 0.45))
 			_cc.t -= delta
-			if _cc.t <= 0.0 and (is_on_floor() or _cc.type != "airborne"):
+			if _cc.t <= 0.0 and (is_on_floor() or not (_cc.type in ["airborne", "slam_bounce"])):
 				if _cc.type == "airborne" or _cc.type == "knockback" and float(_cc.get("dist", 0.0)) >= 2.5:
 					_state = "down"
 					_t = 0.0
@@ -669,6 +678,8 @@ func _cc_velocity(_delta: float) -> Vector3:
 		"knockback":
 			return _cc.vel
 		"airborne":
+			return _cc.vel
+		"slam_bounce":
 			return _cc.vel
 		"pull":
 			var to: Vector3 = _cc.to - global_position
@@ -779,7 +790,12 @@ func _apply_cc(cc: Dictionary, dir: Vector3) -> void:
 		"airborne":
 			var h := float(cc.get("height", 1.2))
 			velocity.y = sqrt(2.0 * GRAVITY * h)
-			_cc = {"type": "airborne", "t": dur, "vel": dir * 1.2}
+			_cc = {"type": "airborne", "t": dur, "vel": dir * float(cc.get("vel_fwd", 1.2))}
+			_play("knockdown", true)
+		"slam_bounce":
+			var bh := float(cc.get("height", 1.55))
+			velocity.y = -18.0
+			_cc = {"type": "slam_bounce", "t": dur, "vel": dir * 0.35, "bounce_vel": dir * float(cc.get("vel_fwd", 1.1)), "height": bh, "slam_t": 0.10}
 			_play("knockdown", true)
 		"stun":
 			_cc = {"type": "stun", "t": dur}
