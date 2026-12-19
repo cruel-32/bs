@@ -740,17 +740,59 @@ func _foot_points(side := "") -> Array:
 
 
 func _update_trails(u: float) -> void:
+	var def: Dictionary = _act.def
+	if def.has("arc"):
+		_update_arc_trail(def, u)
+		return
 	if not model.has_method("bone_world"):
 		return
 	var on := _in_active(u, 0.08)
 	var sides := [["leftToes", "leftLowerLeg"], ["rightToes", "rightLowerLeg"]]
 	for i in 2:
-		if not on or not sides[i][0].begins_with(_act.def.get("foot", "")):
+		if not on or not sides[i][0].begins_with(def.get("foot", "")):
 			continue
 		var tip = model.bone_world(sides[i][0])
 		var knee = model.bone_world(sides[i][1])
 		if tip != null and knee != null:
 			_trails[i].add_point(tip, knee)
+
+
+func _update_arc_trail(def: Dictionary, u: float) -> void:
+	if _trails.is_empty():
+		return
+	var arc: Dictionary = def.arc
+	var w0: Array = _act.active[0]
+	var u0 := maxf(0.0, float(w0[0]) - 0.05)
+	var u1 := minf(1.0, float(w0[1]) + 0.06)
+	if u < u0 or u > u1 + 0.04:
+		return
+	var raw_p := clampf((u - u0) / maxf(u1 - u0, 0.01), 0.0, 1.0)
+	var cur_p := 1.0 - pow(1.0 - raw_p, 1.8)
+	var tr: MeshInstance3D = _trails[0 if def.get("foot", "left") == "left" else 1]
+	var prev_p: float = float(_act.get("arc_p", -1.0))
+	if prev_p < 0.0:
+		tr.new_stroke()
+		prev_p = 0.0
+	if cur_p <= prev_p:
+		return
+	var face := model.rotation.y
+	var fwd := Vector3(-sin(face), 0.0, -cos(face))
+	var right := Vector3(cos(face), 0.0, -sin(face))
+	var tilt := deg_to_rad(float(arc.get("tilt", 0.0)))
+	var right_t := right * cos(tilt) - Vector3.UP * sin(tilt)
+	var center := player.global_position + fwd * float(arc.get("fwd", 0.0)) + Vector3.UP * float(arc.get("up", 1.05))
+	var r_out := float(arc.get("r", 1.45))
+	var r_in := maxf(0.15, r_out - float(arc.get("w", 0.65)))
+	var a0 := deg_to_rad(float(arc.get("a0", 78.0)))
+	var a1 := deg_to_rad(float(arc.get("a1", -78.0)))
+	var steps := maxi(1, ceili((cur_p - prev_p) / 0.04))
+	var start_i := 0 if not _act.has("arc_p") else 1
+	for i in range(start_i, steps + 1):
+		var t := lerpf(prev_p, cur_p, float(i) / float(steps))
+		var ang := lerpf(a0, a1, t)
+		var dir := fwd * cos(ang) + right_t * sin(ang)
+		tr.add_exact(center + dir * r_out, center + dir * r_in)
+	_act.arc_p = cur_p
 
 
 func _in_active(u: float, pad := 0.0) -> bool:
@@ -791,7 +833,14 @@ func _check_hits(def: Dictionary, u: float) -> void:
 				spheres.append([p, 0.35])
 	if def.has("reach"):
 		var r: Dictionary = def.reach
-		spheres.append([pos + fwd * float(r.fwd) + Vector3.UP * float(r.up), float(r.r)])
+		var rc := pos + fwd * float(r.fwd) + Vector3.UP * float(r.up)
+		var rr := float(r.r)
+		spheres.append([rc, rr])
+		var wide := float(r.get("wide", 0.0))
+		if wide > 0.0:
+			var right := Vector3(cos(face), 0.0, -sin(face))
+			spheres.append([rc - right * wide, rr])
+			spheres.append([rc + right * wide, rr])
 	var ring := float(def.get("ring", 0.0))
 	var shock := float(def.get("shock", 0.0))
 	for e in get_tree().get_nodes_in_group("enemy"):

@@ -2,10 +2,11 @@ extends MeshInstance3D
 ## 발 궤적: 차는 발끝이 지나간 길을 띠로 그리고 천천히 사라진다 (발이 안 닿아도 이 궤적 근처는 공격 판정, hero_combat.gd)
 ## add_point(발끝, 발목) 를 프레임마다 넣는다. 점은 LIFE 초 뒤 사라짐
 
-const LIFE := 0.22
-var color := Color(1.0, 1.0, 1.0, 0.75)
-var _pts: Array = []        # [끝, 안쪽, 넣은 시각]
+const LIFE := 0.24
+var color := Color(1.0, 1.0, 1.0, 0.88)
+var _pts: Array = []        # [끝, 안쪽, 넣은 시각, stroke_id]
 var _t := 0.0
+var _stroke := 0
 var _im := ImmediateMesh.new()
 
 
@@ -24,8 +25,17 @@ func _ready() -> void:
 	global_transform = Transform3D.IDENTITY
 
 
+func new_stroke() -> void:
+	_stroke += 1
+
+
 func add_point(tip: Vector3, inner: Vector3) -> void:
-	_pts.append([tip, tip.lerp(inner, 0.55), _t])
+	_pts.append([tip, tip.lerp(inner, 0.78), _t, _stroke])
+
+
+## 반듯한 호(슬래시 아크)용: 바깥·안쪽 좌표를 그대로 넣어 두께를 일정하게 유지
+func add_exact(outer: Vector3, inner: Vector3) -> void:
+	_pts.append([outer, inner, _t, _stroke])
 
 
 ## 최근 점들 (판정용)
@@ -44,10 +54,32 @@ func _process(delta: float) -> void:
 	_im.clear_surfaces()
 	if _pts.size() < 2:
 		return
-	_im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	var run: Array = []
+	var cur_id := int(_pts[0][3])
 	for p in _pts:
-		var a := 1.0 - (_t - float(p[2])) / LIFE
-		var c := Color(color.r, color.g, color.b, color.a * a * a)
+		var sid := int(p[3])
+		if sid != cur_id:
+			_draw_strip(run)
+			run = []
+			cur_id = sid
+		run.append(p)
+	_draw_strip(run)
+
+
+func _draw_strip(run: Array) -> void:
+	if run.size() < 2:
+		return
+	var n := run.size()
+	_im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	for i in n:
+		var p: Array = run[i]
+		var a := clampf(1.0 - (_t - float(p[2])) / LIFE, 0.0, 1.0)
+		var edge := 1.0
+		if i == 0:
+			edge = 0.25
+		elif i == n - 1:
+			edge = 0.85
+		var c := Color(color.r, color.g, color.b, color.a * a * a * edge)
 		_im.surface_set_color(c)
 		_im.surface_add_vertex(p[0])
 		_im.surface_set_color(Color(c.r, c.g, c.b, 0.0))

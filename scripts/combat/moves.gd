@@ -40,17 +40,21 @@ const MOVES := {
 	"kick_1": {"name": "오른발 하이킥", "clip": "tkd_high_kick_r", "foot": "right",
 		"anim_hit": [7.0 / 18.0, 10.0 / 18.0], "grit": true,
 		"startup": 0.14, "active": 0.084, "recovery": 0.315, "chain": {"attack": [0.315 * 3.0 / 8.0, 0.315], "link": [0.0, 0.2]},
-		"dmg": 10, "hitstop": 0.07, "push": 0.25},
+		"dmg": 10, "hitstop": 0.07, "push": 0.25,
+		"foot_r": 0.48, "reach": {"fwd": 1.15, "up": 1.0, "r": 1.05, "wide": 0.55},
+		"arc": {"r": 1.48, "w": 0.68, "up": 1.05, "fwd": 0.25, "a0": 82.0, "a1": -82.0, "tilt": 12.0}},
 	"kick_2": {"name": "왼발 뒤후리기", "clip": "tkd_hook_l", "foot": "left",
 		"anim_hit": [7.0 / 32.0, 11.0 / 32.0], "grit": true,
 		"startup": 0.10, "active": 0.07, "recovery": 0.38, "chain": {"attack": [0.0, 0.38], "link": [0.0, 0.2]},
-		"dmg": 12, "hitstop": 0.06, "push": 0.25},
+		"dmg": 12, "hitstop": 0.06, "push": 0.25,
+		"arc": {"r": 1.42, "w": 0.64, "up": 1.12, "fwd": 0.15, "a0": 85.0, "a1": -85.0, "tilt": -8.0}},
 	"kick_3": {"name": "오른발 상단 돌려차기", "clip": "kick_1", "travel_clip": "kick_3", "foot": "right",
 		"clip_from": 0.21, "anim_hit": [0.33, 0.45], "grit": true,
 		"startup": 0.11, "active": 0.08, "recovery": 0.42, "chain": {"attack": [0.0, 0.42], "link": [0.0, 0.2]},
 		"dmg": 16, "hitstop": 0.11, "push": 0.3, "strong": true, "cc": {"type": "knockback", "dist": 1.6, "dur": 0.35},
 		# 12-18 사용자(임시, 전투 불편): 전진 0.5→1.0m, 발 판정 반지름 0.28→0.45m + 앞 1.15m 큰 구 판정
-		"advance": 1.0, "foot_r": 0.45, "reach": {"fwd": 1.15, "up": 1.0, "r": 1.0}},
+		"advance": 1.0, "foot_r": 0.45, "reach": {"fwd": 1.15, "up": 1.0, "r": 1.0},
+		"arc": {"r": 1.46, "w": 0.66, "up": 1.10, "fwd": 0.20, "a0": 80.0, "a1": -80.0, "tilt": 14.0}},
 	# 4타: 강한 공격이라 선딜이 조금 있고 후딜이 김. 맞혔을 때만 후딜 중간에 가드·정해진 기술로 캔슬
 	"kick_4": {"name": "왼발 점프 돌려차기", "clip": "kick_1", "travel_clip": "kick_4", "foot": "left",
 		"clip_from": 0.21, "anim_hit": [0.32, 0.46], "grit": true,
@@ -58,7 +62,8 @@ const MOVES := {
 		"chain": {"link": [0.22, 0.42], "guard": [0.22, 0.42], "cancel_into": ["skill_w", "skill_d"]},
 		"dmg": 20, "hitstop": 0.13, "push": 0.2, "strong": true, "cc": {"type": "airborne", "height": 1.6, "dur": 0.8},
 		# 12-18 사용자(임시, 전투 불편): 전진 0.6→1.2m, 발 판정 반지름 0.28→0.5m + 앞 1.25m 큰 구 판정
-		"advance": 1.2, "foot_r": 0.5, "reach": {"fwd": 1.25, "up": 1.0, "r": 1.15}},
+		"advance": 1.2, "foot_r": 0.5, "reach": {"fwd": 1.25, "up": 1.0, "r": 1.15},
+		"arc": {"r": 1.56, "w": 0.72, "up": 1.15, "fwd": 0.20, "a0": -90.0, "a1": 90.0, "tilt": -14.0}},
 	# ---------------------------------------------------------------- 점프 공격 (공중에서 공격, 점프 한 번에 한 번)
 	# 판정 동안 떨어지는 빠르기가 줄어 잠깐 떠 있음. 착지하면 끝나고 land 초 착지 경직.
 	# chain.link 는 나중에 만들 공중 홀드 링크 기술(air: true)용 창 (지금은 그런 기술이 없어 아무것도 안 나감)
